@@ -219,7 +219,7 @@ func (s *Server) workActions(req actionRequest) (string, error) {
 	case "set_timezone":
 		return "", s.saveTimezone(req)
 	case "set_release_webhook":
-		return "", s.saveSettings(req, settingParam{"immediate", releaseImmediate.Key, "немедленная проверка обновления"})
+		return "", s.saveReleaseSettings(req)
 	}
 	return "", errUnhandled
 }
