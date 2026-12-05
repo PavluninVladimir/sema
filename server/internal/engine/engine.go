@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -92,8 +93,12 @@ type Engine struct {
 	conf      *config.Config
 	store     *store.Store
 	providers map[string]llm.Provider
-	tokens    mail.TokenSource // nil при входе по паролю
-	embedder  *embed.Embedder  // nil — RAG выключен
+
+	jevMu               sync.Mutex
+	jevBenchmarkRunning atomic.Bool
+	jevTransport        http.RoundTripper
+	tokens              mail.TokenSource // nil при входе по паролю
+	embedder            *embed.Embedder  // nil — RAG выключен
 
 	mu       sync.Mutex // сериализует IMAP-сеансы
 	live     *liveHub   // сигналы «экран устарел» для живого обновления
@@ -717,10 +722,11 @@ func (e *Engine) processFetched(ctx context.Context, sess *mail.Session, f *mail
 	default:
 		// сначала пробуем решить по смысловой похожести на размеченное
 		if !e.ragDecide(sess, m, vec) {
-			e.classify(ctx, e.filterModel(m), m, e.ragExamples(vec))
+			e.classifyMail(ctx, m, e.ragExamples(vec))
 		}
 	}
-	if err := e.store.InsertMessage(m); err != nil {
+	inserted, err := e.store.InsertMessageOnce(m)
+	if err != nil || !inserted {
 		return err
 	}
 	if vec != nil {

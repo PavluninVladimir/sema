@@ -41,6 +41,10 @@ type Decision struct {
 // ручную не перетирает. Иначе человек, снявший «секретное» с письма,
 // которое просто цитирует слово «паспорт», не смог бы его обсудить вовсе.
 func (e *Engine) BeforeModel(ctx context.Context, model, prompt string) Decision {
+	return e.beforeModel(ctx, prompt, e.ModelIsCloud(model))
+}
+
+func (e *Engine) beforeModel(ctx context.Context, prompt string, cloud bool) Decision {
 	class, reason := e.ContentClass(prompt)
 	if kind, id := llm.SubjectOf(ctx); kind != "" && id > 0 {
 		if m, ok := e.store.ClassMarkOf(kind, id); ok && m.By != "" && m.Class != "" {
@@ -48,7 +52,7 @@ func (e *Engine) BeforeModel(ctx context.Context, model, prompt string) Decision
 		}
 	}
 	r := Decision{Allow: true, Class: class, Reason: reason}
-	if !e.ModelIsCloud(model) {
+	if !cloud {
 		return r // доверенная: решает не класс, а доверие человека
 	}
 	switch class {
