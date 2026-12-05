@@ -112,6 +112,21 @@ func (s *Server) buildMemoryScreen(doc *Document, screen, filter string, limit i
 	return s.buildMemory(doc, area, limit, tab)
 }
 
+// memoryTabs — виды памяти одной полосой вкладок (ux-audit-fixes 6.6):
+// «Граф», «Сессии» и «Журнал» стояли кнопками шапки, а правило «в шапке одно
+// действие» (tidyToolbar) уводило две из трёх под «···» — до сессий было
+// три нажатия и ни одного намёка, что они есть. Это не действия, а виды
+// той же памяти, и место им рядом с «Записями».
+func memoryTabs(doc *Document, active, areas string) {
+	setSubtabs(doc, "memory", active, []innerTab{
+		{ID: "", Name: "Записи"},
+		{ID: "areas", Name: "Области и доступ", Count: areas},
+		{ID: "sessions", Name: "Сессии", Addr: "memory:sessions"},
+		{ID: "graph", Name: "Граф", Addr: "memory:graph"},
+		{ID: "log", Name: "Журнал", Addr: "memory:log"},
+	})
+}
+
 // buildMemory — две внутренние вкладки. Одной лентой экран нёс 1 818
 // узлов и 217 КБ (замер 12 сентября 2026): области, потребители, выдача
 // и правила — это доступ, а записи, разбор и журнал — сама память, и
@@ -122,11 +137,6 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	doc.Subheading = "одна на Сёму, его модули и агентов; область — граница доступа, а не склад"
 	doc.Layout = "wide"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
-	doc.ToolbarActions = []Action{
-		{Action: "$goto", Target: "memory:graph", Label: "Граф"},
-		{Action: "$goto", Target: "memory:sessions", Label: "Сессии"},
-		{Action: "$goto", Target: "memory:log", Label: "Журнал"},
-	}
 
 	areas, err := st.MemoryAreas()
 	if err != nil {
@@ -134,10 +144,7 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	}
 	consumers, _ := st.MemoryConsumers()
 	byArea, byKind := st.CountMemories()
-	setSubtabs(doc, "memory", tab, []innerTab{
-		{ID: "", Name: "Записи"},
-		{ID: "areas", Name: "Области и доступ", Count: strconv.Itoa(len(areas))},
-	})
+	memoryTabs(doc, tab, strconv.Itoa(len(areas)))
 	var rows []Component
 	if tab != "areas" {
 		return s.memoryRecords(doc, filterArea, limit, areas, byArea, byKind)
@@ -793,9 +800,9 @@ func actionTitle(a string) string {
 
 func (s *Server) buildMemoryLog(doc *Document, limit int) error {
 	st := s.eng.Store()
-	doc.Heading = "Память · журнал"
+	doc.Heading = "Память"
+	memoryTabs(doc, "log", "")
 	doc.Layout = "wide"
-	doc.ToolbarActions = []Action{{Action: "$goto", Target: "memory", Label: "‹ Память"}}
 	since := time.Now().Add(-24 * time.Hour).Format(time.RFC3339)
 	tokens, saved, denied := st.MemoryLogTotals(since)
 	doc.Subheading = fmt.Sprintf("за сутки из памяти ушло %d токенов, сбережено ≈ %d (только там, где есть с чем сравнить), отказов %d · хранятся последние 2000 записей", tokens, saved, denied)
@@ -872,10 +879,10 @@ func (s *Server) grantMatrix(consumers []*store.MemoryConsumer, areas []*store.M
 
 func (s *Server) buildMemorySessions(doc *Document, limit int) error {
 	st := s.eng.Store()
-	doc.Heading = "Память · сессии"
+	doc.Heading = "Память"
+	memoryTabs(doc, "sessions", "")
 	doc.Subheading = "Каждый разговор с Сёмой и каждая сессия агента — запись со сводкой; из закрытой сессии сведение делает кристалл, факты и граф"
 	doc.Layout = "wide"
-	doc.ToolbarActions = []Action{{Action: "$goto", Target: "memory", Label: "‹ Память"}}
 	if limit <= 0 || limit == defaultRows {
 		limit = 25
 	}
@@ -1131,9 +1138,13 @@ func constellations(g *Graph) (крупнейшее, total int) {
 
 func (s *Server) buildMemoryGraph(doc *Document, focus int64) error {
 	st := s.eng.Store()
-	doc.Heading = "Память · граф"
+	doc.Heading = "Память"
 	doc.Layout = "fill" // граф во всё окно; строки узла — прокруткой снизу
-	doc.ToolbarActions = []Action{{Action: "$goto", Target: "memory", Label: "‹ Память"}}
+	if focus == 0 {
+		memoryTabs(doc, "graph", "")
+	} else {
+		doc.ToolbarActions = []Action{{Action: "$goto", Target: "memory:graph", Label: "‹ Граф"}}
+	}
 	eyesOptions := append([]string{"вы"}, s.eng.ProviderNames()...)
 	s.mu.Lock()
 	eyes := s.graphEyes

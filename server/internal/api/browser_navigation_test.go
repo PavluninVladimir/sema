@@ -183,7 +183,10 @@ func waitScreen(t *testing.T, ctx context.Context, screen string) {
 	t.Helper()
 	var ready bool
 	if err := chromedp.Run(ctx, chromedp.Poll(
-		`(() => { const э = document.getElementById('screen'); return !!э && э.dataset.screen === `+jsString(screen)+`; })()`,
+		// экран готов, когда он на месте и доехал: на телефоне новый экран
+		// 200 мс въезжает сдвигом (ux-audit-fixes 2.6), и ширина, замеренная
+		// на ходу, на эти 28 точек больше
+		`(() => { const э = document.getElementById('screen'); return !!э && э.dataset.screen === `+jsString(screen)+` && !э.matches('.enter-forward, .enter-back'); })()`,
 		&ready, chromedp.WithPollingTimeout(20*time.Second))); err != nil || !ready {
 		var after string
 		_ = chromedp.Run(ctx, chromedp.Evaluate(`(document.getElementById('screen')||{dataset:{}}).dataset.screen||''`, &after))

@@ -204,7 +204,10 @@ func TestBrowserServersRulesJournalAdd(t *testing.T) {
 
 	// проверка команды: сработавший образец подсвечен, ответ — «Запретить»
 	const cmd = `input[name="cmd"]`
-	if err := chromedp.Run(ctx, chromedp.Click(cmd, chromedp.ByQuery), chromedp.SendKeys(cmd, "rm -rf /tmp/x", chromedp.ByQuery),
+	// фокус в поле, а не щелчок по его середине: после «Добавить» поле может
+	// стоять под липкой плашкой сервера, и щелчок достался бы её кнопке
+	// «Проверить связь»
+	if err := chromedp.Run(ctx, chromedp.Focus(cmd, chromedp.ByQuery), chromedp.SendKeys(cmd, "rm -rf /tmp/x", chromedp.ByQuery),
 		chromedp.Click(`//form[.//input[@name='cmd']]//button[contains(@class,'action')][contains(.,'Проверить')]`, chromedp.BySearch)); err != nil {
 		t.Fatalf("проверить команду: %v", err)
 	}

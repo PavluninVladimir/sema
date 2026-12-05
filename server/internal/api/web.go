@@ -565,6 +565,15 @@ func toMenuItem(э Screen, screen, активный string) web.Item {
 			break
 		}
 	}
+	// имя узла ведёт на его экран, шеврон раскрывает (ux-audit-fixes 6.2).
+	// Узел без своей строки с единственным пунктом («Почта» с одним
+	// ящиком) ведёт в этот пункт: «Все ящики» у одного ящика не рисуется
+	if п.IsNode && э.ID != "" && !strings.HasPrefix(э.ID, "чаты:") {
+		п.Go = э.ID
+		if э.NoSelf && len(э.Children) == 1 && !strings.HasPrefix(э.Children[0].ID, "чаты:") {
+			п.Go = э.Children[0].ID
+		}
+	}
 	if п.IsNode {
 		// у группы без адреса ID пустой: с пустым активным она раскрывалась бы вся
 		п.Open = э.Open || insidePath(э, screen) || (активный != "" && э.ID == активный)

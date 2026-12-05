@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -444,12 +445,14 @@ func TestOverviewHasOwnAddress(t *testing.T) {
 	}
 }
 
-// Список слева, который не колонка настроек (скрипты), на телефоне по-прежнему
-// открывается кнопкой: другого пути к списку у экрана нет. Кнопка зовётся
-// panel-picker и принадлежит только таким спискам — у настроек её нет.
-func TestListPickerStaysForScripts(t *testing.T) {
+// Список слева, который не колонка настроек (скрипты), на телефоне — сам
+// экран (ux-audit-fixes 6.5): «Скрипты» открываются списком строк, скрипт —
+// своим экраном с обратным путём в список. Кнопки «список» со шторкой больше
+// нет: до скрипта было четыре касания, стало три.
+func TestScriptsOpenAsListOnPhone(t *testing.T) {
 	s, st := testServer(t)
-	if _, err := st.CreateScript("Письма за сутки", "return 1"); err != nil {
+	id, err := st.CreateScript("Письма за сутки", "return 1")
+	if err != nil {
 		t.Fatal(err)
 	}
 	doc, err := s.buildScreenForPhone("scripts", "", "", 50, true, false)
@@ -460,10 +463,23 @@ func TestListPickerStaysForScripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(markup), `class="action panel-picker"`) {
-		t.Error("у «Скриптов» на телефоне пропала кнопка списка")
+	if strings.Contains(string(markup), `class="action panel-picker"`) {
+		t.Error("у «Скриптов» на телефоне осталась кнопка шторки вместо списка")
+	}
+	if !strings.Contains(string(markup), "Письма за сутки") || doc.Heading != "Скрипты" {
+		t.Errorf("«Скрипты» на телефоне не список: заголовок %q", doc.Heading)
 	}
 	if strings.Contains(string(markup), "section-picker") {
 		t.Error("в разметке «Скриптов» осталось старое имя section-picker")
+	}
+	one, err := s.buildScreenForPhone(fmt.Sprintf("script:%d", id), "", "", 50, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(one.Components) == 0 || one.Components[0].Type != "crumb" || one.Components[0].Actions[0].Target != "scripts" {
+		t.Error("у скрипта на телефоне нет обратного пути в список")
+	}
+	if len(one.Panel) != 0 {
+		t.Error("у скрипта на телефоне осталась шторка списка")
 	}
 }

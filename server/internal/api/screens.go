@@ -940,7 +940,7 @@ func (s *Server) buildMessage(doc *Document, msgID int64, want map[int64]bool) e
 		Detail:     body.Text,
 		DetailHTML: body.HTML,
 		Expanded:   true, Expandable: true,
-		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#8E8E93"}
+		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#6E6E73"}
 	// HTML-версия показывается рамкой в песочнице: половина писем без неё
 	// нечитаема — рассылка в текстовом виде это столбик слов и адресов
 	if strings.TrimSpace(body.HTML) != "" {
@@ -2616,6 +2616,21 @@ func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl strin
 			}
 			свежесть[c.ID] = t
 		}
+	}
+	// В меню — не все разговоры, а последние menuChats и всё, где что-то
+	// ждёт (ux-audit-fixes 6.1): восемнадцать чатов над разделами уводили
+	// «Настройки» ниже первого экрана. Остальные — по «Все чаты · N».
+	видно, скрыто := menuChatsVisible(roots, kids, открыт, черновики, last)
+	непрочитанныхСкрыто := 0
+	for _, c := range roots {
+		if !видно[c.ID] && s.chatUnread(c) {
+			непрочитанныхСкрыто++
+		}
+	}
+	for _, c := range roots {
+		if !видно[c.ID] {
+			continue
+		}
 		g := chatGroup(c)
 		byGroup[g] = append(byGroup[g], c)
 	}
@@ -2679,7 +2694,67 @@ func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl strin
 		out = append(out, Screen{ID: "чаты:" + g, Title: g, Open: true, NoSelf: true, Children: children,
 			Icon: значок, Tint: оттенок, Tile: true})
 	}
+	if скрыто > 0 {
+		все := Screen{ID: allChatsScreen, Title: fmt.Sprintf("Все чаты · %d", len(roots)),
+			Icon: "list.bullet", Tint: "grey", Words: "все чаты список разговоров"}
+		// непрочитанное за чертой не теряется: число на «Все чаты»
+		if непрочитанныхСкрыто > 0 {
+			все.Badge, все.Level = strconv.Itoa(непрочитанныхСкрыто), LevelInfo
+		}
+		out = append(out, все)
+	}
 	return out
+}
+
+// menuChats — сколько последних разговоров стоит в меню; остальные — на
+// экране «Все чаты».
+const menuChats = 5
+
+// allChatsScreen — список всех разговоров (на телефоне им же открывается
+// «Чаты»).
+const allChatsScreen = "chats"
+
+// menuChatsVisible — какие корневые разговоры видны в меню: разговор с
+// Сёмой, открытый (или тот, под которым открыта ветка или тема), всё, где
+// ждёт черновик (он не уйдёт без кнопки), и menuChats самых свежих.
+// Непрочитанное само по себе место в меню не держит — его считает «Все
+// чаты»: иначе тридцать непрочитанных каналов снова заняли бы весь экран.
+// Второе значение — сколько не вошло.
+func menuChatsVisible(roots []*store.Chat, kids map[int64][]*store.Chat, открыт int64,
+	черновики map[int64]int, last func(*store.Chat) time.Time) (map[int64]bool, int) {
+	видно := map[int64]bool{}
+	ждёт := func(c *store.Chat) bool { return черновики[c.ID] > 0 }
+	var содержит func(c *store.Chat) bool
+	содержит = func(c *store.Chat) bool {
+		if c.ID == открыт {
+			return true
+		}
+		for _, k := range kids[c.ID] {
+			if содержит(k) {
+				return true
+			}
+		}
+		return false
+	}
+	ждётВнутри := func(c *store.Chat) bool {
+		if ждёт(c) {
+			return true
+		}
+		for _, k := range kids[c.ID] {
+			if ждёт(k) {
+				return true
+			}
+		}
+		return false
+	}
+	свежие := append([]*store.Chat(nil), roots...)
+	sort.SliceStable(свежие, func(i, j int) bool { return last(свежие[i]).After(last(свежие[j])) })
+	for i, c := range свежие {
+		if i < menuChats || c.Kind == store.ChatKindAssistant || содержит(c) || ждётВнутри(c) {
+			видно[c.ID] = true
+		}
+	}
+	return видно, len(roots) - len(видно)
 }
 
 // mainConversation — самостоятельный разговор, куда приходит всё, что ждёт решения.

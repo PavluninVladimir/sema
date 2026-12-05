@@ -123,6 +123,18 @@ type settingsIndex struct {
 	// byAction — записи по имени действия сохранения: журнал помнит, каким
 	// действием правка сделана, и по нему находит поле, чьё имя ему неизвестно
 	byAction map[string][]*indexEntry
+	// Tabs — внутренние вкладки обойдённых экранов: общий поиск ⌘K находит
+	// «Папки» ящика по имени вкладки, даже когда без сети на ней нет ни
+	// одной настройки (ux-audit-fixes 6.7)
+	Tabs []indexTab
+}
+
+// indexTab — вкладка экрана: имя, путь до неё и адрес.
+type indexTab struct {
+	Title string
+	Path  []string
+	Addr  string
+	Admin bool
 }
 
 // indexCache — запомненный индекс под замком. В синхронном режиме замок
@@ -326,6 +338,7 @@ type indexBuilder struct {
 	idx     *settingsIndex
 	visited map[string]bool
 	shared  *indexShared
+	tabSeen map[string]bool
 }
 
 // indexCtx — где стоит обход: путь, раздел, что вокруг.
@@ -419,6 +432,13 @@ func (b *indexBuilder) screen(addr string, ctx indexCtx) {
 	rare.fine = true
 	b.walk(doc.rare, rare)
 	for _, tab := range doc.Subtabs {
+		if !b.tabSeen[tab.ID] {
+			if b.tabSeen == nil {
+				b.tabSeen = map[string]bool{}
+			}
+			b.tabSeen[tab.ID] = true
+			b.idx.Tabs = append(b.idx.Tabs, indexTab{Title: tab.Title, Path: ctx.path, Addr: tab.ID, Admin: ctx.admin})
+		}
 		if tab.ID != doc.ActiveSubtab {
 			b.screen(tab.ID, ctx)
 		}

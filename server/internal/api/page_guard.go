@@ -233,7 +233,7 @@ func cspWhat(body []byte) string {
 	if r == nil {
 		return ""
 	}
-	d := firstNonEmpty(r.Directive, r.Directive2, strings.Fields(r.Violated+" ")[0])
+	d := firstNonEmpty(r.Directive, r.Directive2, strings.Fields(r.Violated + " ")[0])
 	b := firstNonEmpty(r.Blocked, r.Blocked2)
 	if u, err := url.Parse(b); err == nil && u.Host != "" {
 		b = u.Scheme + "://" + u.Host

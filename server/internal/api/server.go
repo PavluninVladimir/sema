@@ -117,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
 	mux.HandleFunc("GET /api/ui", s.handleUI)
+	mux.HandleFunc("GET "+jumpPath, s.handleJump)
 	mux.HandleFunc("POST "+releaseWebhookPath, s.handleGitHubRelease)
 	mux.HandleFunc("POST "+telegramWebhookPath+"{id}", s.handleTelegramBotUpdate)
 	mux.HandleFunc("GET /api/bots/{id}/telegram", s.handleTelegramBotSettings)
@@ -521,6 +522,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			// отдельный список. Поэтому пункта «Ждут вас» в меню нет —
 			// он был вторым местом для того же самого; сам экран жив и
 			// открывается из шапки разговора
+			// В меню под «Чатами» — пять последних разговоров и всё, где ждут
+			// (ux-audit-fixes 6.1): восемнадцать чатов уводили «Настройки» ниже
+			// первого экрана. Остальные — по «Все чаты · N».
 			{ID: "ask", Title: "Чаты", Icon: "bubble.left", Group: "Переписка", Tint: "blue", GroupIcon: "bubble.left",
 				// счётчик в списке чатов человек читает как непрочитанное —
 				// значит это и должно быть число непрочитанных разговоров.
@@ -614,6 +618,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	case screenName == purgedScreen:
 		doc.Active = "inbox"
 		err = s.buildPurged(doc, filter, search, limit)
+	case screenName == allChatsScreen:
+		// «Все чаты · N» из меню: в меню стоят последние пять
+		doc.Active = "ask"
+		err = s.buildChatsList(doc, allChats, filter, search)
 	case screenName == "ask":
 		if phone {
 			// на телефоне «Чаты» — это список, а не последний разговор:
@@ -629,6 +637,13 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			sid, _ = strconv.ParseInt(v, 10, 64)
 		}
 		err = s.buildScripts(doc, sid)
+		if err == nil && phone {
+			if sid == 0 {
+				panelAsList(doc)
+			} else {
+				backToList(doc, "scripts", "Скрипты")
+			}
+		}
 	case screenName == "modules":
 		err = s.buildModules(doc)
 	case strings.HasPrefix(screenName, "modules@"):
@@ -1046,7 +1061,9 @@ func plural2(n int, one, few, many string) string {
 var monthNames = [...]string{"января", "февраля", "марта", "апреля", "мая", "июня",
 	"июля", "августа", "сентября", "октября", "ноября", "декабря"}
 
-var avatarPalette = []string{"#C7532F", "#E0B100", "#7952B3", "#2E7DD1", "#4E9A51", "#B33A72", "#5A6ACF", "#3A8FA3"}
+// буква на этих подложках белая, и каждая даёт не меньше 4,5 : 1
+// (ux-audit-fixes 4.4): жёлтый #E0B100 давал 2 : 1, бирюзовый 3,7
+var avatarPalette = []string{"#B5482A", "#8A6A00", "#7952B3", "#2569B8", "#3D7D40", "#B33A72", "#5A6ACF", "#2D7586"}
 
 // ServeTLS — тот же сервер по защищённому соединению, рядом с обычным.
 // Без него телефон остаётся зрителем: браузер разрешает passkey, установку

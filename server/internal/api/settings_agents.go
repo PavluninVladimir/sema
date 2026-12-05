@@ -174,7 +174,7 @@ func agentStatePill(a *store.Agent, links map[string]string) Badge {
 
 // agentTile — буква и цвет плитки: шлюз отличается от жителя цветом.
 func agentTile(a *store.Agent) (letter, color string) {
-	letter, color = firstRuneOfName(a.Name), "#2E7DD1"
+	letter, color = firstRuneOfName(a.Name), "#2569B8"
 	if engine.AgentRole(a) == engine.RoleGateway {
 		color = "#17181C"
 	}

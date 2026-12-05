@@ -199,7 +199,7 @@ const markupTemplate = `
     {{if and .Search (ne .PanelKind "sections")}}
     <label class="search-box">
       {{icon "magnifyingglass" "search-icon"}}
-      <input class="search" id="search" type="search" name="search" placeholder="{{if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}"{{if .SearchHint}} aria-label="{{.SearchHint}}"{{end}} value="{{.SearchQuery}}"
+      <input class="search" id="search" type="search" name="search" placeholder="{{if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}" aria-label="{{if .SearchHint}}{{.SearchHint}}{{else}}Поиск по экрану{{end}}" value="{{.SearchQuery}}"
              hx-get="/ui?screen={{.Addr}}{{if .Filter}}&filter={{.Filter}}{{end}}" hx-target="#window" hx-swap="innerHTML"
              hx-trigger="input changed delay:350ms, search">
     </label>
@@ -217,7 +217,7 @@ const markupTemplate = `
 
   {{if .Wizard}}
   <form class="form wizard" hx-post="/do" hx-target="#window" hx-swap="innerHTML">
-    <h3>{{.Wizard.Title}}</h3>
+    <h2 class="form-title">{{.Wizard.Title}}</h2>
     {{range .Wizard.Steps}}
     <fieldset class="step">
       <legend>{{.Title}}</legend>
@@ -249,7 +249,7 @@ const markupTemplate = `
   </div>
   {{end}}
 
-  <div class="feed" id="feed">
+  <div class="feed" id="feed"{{if .Composer}} role="log" aria-live="polite" aria-relevant="additions" aria-label="Переписка"{{end}}>
     <div class="column {{if eq .Width "read"}}read{{end}}">
       {{range .Blocks}}{{template "block" .}}{{end}}
     </div>
@@ -275,14 +275,14 @@ const markupTemplate = `
     <form class="composer" hx-post="/do" hx-target="#window" hx-swap="innerHTML"
           {{if .Submit.Deferrable}}data-deferrable="1" {{end}}hx-vals='{"action":"{{.Submit.Action}}","target":"{{.Submit.Target}}"}'>
       {{with .Attach}}
-      <label class="clip" title="Прикрепить файл">{{icon "paperclip" "attach-icon"}}
+      <label class="clip" title="Прикрепить файл" tabindex="0" role="button" aria-label="Прикрепить файл" data-clip>{{icon "paperclip" "attach-icon"}}
         <input type="file" name="файл" hidden{{if .Deferrable}} data-deferrable="1"{{end}}
                hx-post="/upload?screen={{$.Addr}}" hx-encoding="multipart/form-data"
                hx-target="#window" hx-swap="innerHTML" hx-trigger="change">
       </label>
       {{end}}
       <textarea id="input" name="{{.FieldName}}" rows="1" placeholder="{{.Placeholder}}"
-                data-composer></textarea>
+                aria-label="{{if .Placeholder}}{{.Placeholder}}{{else}}Сообщение{{end}}" data-composer></textarea>
       <button class="send" type="submit" aria-label="Отправить">{{icon "paperplane" "send-icon"}}</button>
     </form>
   </div>
@@ -326,14 +326,15 @@ const markupTemplate = `
      Сёмой; на квадратной плитке — ящик), белый знак на цветной плитке
      (мессенджеры, группы), цветной контур раздела. Цвет — оттенок
      раздела, а не состояние: состояние говорит точка справа */}}
-{{define "item-icon"}}{{if .Initials}}<span class="item-icon avatar{{if .Tile}} square{{end}} hue-{{.Tint}}">{{.Initials}}</span>{{else if and .Tile (hasIcon .Icon)}}<span class="item-icon tile hue-{{.Tint}}">{{icon .Icon "tile-sign"}}</span>{{else if and (hasIcon .Icon) .Tint}}{{icon .Icon (printf "item-icon hue-%s" .Tint)}}{{else if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{else}}<span class="item-icon empty-icon"></span>{{end}}{{end}}
+{{define "item-icon"}}{{if .Initials}}<span class="item-icon avatar{{if .Tile}} square{{end}} hue-{{.Tint}}" aria-hidden="true">{{.Initials}}</span>{{else if and .Tile (hasIcon .Icon)}}<span class="item-icon tile hue-{{.Tint}}">{{icon .Icon "tile-sign"}}</span>{{else if and (hasIcon .Icon) .Tint}}{{icon .Icon (printf "item-icon hue-%s" .Tint)}}{{else if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{else}}<span class="item-icon empty-icon"></span>{{end}}{{end}}
 
 {{define "menu-item"}}
   {{if .IsNode}}
   <details class="menu-node" id="menu-{{.Key}}"{{if .Open}} open{{end}}{{if .Remember}} data-remember{{end}}{{if .Section}} data-in-section="{{.Section}}"{{end}} data-words="{{.Words}}">
     <summary class="item node {{if .Selected}}selected{{end}}">
       {{template "item-icon" .}}
-      <span class="item-name">{{.Name}}</span>
+      {{if .Go}}<button type="button" class="item-name item-go" data-act="no-toggle"
+              hx-get="/ui?screen={{.Go | urlquery}}" hx-target="#window" hx-swap="innerHTML">{{.Name}}</button>{{else}}<span class="item-name">{{.Name}}</span>{{end}}
       {{if .Count}}<span class="counter">{{.Count}}</span>{{end}}
       {{if .Level}}<span class="dot" style="background:var(--{{.Level}})"></span>{{end}}
       {{/* по спецификации нажатие кнопки внутри summary узел не переключает, и в
@@ -364,7 +365,7 @@ const markupTemplate = `
 
 {{define "block"}}
   {{if eq .Kind "заголовок"}}<h2 class="subheading">{{.Text}}</h2>{{end}}
-  {{if eq .Kind "группа"}}<div class="section-heading">{{.Text}}</div>{{end}}
+  {{if eq .Kind "группа"}}<h2 class="section-heading">{{.Text}}</h2>{{end}}
   {{if eq .Kind "черта"}}<hr class="divider">{{end}}
   {{/* «callout» — подсвеченное пояснение над настройками: жирное начало
        (Component.Title) и обычный текст следом */}}
@@ -389,7 +390,7 @@ const markupTemplate = `
 
   {{if eq .Kind "карточки"}}
   <div class="section">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="cards">
       {{range .Children}}{{template "block" .}}{{end}}
     </div>
@@ -408,7 +409,7 @@ const markupTemplate = `
 
   {{if eq .Kind "матрица"}}
   <div class="section">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="matrix-scroll">
       {{/* на телефоне шапки колонок нет, а строка раскладывается названием и
            рядом чипов прав: подпись колонки печатается внутри каждой клетки
@@ -448,7 +449,7 @@ const markupTemplate = `
 
   {{if eq .Kind "таблица"}}
   <div class="section">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="table-scroll">
       <table class="table">
         <thead><tr>{{$rightAligned := .RightAligned}}{{range $i, $col := .Columns}}<th{{if $rightAligned}}{{if index $rightAligned $i}} class="right-aligned"{{end}}{{end}}>{{$col}}</th>{{end}}</tr></thead>
@@ -486,7 +487,7 @@ const markupTemplate = `
 
   {{if eq .Kind "капсулы-ряд"}}
   <div class="pill-row">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="chips-row">
       {{range .Pills}}<span class="pill set {{.Level}}">{{.Text}}</span>{{end}}
       {{if .More}}<span class="pill tail">{{.More}}</span>{{end}}
@@ -595,7 +596,7 @@ const markupTemplate = `
         {{/* «Тонкая настройка»: редкое экрана одной свёрнутой строкой. Слева
              сколько параметров и о чём, справа «всё по умолчанию» или «K
              изменены»: человек видит, стоит ли раскрывать */}}
-        <summary class="section-heading">{{.Title}}{{if eq .Style "fine"}}{{if .Caption}}<span class="fine-note">{{.Caption}}</span>{{end}}{{if .Meta}}<span class="fine-state{{if eq .Level "info"}} changed{{end}}">{{.Meta}}</span>{{end}}{{end}}</summary>
+        <summary class="section-heading"><span role="heading" aria-level="2">{{.Title}}</span>{{if eq .Style "fine"}}{{if .Caption}}<span class="fine-note">{{.Caption}}</span>{{end}}{{if .Meta}}<span class="fine-state{{if eq .Level "info"}} changed{{end}}">{{.Meta}}</span>{{end}}{{end}}</summary>
         <div class="section-card">
           {{if .FragmentSearch}}<label class="search-box fragment-search">{{icon "magnifyingglass" "search-icon"}}<input class="search" type="search" placeholder="{{.FragmentSearch}}" aria-label="{{.FragmentSearch}}" autocomplete="off"></label>{{end}}
           {{/* id нужен htmx: подмену он делает только по селектору, элемент
@@ -605,7 +606,7 @@ const markupTemplate = `
       </details>
     {{else if .Collapsed}}
       <details class="fold" {{if .Open}}open{{end}}{{if .ID}} id="fold-{{.ID}}"{{end}}>
-        <summary class="section-heading">{{.Title}}</summary>
+        <summary class="section-heading"><span role="heading" aria-level="2">{{.Title}}</span></summary>
         {{if .Children}}<div class="{{if eq .Style "thread"}}rail{{else}}section-card{{end}}">
           {{range .Children}}{{template "block" .}}{{end}}
         </div>{{end}}
@@ -613,7 +614,7 @@ const markupTemplate = `
     {{else}}
       {{if or .Title .Buttons}}
       <div class="section-header">
-        {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+        {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
         {{if .Buttons}}<div class="right-side">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
       </div>
       {{end}}
@@ -686,7 +687,7 @@ const markupTemplate = `
   {{if eq .Kind "цепочка"}}
   <div class="section">
     <div class="section-header">
-      {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+      {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
       {{if .Meta}}<span class="chain-count">{{.Meta}}</span>{{end}}
     </div>
     <div class="chain">
@@ -745,7 +746,7 @@ const markupTemplate = `
 
   {{if eq .Kind "переключатель"}}
   <div class="switcher">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="entities">
       {{range .Children}}
       <button class="entity{{if eq .Style "current"}} selected{{end}}"{{if eq .Style "current"}} aria-current="true"{{end}}
@@ -782,7 +783,7 @@ const markupTemplate = `
        или нет», а не экран целиком, иначе сохранение первой формы стёрло
        бы несохранённое в остальных */}}
   <form class="form deferred{{if eq .Style "rows"}} rows{{end}}" data-form="{{.ID}}">
-    {{if .Title}}<h3>{{.Title}}</h3>{{end}}
+    {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
     {{template "form-fields" .}}
     {{range $i, $btn := .Buttons}}{{if eq $i 0}}<input type="hidden" name="_кнопка" value="{{$btn.Action}}|{{$btn.Target}}">{{end}}{{end}}
     {{with toggleNames .Fields}}<input type="hidden" name="toggles" value="{{.}}">{{end}}
@@ -790,7 +791,7 @@ const markupTemplate = `
   </form>
   {{else}}
   <form class="form{{if eq .Style "rows"}} rows{{end}}" hx-post="/do" hx-target="#window" hx-swap="innerHTML">
-    {{if .Title}}<h3>{{.Title}}</h3>{{end}}
+    {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
     {{template "form-fields" .}}
     {{/* снятый флажок браузер не шлёт вовсе: список тумблеров формы
          говорит серверу, какие из них выключены, а какие не при чём */}}
@@ -820,9 +821,9 @@ const markupTemplate = `
         <button class="switch {{if eq $.Toggle "on"}}on{{end}}" role="switch" aria-checked="{{if eq $.Toggle "on"}}true{{else}}false{{end}}" aria-label="{{if $.Name}}{{$.Name}}{{else}}переключить{{end}}" {{attrs .}}></button>
         {{end}}{{end}}
       {{end}}
-      {{if .Selectable}}<label class="row-check"><input type="checkbox" name="выбрано" value="{{.ID}}" aria-label="Отметить"><span aria-hidden="true"></span></label>{{end}}
+      {{if .Selectable}}<label class="row-check"><input type="checkbox" name="выбрано" value="{{.ID}}" aria-label="Отметить: {{if .Name}}{{.Name}}{{if .Title}} — {{.Title}}{{end}}{{else}}{{.Title}}{{end}}"><span aria-hidden="true"></span></label>{{end}}
       {{if .RowIcon}}<span class="row-icon"{{if .AvatarColor}} style="color:{{.AvatarColor}}"{{end}}>{{icon .RowIcon "icon-16"}}</span>{{end}}
-      {{if .Avatar}}<span class="avatar {{.AvatarKind}}"{{if .AvatarColor}} style="background:{{.AvatarColor}}"{{end}}>{{.Avatar}}</span>{{end}}
+      {{if .Avatar}}<span class="avatar {{.AvatarKind}}" aria-hidden="true"{{if .AvatarColor}} style="background:{{.AvatarColor}}"{{end}}>{{.Avatar}}</span>{{end}}
       <div class="body">
         {{$linkInTitle := and $hasLink (eq .Name "")}}
         {{if and .Title (not .MetaInline)}}<div class="above">{{if $linkInTitle}}{{template "row-link" .}}{{else}}{{.Title}}{{end}}</div>{{end}}
@@ -868,7 +869,7 @@ const markupTemplate = `
              встраивания, и в рамке человек видел «сайт не позволяет
              установить соединение» вместо своей картинки */}}
         {{if .InlinePNG}}<span class="row-image"><img src="{{pngDataURL .InlinePNG}}" alt="{{.Title}}"></span>
-        {{else if .ImageURL}}<a class="row-image" href="{{.ImageURL}}" target="_blank" rel="noopener"><img src="{{.ImageURL}}" alt="{{.Title}}" loading="lazy"></a>{{end}}
+        {{else if .ImageURL}}<a class="row-image" href="{{.ImageURL}}" target="_blank" rel="noopener"><img src="{{.ImageURL}}" alt="{{if .Title}}{{.Title}}{{else if .Name}}{{.Name}}{{else}}Картинка{{end}}" loading="lazy"></a>{{end}}
         {{if .FrameURL}}
         {{/* письмо как есть: чужая разметка живёт в своём документе и в
              песочнице, а не в адресе Сёмы. Текстовый вариант лежит рядом

@@ -74,6 +74,10 @@ func (s *Server) buildInbox(doc *Document, filter string, limit int, account, se
 		{Action: "refresh", Label: "Проверить сейчас"},
 		{Action: "$goto", Target: "digest:groups", Label: "Группы"},
 	}
+	// журнал стёртого с почтового сервера — вход из «Почты» всегда, а не
+	// только строкой в день, когда что-то стёрто (ux-audit-fixes 6.6): до
+	// него было пять нажатий через «Настройки → Почта → Общее»
+	doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "$goto", Target: purgedScreen, Label: "Стёрто с сервера"})
 	// поломка — своим блоком, а не хвостом к подписи экрана
 	if s.eng.LastErr != "" {
 		add(Component{Type: "alarm", Subtitle: "Почта не разбирается",
@@ -386,7 +390,7 @@ func messageSearchQuery(m *store.Message) Component {
 	}
 	return Component{Type: "row", ID: "найдено-" + strconv.FormatInt(m.ID, 10),
 		Subtitle: subjectOr(m.Subject), Caption: label,
-		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#8E8E93",
+		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#6E6E73",
 		Actions: []Action{{Action: "$goto", Target: "msg:" + strconv.FormatInt(m.ID, 10), Label: "Открыть"}}}
 }
 
