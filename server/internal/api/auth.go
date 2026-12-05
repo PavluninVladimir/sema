@@ -92,6 +92,9 @@ func (s *Server) protect(next http.Handler) http.Handler {
 		// собственных запросов страницы — Safari переставал сохранять
 		// что-либо, получая «запрос с чужого сайта не выполняется»
 		h.Set("Referrer-Policy", "same-origin")
+		// политика страницы и HSTS — page_guard.go; ручки со своей
+		// политикой (письмо, ссылка на файл) ставят её поверх
+		s.guardPage(w, r)
 		// Проверка действует и на публичные ручки входа: иначе чужой
 		// сайт мог начать привязку ключа или передать сессию приложению.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && crossSite(r) {
@@ -227,7 +230,7 @@ func (s *Server) protect(next http.Handler) http.Handler {
 //     его скачивает чужой сервер, у которого нет ни сессии, ни токена; в
 //     нём только имя, адрес и адрес возврата Сёмы, взятые из настроек.
 func openPath(p string) bool {
-	return p == "/api/health" || p == "/login" || p == "/api/agents/enroll" || p == engine.MCPClientDocPath ||
+	return p == "/api/health" || p == "/login" || p == cspReportPath || p == "/api/agents/enroll" || p == engine.MCPClientDocPath ||
 		p == releaseWebhookPath || isTelegramWebhookPath(p) ||
 		strings.HasPrefix(p, "/api/auth/") ||
 		// ссылка на файл открывается без входа: доступ даёт подпись
@@ -1002,6 +1005,14 @@ func (s *Server) loginPhrase(add func(Component), keys []*store.Passkey) {
 			"Считается по адресу, откуда пришли; после предела вход запирается на минуту, пять, полчаса, два часа — "+
 				"и говорит, когда откроется. Успешный вход обнуляет счёт. Предел действует и в своей сети: шлюза там нет", ""),
 	}, Submit: &Action{Action: "save_auth", Label: "Сохранить"}})
+	// HSTS — «Тонкая настройка» той же вкладки: срок, сколько браузер
+	// помнит «только https» для публичного адреса (page_guard.go)
+	add(Component{Type: "form", ID: "page-guard", Title: "Только https снаружи", Tier: tierRare, Style: formRows, Fields: []Field{
+		s.settingField(store.WebHSTSDays.Key, store.WebHSTSDays.Key, "Срок HSTS",
+			"Сколько дней браузер не пойдёт на публичный адрес по http, даже если адрес набран без https. "+
+				"Пока срок не истёк, назад на http не вернуться, поэтому начинается с суток; ноль — заголовка нет. "+
+				"На имена своей сети (.local, адрес по IP) заголовок не уходит никогда", "дней"),
+	}, Submit: &Action{Action: "save_page_guard", Label: "Сохранить"}})
 }
 
 // originMigration — ключи привязаны к имени сервера браузером, и перенести
@@ -1719,6 +1730,8 @@ func (s *Server) accessActions(req actionRequest) (string, error) {
 	// «Своя частная сеть» на экране — строка с вопросом (toggle_local_scope),
 	// а параметр здесь остался ради скриптов и прежних форм.
 	// Непришедшее поле здесь значит «не трогали», поэтому разбор общий
+	case "save_page_guard":
+		return "", s.saveSettings(req, settingParam{Param: store.WebHSTSDays.Key, Key: store.WebHSTSDays.Key, What: "Срок HSTS"})
 	case "save_auth", "save_auth_danger":
 		if v := strings.TrimSpace(req.Params[auth.SettingRPID]); v != "" {
 			_ = st.SetSetting(auth.SettingRPID, v)

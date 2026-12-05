@@ -255,6 +255,16 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 			Badges:   []Badge{{Text: levelTitle("warn"), Color: levelColor("warn")}},
 			Actions:  []Action{{Action: "$goto", Target: watchScreen + "~" + workTabScreen, Label: "Открыть", Style: "primary"}}})
 	}
+	// браузер сообщил, что политика страницы что-то не пустила: либо
+	// в экран пытался попасть чужой скрипт, либо своя правка забыла про
+	// политику. И то и другое — посмотреть (ux-audit-fixes 1.4)
+	if n, last := cspLog.Day(time.Now()); n > 0 {
+		тревоги = append(тревоги, Component{ID: "health-csp",
+			Subtitle: "Политика страницы не пустила " + plural(n, "загрузку", "загрузки", "загрузок") + " за сутки",
+			Caption:  "Последнее: " + last + " · подробности — в журнале сервера по слову «CSP»",
+			Level:    LevelWarn,
+			Badges:   []Badge{{Text: levelTitle("warn"), Color: levelColor("warn")}}})
+	}
 	if len(тревоги) > 0 {
 		add(Component{Type: "shelf", Title: "Стоит посмотреть",
 			Meta:     plural(len(тревоги), "запись", "записи", "записей"),

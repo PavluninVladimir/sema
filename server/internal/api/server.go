@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, map[string]any{"ok": true, "version": version.String()})
 	})
 	// пуши в браузер: ключ для подписки и сама подписка. Всё под входом
+	mux.HandleFunc("POST "+cspReportPath, s.handleCSPReport)
 	mux.HandleFunc("GET /api/push/key", s.handlePushKey)
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)

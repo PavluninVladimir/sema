@@ -46,7 +46,7 @@ var rareScreens = map[string][]rareSetting{
 		{"rollback_min", "auto.rollback_min"}, {"max_hour", "auto.max_hour"},
 		{"timeout_s", "ssh.timeout_s"}, {"confirm_timeout_s", "ssh.confirm_timeout_s"}, {"max_output", "ssh.max_output"},
 	},
-	accessScreen:                          {{auth.SettingPhraseLimit, auth.SettingPhraseLimit}},
+	accessScreen:                          {{auth.SettingPhraseLimit, auth.SettingPhraseLimit}, {store.WebHSTSDays.Key, store.WebHSTSDays.Key}},
 	accessScreen + "~" + accessTabNetwork: {{auth.SettingLocalHosts, auth.SettingLocalHosts}, {auth.SettingRPID, auth.SettingRPID}, {auth.SettingOrigin, auth.SettingOrigin}},
 	skillsScreen:                          {{"max", "skills.max_tokens"}},
 	learningScreen:                        {{"max", "learn.max_per_day"}, {"score", "learn.min_score"}},

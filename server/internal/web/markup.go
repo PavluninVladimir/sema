@@ -21,8 +21,8 @@ const markupTemplate = `
   <div class="menu-search">
     {{icon "magnifyingglass" "search-icon"}}
     <input type="search" id="menu-search" placeholder="Поиск по разделам" autocomplete="off"
-           aria-label="Поиск по разделам" oninput="sema.searchMenu(this.value)">
-    <button type="button" class="clear" aria-label="Стереть" onclick="sema.searchMenu('')">
+           aria-label="Поиск по разделам">
+    <button type="button" class="clear" aria-label="Стереть" data-act="menu-search-clear">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
     </button>
   </div>
@@ -38,7 +38,7 @@ const markupTemplate = `
   {{range .Items}}
     {{if .Pinned}}{{continue}}{{end}}
     {{if .Divider}}<div class="menu-divider"></div>{{end}}
-    {{if and .Group (ne .Group $group)}}{{if hasIcon .GroupIcon}}<div class="group with-icon">{{icon .GroupIcon "group-icon"}}<span>{{.Group}}</span></div>{{else}}<button type="button" class="group collapsible" data-menu-section="{{.Group}}" aria-expanded="true" onclick="sema.menuSection(this)"><span>{{.Group}}</span><svg class="group-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5l3 3 3-3"></path></svg></button>{{end}}{{$group = .Group}}{{end}}
+    {{if and .Group (ne .Group $group)}}{{if hasIcon .GroupIcon}}<div class="group with-icon">{{icon .GroupIcon "group-icon"}}<span>{{.Group}}</span></div>{{else}}<button type="button" class="group collapsible" data-menu-section="{{.Group}}" aria-expanded="true" data-act="menu-section"><span>{{.Group}}</span><svg class="group-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5l3 3 3-3"></path></svg></button>{{end}}{{$group = .Group}}{{end}}
     {{template "menu-item" .}}
   {{end}}
   {{if .Footer}}<div class="footer">
@@ -73,14 +73,14 @@ const markupTemplate = `
   {{range .Panel}}
     {{if eq .Kind "heading"}}<div class="panel-heading" role="heading" aria-level="2">{{.Name}}</div>{{else}}
     {{if and .Group (ne .Group $panelGroup)}}<button type="button" class="group expanded" data-group="{{if .InGroup}}{{.InGroup}}{{else}}{{.Group}}{{end}}"
-      aria-expanded="true" onclick="sema.panelGroup(this)"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg>{{.Group}}</button>{{$panelGroup = .Group}}{{end}}
+      aria-expanded="true" data-act="panel-group"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg>{{.Group}}</button>{{$panelGroup = .Group}}{{end}}
     <div class="panel-row {{if eq .Depth 2}}nested-2{{else if or .Nested (eq .Depth 1)}}nested-1{{end}} {{if .Kind}}{{.Kind}}{{end}}"{{if .Inside}} data-inside="{{.Inside}}"{{end}}{{if .InGroup}} data-in-group="{{.InGroup}}"{{end}}{{if eq .Kind "container"}} data-container="{{.Addr}}"{{end}}>
       {{/* контейнер сворачивается своей кнопкой, а не переходом: нажатие
            на имя открывает его экран, нажатие на шеврон прячет топики.
            Решает человек, и клиент помнит это сам */}}
       {{if eq .Kind "container"}}<button class="collapse-container {{if .Open}}expanded{{end}}" type="button"
               aria-expanded="{{if .Open}}true{{else}}false{{end}}" aria-label="Свернуть «{{.Name}}»"
-              onclick="sema.container('{{.Addr}}')"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg></button>{{end}}
+              data-act="container" data-addr="{{.Addr}}"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg></button>{{end}}
       <button class="item {{if .Selected}}selected{{end}}"{{if .Selected}} aria-current="page"{{end}}
               hx-get="/ui?screen={{.Addr}}" hx-target="#window" hx-swap="innerHTML">
         {{if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
@@ -126,13 +126,13 @@ const markupTemplate = `
   hx-select="#feed" hx-target="#feed" hx-swap="outerHTML" hx-select-oob="#menu"
   hx-trigger="sema:refresh{{if .Composer}}, every {{.PollSec}}s{{end}}">
   <div class="header">
-    <button class="action burger" data-panel="menu" aria-label="меню" onclick="sema.panel('menu')">☰</button>
+    <button class="action burger" data-panel="menu" aria-label="меню" data-act="panel">☰</button>
     {{/* Список слева — содержимое экрана (скрипты), а на телефоне места
          для него нет: он приезжает шторкой слева, и открывает её эта
          кнопка. В настройках список групп стоит слева или сверху на телефоне */}}
     {{if and .Panel (ne .PanelKind "sections")}}<button class="action panel-picker" data-panel="panel" type="button"
       aria-label="{{.PanelTitle}} — открыть список" aria-haspopup="dialog" aria-controls="panel" aria-expanded="false"
-      onclick="sema.panel('panel')">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
+      data-act="panel">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
     <div class="heading">
       {{if or .Breadcrumb .Here}}
       <nav class="crumbs" aria-label="Где мы находимся">
@@ -282,7 +282,7 @@ const markupTemplate = `
       </label>
       {{end}}
       <textarea id="input" name="{{.FieldName}}" rows="1" placeholder="{{.Placeholder}}"
-                oninput="sema.field(this)" onkeydown="sema.input(event, this)"></textarea>
+                data-composer></textarea>
       <button class="send" type="submit" aria-label="Отправить">{{icon "paperplane" "send-icon"}}</button>
     </form>
   </div>
@@ -296,7 +296,7 @@ const markupTemplate = `
 <nav id="tabbar" aria-label="Разделы" style="--tabs:{{inc (len .TabBar)}}">
   {{/* значок и счётчик лежат в одной обёртке «tab-glyph»: счётчик
        крепится к углу значка и не двигает ни значок, ни подпись */}}
-  <button class="tab" data-panel="menu" type="button" aria-label="Меню" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" onclick="sema.panel('menu')">
+  <button class="tab" data-panel="menu" type="button" aria-label="Меню" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" data-act="panel">
     <span class="tab-glyph"><svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"></path></svg></span>
     <span class="tab-name">Меню</span>
   </button>
@@ -339,7 +339,7 @@ const markupTemplate = `
       {{/* по спецификации нажатие кнопки внутри summary узел не переключает, и в
            Chrome это проверено тестом; preventDefault — страховка для старых
            WebKit (Safari), где было иначе, а проверить его здесь нечем */}}
-      {{with .Add}}<button type="button" class="item-plus" aria-label="{{.Name}}" title="{{.Name}}" onclick="event.preventDefault()" {{attrs .}}>+</button>{{end}}
+      {{with .Add}}<button type="button" class="item-plus" aria-label="{{.Name}}" title="{{.Name}}" data-act="no-toggle" {{attrs .}}>+</button>{{end}}
       <span class="chevron" aria-hidden="true">›</span>
     </summary>
     <div class="well">

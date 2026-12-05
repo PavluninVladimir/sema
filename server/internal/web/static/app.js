@@ -26,8 +26,11 @@ window.sema = {
     sema.recipient(nodeEl.value);
   },
 
-  // Enter отправляет, Shift+Enter переносит строку
+  // Enter отправляет, Shift+Enter переносит строку. Пока слово набирается
+  // через IME (иероглифы, кана), Enter подтверждает слово, а не сообщение:
+  // без этой проверки уходило недописанное (ux-audit-fixes 5.6)
   input(evt, nodeEl) {
+    if (evt.isComposing || evt.keyCode === 229) return;
     if (evt.key === 'Enter' && !evt.shiftKey) {
       evt.preventDefault();
       nodeEl.form.requestSubmit();
@@ -3539,3 +3542,31 @@ document.addEventListener('touchmove', (evt) => {
   if (evt.touches && evt.touches.length > 1) evt.preventDefault();
 }, { passive: false });
 
+
+// Обработчики разметки живут здесь, а не в атрибутах on…=: политика
+// страницы (CSP) пускает только свои скрипты, и встроенный обработчик в
+// атрибуте браузер не выполнит (ux-audit-fixes 1.3). Разметка называет
+// действие словом в data-act; обработчик один на документ, поэтому он
+// переживает подмену экрана htmx.
+document.addEventListener('click', (evt) => {
+  const el = evt.target.closest && evt.target.closest('[data-act]');
+  if (!el) return;
+  switch (el.getAttribute('data-act')) {
+    case 'menu-search-clear': sema.searchMenu(''); break;
+    case 'menu-section': sema.menuSection(el); break;
+    case 'panel-group': sema.panelGroup(el); break;
+    case 'container': sema.container(el.getAttribute('data-addr')); break;
+    case 'panel': sema.panel(el.getAttribute('data-panel')); break;
+    // кнопка внутри summary: узел не переключать (старые WebKit)
+    case 'no-toggle': evt.preventDefault(); break;
+  }
+});
+document.addEventListener('input', (evt) => {
+  const t = evt.target;
+  if (t.id === 'menu-search') sema.searchMenu(t.value);
+  else if (t.hasAttribute && t.hasAttribute('data-composer')) sema.field(t);
+});
+document.addEventListener('keydown', (evt) => {
+  const t = evt.target;
+  if (t.hasAttribute && t.hasAttribute('data-composer')) sema.input(evt, t);
+});
