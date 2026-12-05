@@ -613,21 +613,21 @@ func insidePath(э Screen, screen string) bool {
 	return false
 }
 
-// childSummary — счётчик суммой и худший уровень: свёрнутый узел обязан
-// сказать, что внутри что-то ждёт.
+// childSummary — счётчик и худший уровень свёрнутого узла: свёрнутый узел
+// обязан сказать, что внутри что-то ждёт.
+//
+// Число не складывается вслепую (ux-audit-fixes 6.3): своё число узла — уже
+// итог по всем детям (у «Почты» это все ждущие письма), а среди детей
+// бывает сводный («Все ящики» рядом с каждым ящиком). Прежняя сумма
+// «своё + сводный + каждый ящик» показывала «Почта 480» при 160 ждущих.
+// Порядок: своё число узла; иначе — число сводного ребёнка (адрес `X`
+// при братьях `X@…`); иначе — сумма детей.
 func childSummary(э Screen, счётчик, level string) (string, string) {
-	сумма, свой := 0, false
-	if n, err := strconv.Atoi(счётчик); err == nil {
-		сумма, свой = n, true
-	}
 	вес := map[string]int{"": 0, LevelOK: 1, LevelInfo: 2, LevelWarn: 3, LevelAlert: 4}
 	худший := level
 	var walk func(Screen)
 	walk = func(s Screen) {
 		for _, д := range s.Children {
-			if n, err := strconv.Atoi(д.Badge); err == nil {
-				сумма, свой = сумма+n, true
-			}
 			if вес[д.Level] > вес[худший] {
 				худший = д.Level
 			}
@@ -635,10 +635,41 @@ func childSummary(э Screen, счётчик, level string) (string, string) {
 		}
 	}
 	walk(э)
-	if !свой || сумма == 0 {
+	if n, err := strconv.Atoi(счётчик); err == nil && n > 0 {
 		return счётчик, худший
 	}
-	return strconv.Itoa(сумма), худший
+	if сумма := childCount(э); сумма > 0 {
+		return strconv.Itoa(сумма), худший
+	}
+	return счётчик, худший
+}
+
+// childCount — сколько ждёт внутри узла без двойного счёта.
+func childCount(э Screen) int {
+	for _, д := range э.Children {
+		if д.ID == "" || strings.Contains(д.ID, "@") {
+			continue
+		}
+		сводный := false
+		for _, брат := range э.Children {
+			if strings.HasPrefix(брат.ID, д.ID+"@") {
+				сводный = true
+				break
+			}
+		}
+		if n, err := strconv.Atoi(д.Badge); err == nil && сводный {
+			return n
+		}
+	}
+	сумма := 0
+	for _, д := range э.Children {
+		if n, err := strconv.Atoi(д.Badge); err == nil {
+			сумма += n
+			continue
+		}
+		сумма += childCount(д)
+	}
+	return сумма
 }
 
 func toBlock(к Component) web.Block {
