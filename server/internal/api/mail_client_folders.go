@@ -1,0 +1,177 @@
+package api
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/PavluninVladimir/sema/server/internal/engine"
+	"github.com/PavluninVladimir/sema/server/internal/mail"
+)
+
+func clientPosition(pos engine.MailPosition) string {
+	data, _ := json.Marshal(pos)
+	return base64.RawURLEncoding.EncodeToString(data)
+}
+
+func parseClientPosition(code string, letter bool) (engine.MailPosition, error) {
+	var pos engine.MailPosition
+	if len(code) > 4096 {
+		return pos, fmt.Errorf("адрес папки слишком длинный")
+	}
+	data, err := base64.RawURLEncoding.DecodeString(code)
+	if err != nil || json.Unmarshal(data, &pos) != nil || strings.ContainsAny(pos.Folder, "\x00\r\n") ||
+		(letter && (pos.Folder == "" || pos.UID == 0 || pos.Validity == 0)) {
+		return pos, fmt.Errorf("некорректный адрес письма или папки")
+	}
+	return pos, nil
+}
+
+func (s *Server) buildClientFolders(doc *Document, part, code string, limit int) error {
+	if code == "" && part == "folders" {
+		doc.Heading = "Почтовые ящики"
+		for _, account := range s.eng.Accounts() {
+			pos := clientPosition(engine.MailPosition{Account: account.Name})
+			c := Component{Type: "row", Subtitle: account.Username,
+				Actions: []Action{mailClientLink("folders~"+pos, "Папки")}}
+			if s.eng.MailboxReadOnly(account.Name) {
+				c.Meta = "Только чтение"
+			}
+			doc.Components = append(doc.Components, c)
+		}
+		if len(doc.Components) == 0 {
+			doc.Components = append(doc.Components, emptyState("Нет почтовых ящиков", "", "envelope"))
+		}
+		return nil
+	}
+	pos, err := parseClientPosition(code, part == "letter")
+	if err != nil {
+		return err
+	}
+	account := engine.MailPosition{Account: pos.Account}
+	doc.Subheading = pos.Account
+	if part == "folders" {
+		doc.Heading = "Папки"
+		doc.ToolbarActions = append(doc.ToolbarActions, mailClientLink("folders", "Почтовые ящики"))
+		boxes, err := s.eng.ClientMailboxes(pos.Account)
+		if err != nil {
+			return err
+		}
+		for _, box := range boxes {
+			if box.Selectable() {
+				account.Folder = box.Name
+				doc.Components = append(doc.Components, Component{Type: "row", Subtitle: box.Name,
+					Actions: []Action{mailClientLink("folder~"+clientPosition(account), "Открыть")}})
+			}
+		}
+		return nil
+	}
+	account.Folder = pos.Folder
+	if part == "letter" {
+		return s.buildClientFolderLetter(doc, pos, code, clientPosition(account))
+	}
+	if pos.Folder == "" {
+		return fmt.Errorf("выберите папку")
+	}
+	doc.Heading = pos.Folder
+	doc.ToolbarActions = append(doc.ToolbarActions,
+		mailClientLink("folders~"+clientPosition(engine.MailPosition{Account: pos.Account}), "Выбрать папку"))
+	validity, entries, err := s.eng.ClientFolder(account, limit)
+	if err != nil {
+		return err
+	}
+	doc.rows = len(entries)
+	if len(entries) == 0 {
+		doc.Components = append(doc.Components, emptyState("В папке нет писем", "", "envelope"))
+	}
+	for _, entry := range entries {
+		pos.UID, pos.Validity = entry.UID, validity
+		c := Component{Type: "row", Subtitle: subjectOr(entry.Subject), Caption: entry.FromAddr,
+			Meta: clientMailState(entry), Actions: []Action{mailClientLink("letter~"+clientPosition(pos), "Открыть")}}
+		doc.Components = append(doc.Components, c)
+	}
+	return nil
+}
+
+func clientMailState(entry mail.FolderEntry) string {
+	status := entry.Date.Format("02.01.2006 15:04")
+	if !entry.Seen {
+		status += " · Непрочитанное"
+	}
+	if entry.Starred {
+		status += " · Со звездой"
+	}
+	return status
+}
+
+func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition, code, parent string) error {
+	entry, err := s.eng.ClientFolderMessage(pos, true, false)
+	if err != nil {
+		return err
+	}
+	doc.Heading = subjectOr(entry.Subject)
+	doc.Subheading = entry.FromAddr + " · " + clientMailState(entry.FolderEntry)
+	doc.ToolbarActions = []Action{mailClientLink("folder~"+parent, "‹ "+pos.Folder)}
+	doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
+		Detail: entry.Body.Text, Expanded: true, Expandable: true})
+	for i, name := range entry.FileNames {
+		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: name,
+			Actions: []Action{{Action: "$open", Target: fmt.Sprintf("/api/mail-incoming/%s/files/%d", code, i),
+				Label: "Скачать"}}})
+	}
+	if s.eng.MailboxReadOnly(pos.Account) {
+		doc.Components = append(doc.Components, Component{Type: "text", Text: "Ящик работает в режиме «только читать»"})
+		return nil
+	}
+	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
+		mailClientLink("live-reply~"+code, "Ответить"),
+		mailClientLink("live-all~"+code, "Ответить всем"),
+		mailClientLink("live-forward~"+code, "Переслать"),
+	}})
+	read, readLabel, star, starLabel := "read", "Пометить прочитанным", "star", "Поставить звезду"
+	if entry.Seen {
+		read, readLabel = "unread", "Пометить непрочитанным"
+	}
+	if entry.Starred {
+		star, starLabel = "unstar", "Снять звезду"
+	}
+	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
+		{Action: "mail_client_flag", Target: code + "." + read, Label: readLabel},
+		{Action: "mail_client_flag", Target: code + "." + star, Label: starLabel},
+		{Action: "mail_client_move", Target: code + ".archive", Label: "Архивировать"},
+		{Action: "mail_client_move", Target: code + ".trash", Label: "В корзину", Confirm: "Переместить письмо в корзину?"},
+	}})
+	boxes, err := s.eng.ClientMailboxes(pos.Account)
+	if err != nil {
+		doc.Components = append(doc.Components, Component{Type: "text", Text: "Список папок временно недоступен"})
+		return nil
+	}
+	options := []string{}
+	for _, box := range boxes {
+		if box.Selectable() && box.Name != pos.Folder {
+			options = append(options, box.Name)
+		}
+	}
+	if len(options) > 0 {
+		doc.Components = append(doc.Components, Component{Type: "form", ID: "mail-move",
+			Fields: []Field{{Type: "picker", Name: "destination", Label: "Папка назначения", Options: options}},
+			Submit: &Action{Action: "mail_client_move", Target: code + ".move", Label: "Переместить"}})
+	}
+	return nil
+}
+
+func (s *Server) updateClientFolder(req actionRequest) (string, error) {
+	code, operation, _ := strings.Cut(req.Target, ".")
+	pos, err := parseClientPosition(code, true)
+	if err != nil {
+		return "", err
+	}
+	if req.Action == "mail_client_flag" {
+		err := s.eng.FlagClientMail(pos, operation)
+		return mailClientScreen + "letter~" + code, err
+	}
+	err = s.eng.MoveClientMail(req.ctx, pos, operation, req.Params["destination"])
+	pos.UID, pos.Validity = 0, 0
+	return mailClientScreen + "folder~" + clientPosition(pos), err
+}

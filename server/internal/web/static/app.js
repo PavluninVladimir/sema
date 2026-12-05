@@ -2182,6 +2182,17 @@ document.body.addEventListener('htmx:response:error', (evt) => {
   goToLogin();
 });
 
+// Сообщение об ошибке сохраняет поля редактора и выбранные файлы.
+document.body.addEventListener('htmx:before:swap', (event) => {
+  const request = event.detail?.ctx;
+  const form = request?.sourceElement?.closest?.('[data-mail-compose]');
+  if (!form || request.response?.status !== 422) return;
+  event.preventDefault();
+  const status = form.querySelector('[role="alert"]');
+  status.textContent = request.text.trim();
+  status.hidden = false;
+});
+
 // Версия сборки оболочки: подставляется сервером при отдаче файла. Ответ
 // сервера несёт свою в заголовке X-Sema-Build; разошлись — оболочка
 // устарела (служебный работник отдал вчерашнюю), и страница перезагружается

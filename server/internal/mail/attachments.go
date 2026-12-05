@@ -27,6 +27,47 @@ func (s *Session) FetchAttachmentsIn(mailbox string, uid uint32, maxSize int64) 
 	if _, err := s.c.Select(mailbox, nil).Wait(); err != nil {
 		return nil, err
 	}
+	return s.fetchAttachmentsSelected(uid, maxSize, -1)
+}
+
+func (s *Session) fetchAttachmentsSelected(uid uint32, maxSize, budget int64) ([]*Attachment, error) {
+	if budget < 0 {
+		budget = 1 << 62
+	}
+	parts, err := s.attachmentParts(uid)
+	if err != nil {
+		return nil, err
+	}
+	var out []*Attachment
+	for _, part := range parts {
+		if part.size > maxSize || part.size > budget {
+			continue
+		}
+		file, err := s.fetchAttachmentPart(uid, part, maxSize)
+		if err != nil {
+			return out, err
+		}
+		if file == nil {
+			continue
+		}
+		budget -= int64(len(file.Data))
+		if budget < 0 {
+			return out, fmt.Errorf("общий размер вложений превышает допустимый")
+		}
+		out = append(out, file)
+	}
+	return out, nil
+}
+
+type attachmentPart struct {
+	path     []int
+	filename string
+	mime     string
+	encoding string
+	size     int64
+}
+
+func (s *Session) attachmentParts(uid uint32) ([]attachmentPart, error) {
 	uidSet := imap.UIDSetNum(imap.UID(uid))
 	msgs, err := s.c.Fetch(uidSet, &imap.FetchOptions{
 		UID: true,
@@ -42,14 +83,7 @@ func (s *Session) FetchAttachmentsIn(mailbox string, uid uint32, maxSize int64) 
 		return nil, nil
 	}
 
-	type partRef struct {
-		path     []int
-		filename string
-		mime     string
-		encoding string
-		size     int64
-	}
-	var parts []partRef
+	var parts []attachmentPart
 	msgs[0].BodyStructure.Walk(func(path []int, part imap.BodyStructure) bool {
 		sp, ok := part.(*imap.BodyStructureSinglePart)
 		if !ok {
@@ -59,7 +93,7 @@ func (s *Session) FetchAttachmentsIn(mailbox string, uid uint32, maxSize int64) 
 		if name == "" {
 			return true // не вложение (тело письма и т.п.)
 		}
-		parts = append(parts, partRef{
+		parts = append(parts, attachmentPart{
 			path:     append([]int(nil), path...),
 			filename: name,
 			mime:     strings.ToLower(sp.Type + "/" + sp.Subtype),
@@ -69,30 +103,27 @@ func (s *Session) FetchAttachmentsIn(mailbox string, uid uint32, maxSize int64) 
 		return true
 	})
 
-	var out []*Attachment
-	for _, p := range parts {
-		if p.size > maxSize {
-			continue
-		}
-		section := &imap.FetchItemBodySection{Part: p.path, Peek: true}
-		fm, err := s.c.Fetch(uidSet, &imap.FetchOptions{
-			UID:         true,
-			BodySection: []*imap.FetchItemBodySection{section},
-		}).Collect()
-		if err != nil {
-			return out, fmt.Errorf("fetch part %v: %w", p.path, err)
-		}
-		if len(fm) == 0 {
-			continue
-		}
-		raw := fm[0].FindBodySection(section)
-		data, err := decodeBody(raw, p.encoding)
-		if err != nil || len(data) == 0 {
-			continue
-		}
-		out = append(out, &Attachment{Filename: p.filename, MIME: p.mime, Data: data})
+	return parts, nil
+}
+
+func (s *Session) fetchAttachmentPart(uid uint32, part attachmentPart, maxSize int64) (*Attachment, error) {
+	section := &imap.FetchItemBodySection{Part: part.path, Peek: true,
+		Partial: &imap.SectionPartial{Size: maxSize + 1}}
+	msgs, err := s.c.Fetch(imap.UIDSetNum(imap.UID(uid)), &imap.FetchOptions{
+		UID: true, BodySection: []*imap.FetchItemBodySection{section},
+	}).Collect()
+	if err != nil || len(msgs) == 0 {
+		return nil, err
 	}
-	return out, nil
+	raw := msgs[0].FindBodySection(section)
+	if int64(len(raw)) > maxSize {
+		return nil, fmt.Errorf("вложение превышает допустимый размер")
+	}
+	data, err := decodeBody(raw, part.encoding)
+	if err != nil {
+		return nil, nil
+	}
+	return &Attachment{Filename: part.filename, MIME: part.mime, Data: data}, nil
 }
 
 func decodeBody(raw []byte, encoding string) ([]byte, error) {
