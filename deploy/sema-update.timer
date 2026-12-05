@@ -1,8 +1,9 @@
 [Unit]
-Description=Проверка выпусков Сёмы каждые 15 минут
+Description=Плановый запуск проверки выпусков Сёмы
 
 [Timer]
-OnCalendar=*-*-* *:00,15,30,45:00
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
 Persistent=true
 
 [Install]

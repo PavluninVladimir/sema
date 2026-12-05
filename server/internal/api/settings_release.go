@@ -35,7 +35,9 @@ func (s *Server) buildReleaseSettings(doc *Document) {
 			s.settingField(releaseImmediate.Key, "immediate", "Проверять обновление сразу по webhook",
 				"Подписанное событие публикации запускает проверку пакета на хосте.", ""),
 			s.settingField(releaseSchedule.Key, "scheduled", "Проверять обновления по расписанию",
-				"Таймер на хосте проверяет GitHub каждые 15 минут независимо от webhook.", ""),
+				"Работает независимо от webhook.", ""),
+			s.settingField(releaseInterval.Key, "interval", "Интервал проверки",
+				"Применяется, когда включена проверка по расписанию.", "мин"),
 		}, Submit: &Action{Action: "set_release_webhook", Label: "Сохранить"}},
 	)
 }

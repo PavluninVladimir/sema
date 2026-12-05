@@ -101,7 +101,7 @@ func TestGitHubReleaseSettings(t *testing.T) {
 	local := "127.0.0.1:5000"
 	get := doRequest(s, http.MethodGet, path, "", local, "")
 	for _, want := range []string{"Webhook GitHub", "example/sema", "https://sema.example.org" + releaseWebhookPath,
-		"Ожидает настройки службы", "Проверять обновление сразу по webhook"} {
+		"Ожидает настройки службы", "Проверять обновление сразу по webhook", "Интервал проверки"} {
 		if !strings.Contains(get.Body.String(), want) {
 			t.Errorf("на экране нет %q", want)
 		}
@@ -113,7 +113,7 @@ func TestGitHubReleaseSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const change = `{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"immediate":"false"}}`
+	const change = `{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"immediate":"false","interval":"30"}}`
 	if response := doRequest(s, http.MethodPost, "/api/action", change, снаружиАдрес, guest); response.Code != http.StatusForbidden {
 		t.Fatalf("ограниченный токен изменил настройку: HTTP %d", response.Code)
 	}
@@ -123,6 +123,25 @@ func TestGitHubReleaseSettings(t *testing.T) {
 	if response := doRequest(s, http.MethodPost, "/api/action", change, local, ""); response.Code != http.StatusOK || st.SettingFlag(releaseImmediate) {
 		t.Fatalf("владелец не выключил немедленную проверку: HTTP %d", response.Code)
 	}
+	if got := st.SettingInt(releaseInterval); got != 30 {
+		t.Fatalf("интервал не сохранён: %d", got)
+	}
+	path = filepath.Join(s.eng.DataDir(), releaseScheduleFile)
+	checkInterval := func(want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(got)) != want {
+			t.Fatalf("интервал установщика: %q, ошибка: %v, ожидался %s", got, err, want)
+		}
+	}
+	checkInterval("30")
+	const invalid = `{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"scheduled":"false","interval":"0"}}`
+	if response := doRequest(s, http.MethodPost, "/api/action", invalid, local, ""); response.Code == http.StatusOK {
+		t.Fatal("недопустимый интервал принят")
+	}
+	if !st.SettingFlag(releaseSchedule) || st.SettingInt(releaseInterval) != 30 {
+		t.Fatal("ошибочный запрос изменил настройки расписания")
+	}
+	checkInterval("30")
 }
 
 func TestNativeGitHubReleaseAndScheduleSwitch(t *testing.T) {
@@ -172,21 +191,27 @@ func TestNativeGitHubReleaseAndScheduleSwitch(t *testing.T) {
 	}
 
 	local := "127.0.0.1:5000"
-	toggle := func(value string, want bool) {
+	toggle := func(value string, want bool, minutes string) {
 		t.Helper()
 		body := fmt.Sprintf(`{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"scheduled":%q}}`, value)
 		res := doRequest(s, http.MethodPost, "/api/action", body, local, "")
 		if res.Code != http.StatusOK || st.SettingFlag(releaseSchedule) != want {
 			t.Fatalf("переключатель расписания: %d %s", res.Code, res.Body)
 		}
-		_, err := os.Stat(filepath.Join(dir, releaseNoSchedule))
-		if want && !os.IsNotExist(err) || !want && err != nil {
-			t.Fatalf("состояние маркера: %v", err)
+		if raw, err := os.ReadFile(filepath.Join(s.eng.DataDir(), releaseScheduleFile)); err != nil || strings.TrimSpace(string(raw)) != minutes {
+			t.Fatalf("интервал установщика: %q, ошибка: %v, ожидался %s", raw, err, minutes)
 		}
 		if !st.SettingFlag(releaseImmediate) {
 			t.Fatal("настройка расписания изменила webhook")
 		}
 	}
-	toggle("false", false)
-	toggle("true", true)
+	toggle("false", false, "0")
+	const update = `{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"interval":"45"}}`
+	if res := doRequest(s, http.MethodPost, "/api/action", update, local, ""); res.Code != http.StatusOK || st.SettingInt(releaseInterval) != 45 {
+		t.Fatalf("не удалось изменить интервал выключенного расписания: %d %s", res.Code, res.Body)
+	}
+	if raw, err := os.ReadFile(filepath.Join(s.eng.DataDir(), releaseScheduleFile)); err != nil || strings.TrimSpace(string(raw)) != "0" {
+		t.Fatalf("изменение интервала включило выключенное расписание: %q, %v", raw, err)
+	}
+	toggle("true", true, "45")
 }

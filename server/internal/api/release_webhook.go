@@ -19,14 +19,15 @@ import (
 )
 
 const (
-	releaseWebhookPath = "/api/webhooks/github-release"
-	releaseSignalDir   = ".release-webhook"
-	releaseNoSchedule  = "schedule-disabled"
+	releaseWebhookPath  = "/api/webhooks/github-release"
+	releaseSignalDir    = ".release-webhook"
+	releaseScheduleFile = ".release-schedule-minutes"
 )
 
 var githubBuildVersion = regexp.MustCompile(`^build-[0-9a-f]{40}$`)
 var releaseImmediate = store.Careful(store.DefFlag("release.webhook_immediate", true))
 var releaseSchedule = store.Careful(store.DefFlag("release.schedule", true))
+var releaseInterval = store.Careful(store.DefPositive("release.schedule_minutes", 15, 1, 1440))
 
 type githubReleaseNotice struct {
 	Repository string `json:"repository"`
@@ -115,26 +116,21 @@ func decodeGitHubRelease(event string, raw []byte) (githubReleaseNotice, error) 
 		Sent: payload.Release.PublishedAt.Unix()}, nil
 }
 
-func (s *Server) setScheduledReleaseMarker(enabled bool) error {
-	dir := filepath.Join(s.eng.DataDir(), releaseSignalDir)
-	path := filepath.Join(dir, releaseNoSchedule)
-	if enabled {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
+func (s *Server) writeReleaseSchedule(enabled bool, minutes int) error {
+	if !enabled {
+		minutes = 0
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if errors.Is(err, os.ErrExist) {
-		return nil
-	}
+	dir := s.eng.DataDir()
+	file, err := os.CreateTemp(dir, ".release-schedule-*")
 	if err != nil {
 		return err
 	}
-	return file.Close()
+	defer os.Remove(file.Name())
+	_, err = file.WriteString(strconv.Itoa(minutes) + "\n")
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), filepath.Join(dir, releaseScheduleFile))
 }
 
 func (s *Server) saveReleaseSettings(req actionRequest) error {
@@ -143,21 +139,39 @@ func (s *Server) saveReleaseSettings(req actionRequest) error {
 	params := []settingParam{
 		{"immediate", releaseImmediate.Key, "немедленная проверка обновления"},
 		{"scheduled", releaseSchedule.Key, "проверка обновлений по расписанию"},
+		{"interval", releaseInterval.Key, "интервал проверки обновлений"},
 	}
-	raw, present := req.Params["scheduled"]
-	if !present {
+	scheduled, hasScheduled := req.Params["scheduled"]
+	interval, hasInterval := req.Params["interval"]
+	if !hasScheduled && !hasInterval {
 		return s.saveSettings(req, params...)
 	}
-	enabled, err := strconv.ParseBool(raw)
-	if err != nil {
-		return errors.New("проверка по расписанию принимает true или false")
+	st := s.eng.Store()
+	enabled, minutes := st.SettingFlag(releaseSchedule), st.SettingInt(releaseInterval)
+	if hasScheduled {
+		value, err := releaseSchedule.Check(scheduled)
+		if err != nil {
+			return err
+		}
+		enabled = value == "1"
 	}
-	old := s.eng.Store().SettingFlag(releaseSchedule)
-	if err := s.setScheduledReleaseMarker(enabled); err != nil {
+	if hasInterval {
+		value, err := releaseInterval.Check(interval)
+		if err != nil {
+			return err
+		}
+		minutes, _ = strconv.Atoi(value)
+	}
+	if immediate, ok := req.Params["immediate"]; ok {
+		if _, err := releaseImmediate.Check(immediate); err != nil {
+			return err
+		}
+	}
+	if err := s.writeReleaseSchedule(enabled, minutes); err != nil {
 		return err
 	}
 	if err := s.saveSettings(req, params...); err != nil {
-		return errors.Join(err, s.setScheduledReleaseMarker(old))
+		return errors.Join(err, s.writeReleaseSchedule(st.SettingFlag(releaseSchedule), st.SettingInt(releaseInterval)))
 	}
 	return nil
 }
