@@ -190,14 +190,17 @@ def main():
     parser.add_argument("--webhook-secret-file", type=Path)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--from-webhook", action="store_true", help="снять сигнал из тома после получения блокировки")
+    parser.add_argument("--from-schedule", action="store_true", help="проверить разрешение расписания в настройках Сёмы")
     args = parser.parse_args()
     if not REPOSITORY.fullmatch(args.repository) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.container):
         parser.error("проверьте имя репозитория и контейнера")
     arch = ARCHES.get(platform.machine())
     if not arch:
         parser.error("эта архитектура пока не поддерживается")
-    if args.from_webhook and not args.apply:
-        parser.error("обработка webhook требует --apply")
+    if args.from_webhook and args.from_schedule:
+        parser.error("выберите только один источник запуска")
+    if (args.from_webhook or args.from_schedule) and not args.apply:
+        parser.error("автоматический запуск требует --apply")
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sema-updater"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (cache / f"{args.container}.lock").open("a") as lock:
@@ -206,6 +209,14 @@ def main():
             docker("exec", args.container, "rm", "-f", "--", "/data/.release-webhook/request")
         else:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.from_schedule:
+            state = docker("exec", args.container, "sh", "-c",
+                           "if test -e /data/.release-webhook/schedule-disabled; then echo disabled; else echo enabled; fi")
+            if state == "disabled":
+                print("Проверка обновлений по расписанию выключена в Сёме.")
+                return
+            if state != "enabled":
+                raise RuntimeError("не удалось прочитать состояние расписания")
         release = fetch_json(f"https://api.github.com/repos/{args.repository}/releases/latest")
         url, digest = asset_for(release, args.repository, arch)
         version = release["tag_name"]

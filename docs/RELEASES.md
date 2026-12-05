@@ -1,43 +1,64 @@
 # Выпуск и обновление Сёмы
 
 Pull request и основная ветка проходят сборку, vet, Go-тесты, браузерные проверки
-настроек и сканирование секретов. Из проверенного коммита `main` создаётся выпуск
-`build-<SHA>`. В GitHub Releases доступны `sema-linux-amd64.tar.gz`,
-`sema-linux-arm64.tar.gz`, `SHA256SUMS` и скрипт обновления.
+и сканирование секретов. Из проверенного коммита `main` создаётся выпуск
+`build-<SHA>`. В GitHub Releases доступны пакеты Linux amd64 и arm64,
+`SHA256SUMS` и скрипт обновления. GitHub Actions публикует эти артефакты.
 
-На хосте Docker скачайте `sema-update.py` из релиза и сверьте его SHA256 по
-`SHA256SUMS`. Проверьте источник и доступность нового выпуска командой
-`python3 sema-update.py`. Запустите с `--apply`, чтобы установить его. Если в
-Docker другое имя контейнера или адрес здоровья, передайте `--container` и
-`--health-url`.
+На Docker-хосте скачайте `sema-update.py` из релиза и сверьте его SHA256 по
+`SHA256SUMS`. Команда `python3 sema-update.py` проверяет наличие нового
+выпуска. Команда с `--apply` устанавливает его. Для другого контейнера или
+адреса здоровья передайте `--container` и `--health-url`.
 
-Обновляющий процесс проверяет контрольную сумму, которую GitHub возвращает для
-архива, и запускает новый бинарник с прежними томами и окружением. При сбое
-снова запускается прежний контейнер. Расписание запускается от пользователя,
-у которого есть доступ к Docker. Пример строки cron с установленным скриптом:
+Установщик проверяет контрольную сумму пакета, сохраняет тома и параметры
+контейнера и проверяет его версию через health. При сбое он восстанавливает
+предыдущий контейнер.
+
+## Проверка на хосте по расписанию
+
+Установите `deploy/sema-update.service` и `deploy/sema-update.timer`
+в `/etc/systemd/system/`. Подставьте `@UPDATER_USER@` и `@UPDATER@` в
+службе. Пользователь должен иметь доступ к Docker. Затем выполните
+`systemctl daemon-reload` и `systemctl enable --now sema-update.timer`.
+
+Таймер проверяет GitHub каждые 15 минут. Для установки с cron используется
+тот же режим. На хосте достаточно одного расписания.
 
 ```cron
-*/15 * * * * /usr/bin/python3 /opt/sema/sema-update.py --apply
+*/15 * * * * /usr/bin/python3 /opt/sema/sema-update.py --apply --from-schedule
 ```
 
-Для извещений задайте в Actions переменную `SEMA_RELEASE_WEBHOOK_URL` со значением
-`https://<адрес Сёмы>/api/webhooks/github-release` и секрет
-`SEMA_RELEASE_WEBHOOK_SECRET`. Тот же ключ должен быть в окружении контейнера.
-Обновляющий скрипт принимает путь к его файлу через `--webhook-secret-file`.
-Сигнал появляется в «Уведомлениях». Хост проверяет GitHub независимо от доставки
-сигнала.
+Переключатель «Проверять обновления по расписанию» в «Настройки → Работа
+Сёмы → Обновления» управляет запусками с `--from-schedule`. Он определяет,
+выполнит ли таймер проверку, когда сработает в следующий раз.
 
-В «Настройки → Работа Сёмы → Обновления» видны адрес webhook, репозиторий,
-текущая версия и состояние немедленной проверки. Для запуска по webhook
-выполните на Docker-хосте `docker exec sema mkdir -p -m 700 /data/.release-webhook`.
-Установите шаблоны `deploy/sema-update-webhook.path` и `.service` в
-`/etc/systemd/system/`. В `.path` подставьте вместо `@VOLUME@` поле `Source`
-тома `/data` из `docker inspect sema`. В `.service` подставьте `@UPDATER_USER@`,
-`@UPDATER@` и `@KEY@` для того же пользователя, скрипта и ключа, которые уже
-использует cron. Примените `systemctl daemon-reload` и
+## Webhook репозитория
+
+В GitHub откройте **Settings → Webhooks → Add webhook** в репозитории Сёмы.
+В качестве Payload URL укажите HTTPS-адрес Сёмы с путём
+`/api/webhooks/github-release`. Выберите `application/json` и событие
+**Releases**, оставьте проверку TLS включённой. В поле **Secret** задайте
+тот же случайный ключ, который установщик получает из локального файла
+`--webhook-secret-file` и передаёт серверу Сёмы через окружение. Ключ
+хранится на хосте и в настройках webhook репозитория.
+
+Для сигнала создайте каталог
+`docker exec sema mkdir -p -m 700 /data/.release-webhook`. Установите
+`deploy/sema-update-webhook.path` и `.service` в `/etc/systemd/system/`.
+В `.path` подставьте `@VOLUME@` из поля `Source` тома `/data` в
+`docker inspect sema`. В `.service` задайте `@UPDATER_USER@`,
+`@UPDATER@` и `@KEY@`. Затем выполните `systemctl daemon-reload` и
 `systemctl enable --now sema-update-webhook.path`.
 
-Webhook запускает проверку сразу. Строка cron выше обеспечивает резервную
-проверку каждые 15 минут. Выключатель в настройках управляет запуском по
-webhook. Обе проверки используют одну блокировку. Журнал немедленной проверки
-доступен через `journalctl -u sema-update-webhook.service`.
+Сёма проверяет подпись, репозиторий и время события `release.published`.
+Переключатель «Проверять обновление сразу по webhook» управляет немедленным
+запуском. Расписание и webhook используют одну блокировку установщика. В
+GitHub проверьте доставку **Ping** после того, как на Pi запущена версия с
+этим обработчиком. Для проверки хоста используйте
+`systemctl list-timers sema-update.timer` и
+`journalctl -u sema-update.service -u sema-update-webhook.service`.
+
+При переходе на штатный webhook сначала установите обновлённый установщик
+и расписание на Pi. После успешной доставки события можно убрать прежние
+`SEMA_RELEASE_WEBHOOK_URL` и `SEMA_RELEASE_WEBHOOK_SECRET` из настроек
+GitHub Actions.

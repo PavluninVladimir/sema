@@ -31,6 +31,31 @@ class ReleaseTest(unittest.TestCase):
                 docker.assert_called_once()
             self.assertTrue((Path(cache) / "sema-updater" / "sema.lock").is_file())
 
+    def test_scheduled_run_is_skipped_when_disabled(self):
+        with tempfile.TemporaryDirectory() as cache, \
+             patch.dict(update.os.environ, {"XDG_CACHE_HOME": cache}), \
+             patch.object(update.platform, "machine", return_value="aarch64"), \
+             patch.object(sys, "argv", ["sema-update.py", "--apply", "--from-schedule"]), \
+             patch.object(update, "docker", return_value="disabled") as docker, \
+             patch.object(update, "fetch_json") as fetch:
+            update.main()
+            docker.assert_called_once()
+            self.assertIn("schedule-disabled", docker.call_args.args[-1])
+            fetch.assert_not_called()
+
+    def test_scheduled_run_uses_standard_release_validation(self):
+        with tempfile.TemporaryDirectory() as cache, \
+             patch.dict(update.os.environ, {"XDG_CACHE_HOME": cache}), \
+             patch.object(update.platform, "machine", return_value="aarch64"), \
+             patch.object(sys, "argv", ["sema-update.py", "--apply", "--from-schedule"]), \
+             patch.object(update, "docker", return_value="enabled"), \
+             patch.object(update, "fetch_json", return_value={"tag_name": VERSION}) as fetch, \
+             patch.object(update, "asset_for", return_value=("url", "sha256")) as validate, \
+             patch.object(update, "health", return_value=VERSION):
+            update.main()
+            fetch.assert_called_once_with("https://api.github.com/repos/PavluninVladimir/sema/releases/latest")
+            validate.assert_called_once()
+
     def test_asset_is_bound_to_published_repository_and_digest(self):
         repository = "example/sema"
         name = "sema-linux-arm64.tar.gz"

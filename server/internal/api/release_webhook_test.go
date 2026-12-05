@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -122,4 +123,70 @@ func TestGitHubReleaseSettings(t *testing.T) {
 	if response := doRequest(s, http.MethodPost, "/api/action", change, local, ""); response.Code != http.StatusOK || st.SettingFlag(releaseImmediate) {
 		t.Fatalf("владелец не выключил немедленную проверку: HTTP %d", response.Code)
 	}
+}
+
+func TestNativeGitHubReleaseAndScheduleSwitch(t *testing.T) {
+	s, st := testServer(t)
+	key := strings.Repeat("x", 32)
+	t.Setenv("SEMA_RELEASE_WEBHOOK_SECRET", key)
+	t.Setenv("SEMA_RELEASE_REPOSITORY", "example/sema")
+	dir := filepath.Join(s.eng.DataDir(), releaseSignalDir)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	post := func(event, body string, status int) {
+		t.Helper()
+		mac := hmac.New(sha256.New, []byte(key))
+		mac.Write([]byte(body))
+		req := httptest.NewRequest(http.MethodPost, releaseWebhookPath, strings.NewReader(body))
+		req.Header.Set("X-GitHub-Event", event)
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s: HTTP %d вместо %d, %s", event, w.Code, status, w.Body.String())
+		}
+	}
+	noSignal := func() {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(dir, "request")); !os.IsNotExist(err) {
+			t.Fatalf("появился сигнал до публикации: %v", err)
+		}
+	}
+	post("ping", `{"repository":{"full_name":"example/sema"}}`, http.StatusNoContent)
+	post("release", `{"action":"edited","repository":{"full_name":"example/sema"}}`, http.StatusNoContent)
+	post("ping", `{"repository":{"full_name":"another/sema"}}`, http.StatusBadRequest)
+	noSignal()
+	version := "build-" + strings.Repeat("c", 40)
+	at := time.Now().UTC().Format(time.RFC3339)
+	payload := fmt.Sprintf(`{"action":"published","repository":{"full_name":"example/sema"},"release":{"tag_name":%q,"published_at":%q,"draft":false,"prerelease":false}}`, version, at)
+	post("release", strings.Replace(payload, "prerelease\":false", "prerelease\":true", 1), http.StatusBadRequest)
+	noSignal()
+	post("release", payload, http.StatusNoContent)
+	if _, err := os.Stat(filepath.Join(dir, "request")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.OpenNotificationByKey("github-release:" + version); !ok {
+		t.Fatal("извещение не записано")
+	}
+
+	local := "127.0.0.1:5000"
+	toggle := func(value string, want bool) {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"scheduled":%q}}`, value)
+		res := doRequest(s, http.MethodPost, "/api/action", body, local, "")
+		if res.Code != http.StatusOK || st.SettingFlag(releaseSchedule) != want {
+			t.Fatalf("переключатель расписания: %d %s", res.Code, res.Body)
+		}
+		_, err := os.Stat(filepath.Join(dir, releaseNoSchedule))
+		if want && !os.IsNotExist(err) || !want && err != nil {
+			t.Fatalf("состояние маркера: %v", err)
+		}
+		if !st.SettingFlag(releaseImmediate) {
+			t.Fatal("настройка расписания изменила webhook")
+		}
+	}
+	toggle("false", false)
+	toggle("true", true)
 }

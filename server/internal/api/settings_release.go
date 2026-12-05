@@ -19,9 +19,9 @@ func (s *Server) buildReleaseSettings(doc *Document) {
 	signalDir, err := os.Stat(filepath.Join(s.eng.DataDir(), releaseSignalDir))
 	switch {
 	case len(os.Getenv("SEMA_RELEASE_WEBHOOK_SECRET")) < 32:
-		state.Caption, state.Level = "Нужен ключ подписи на сервере Сёмы и в GitHub Actions", LevelWarn
+		state.Caption, state.Level = "Нужен ключ подписи на сервере Сёмы и в настройках webhook репозитория", LevelWarn
 	case !s.eng.Store().SettingFlag(releaseImmediate):
-		state.Caption, state.Level = "Выключена. Действует расписание на хосте.", ""
+		state.Caption, state.Level = "Выключена в настройках.", ""
 	case err != nil || !signalDir.IsDir():
 		state.Caption, state.Level = "Ожидает настройки службы обновления на хосте", LevelWarn
 	}
@@ -33,7 +33,9 @@ func (s *Server) buildReleaseSettings(doc *Document) {
 		}},
 		Component{Type: "form", ID: "release-update", Style: formRows, Fields: []Field{
 			s.settingField(releaseImmediate.Key, "immediate", "Проверять обновление сразу по webhook",
-				"Подписанный сигнал GitHub запускает проверку пакета. Резервная проверка выполняется по расписанию на хосте.", ""),
+				"Подписанное событие публикации запускает проверку пакета на хосте.", ""),
+			s.settingField(releaseSchedule.Key, "scheduled", "Проверять обновления по расписанию",
+				"Таймер на хосте проверяет GitHub каждые 15 минут независимо от webhook.", ""),
 		}, Submit: &Action{Action: "set_release_webhook", Label: "Сохранить"}},
 	)
 }
