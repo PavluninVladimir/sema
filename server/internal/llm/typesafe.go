@@ -6,8 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
+
+	"github.com/PavluninVladimir/sema/server/internal/decision"
 )
 
 const TypeSafeEndpoint = "https://api.typesafe.ai/v1/systemone"
@@ -23,13 +24,16 @@ type TypeSafeSpamResult struct {
 // ClassifyTypeSafeSpam отправляет один запрос без повтора и перехода по редиректам.
 func ClassifyTypeSafeSpam(ctx context.Context, transport http.RoundTripper, key, model string, letter Email, beforeSend func() error) (TypeSafeSpamResult, bool, error) {
 	var result TypeSafeSpamResult
+	question := decision.Question{ID: "spam", Kind: decision.Classify,
+		Criteria: map[string]string{"spam": "Спам", "not_spam": "Не спам"}}
+	contract := decision.Request{Scenario: "mail.spam", CriteriaVersion: "1", Questions: []decision.Question{question}}
 	body, err := json.Marshal(map[string]any{
 		"model": model,
 		"state": map[string]string{"from": letter.From, "subject": letter.Subject, "snippet": letter.Snippet},
 		"questions": map[string]any{"spam": map[string]any{
 			"type":         "choice",
 			"instructions": TypeSafeSpamQuestion,
-			"criteria":     map[string]string{"spam": "Спам", "not_spam": "Не спам"},
+			"criteria":     question.Criteria,
 		}},
 	})
 	if err != nil {
@@ -81,18 +85,14 @@ func ClassifyTypeSafeSpam(ctx context.Context, transport http.RoundTripper, key,
 		result.Usage = Usage{In: u.In, Out: u.Out, Exact: true}
 	}
 	a := reply.Answers["spam"]
-	pSpam, spamOK := a.Probabilities["spam"]
-	pHam, hamOK := a.Probabilities["not_spam"]
-	selected, selectedOK := a.Probabilities[a.Choice]
-	if reply.Model == "" || a.Type != "choice" || a.Confidence == nil ||
-		!unit(*a.Confidence) || !unit(pSpam) || !unit(pHam) ||
-		len(a.Probabilities) != 2 || !spamOK || !hamOK || !selectedOK ||
-		math.Abs(pSpam+pHam-1) > 0.02 || selected < math.Max(pSpam, pHam) {
+	answer := decision.Answer{Choice: a.Choice, Confidence: a.Confidence, Probabilities: a.Probabilities}
+	decoded := decision.Result{Model: reply.Model, Answers: map[string]decision.Answer{"spam": answer}}
+	if a.Type != "choice" || a.Confidence == nil || len(a.Probabilities) == 0 ||
+		len(reply.Answers) != 1 || contract.Validate(decoded) != nil {
 		return result, true, fmt.Errorf("TypeSafe не вернул корректный выбор о спаме")
 	}
+	selected := a.Probabilities[a.Choice]
 	result.Spam = a.Choice == "spam"
 	result.Confidence = min(*a.Confidence, selected)
 	return result, true, nil
 }
-
-func unit(v float64) bool { return v >= 0 && v <= 1 }
