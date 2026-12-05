@@ -29,7 +29,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("что проверить: folders · locate <message-id> · parts <message-id> · rag <вопрос> · module <имя> · key · perf")
+		fmt.Println("что проверить: folders · locate <message-id> · parts <message-id> · rag <вопрос> · module <имя> · key · perf · jev-evaluate <файл.json>")
 		os.Exit(2)
 	}
 	// проверка ключа идёт до базы: она нужна как раз тогда, когда база в
@@ -48,6 +48,10 @@ func main() {
 	arg := strings.Join(os.Args[2:], " ")
 
 	switch os.Args[1] {
+	case "jev-evaluate":
+		if err := jevEvaluate(context.Background(), newEngine(conf, st), arg); err != nil {
+			log.Fatal(err)
+		}
 	case "folders":
 		folders(dial(conf, st))
 	case "locate":

@@ -120,6 +120,9 @@ func OpenReadOnly(path string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) migrate() error {
+	if _, err := s.db.Exec(mailJevSchema); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`
 CREATE TABLE IF NOT EXISTS messages (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1032,6 +1035,12 @@ func (s *Store) KnownMessage(messageID string) (bool, error) {
 }
 
 func (s *Store) InsertMessage(m *Message) error {
+	_, err := s.InsertMessageOnce(m)
+	return err
+}
+
+// InsertMessageOnce сообщает, возникло ли новое письмо, чтобы повтор не запускал действия.
+func (s *Store) InsertMessageOnce(m *Message) (bool, error) {
 	res, err := s.db.Exec(`
 INSERT INTO messages (account, message_id, uid, from_addr, from_name, subject, date, snippet, confidence, reason, status, moved_at, direction,
                       in_reply_to, refs, reply_to, to_addrs, cc_addrs, list_unsub)
@@ -1041,13 +1050,17 @@ ON CONFLICT(message_id) DO NOTHING`,
 		m.Confidence, m.Reason, m.Status, fmtTimePtr(m.MovedAt), orIn(m.Direction),
 		m.InReplyTo, m.Refs, m.ReplyTo, m.To, m.Cc, m.ListUnsub)
 	if err != nil {
-		return err
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return false, err
 	}
 	m.ID, _ = res.LastInsertId()
 	// в указатель поиска сразу: тело приедет позже и допишет запись
 	s.IndexMessage(m.ID, m.Subject, m.FromAddr+" "+m.FromName, m.Snippet)
 	s.touch(ScreenInbox, ScreenMailbox(m.Account))
-	return nil
+	return true, nil
 }
 
 // UIDsByStatus — UID писем ящика в перечисленных статусах. Нужен разбору

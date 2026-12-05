@@ -90,11 +90,29 @@ func (e *Engine) ragDecide(sess mover, m *store.Message, vec []float32) bool {
 
 // ragExamples — размеченные примеры для промпта классификатора.
 func (e *Engine) ragExamples(vec []float32) string {
-	if vec == nil || e.RagExamples() == 0 {
+	return e.ragExamplesExcept(vec, nil)
+}
+
+func (e *Engine) ragExamplesExcept(vec []float32, excluded map[int64]bool) string {
+	limit := e.RagExamples()
+	if vec == nil || limit == 0 {
 		return ""
 	}
-	nn, err := e.nearest(vec, e.RagExamples(), store.StatusConfirmed, store.StatusHam, store.StatusAutoMoved)
-	if err != nil || len(nn) == 0 {
+	nn, err := e.nearest(vec, limit+len(excluded), store.StatusConfirmed, store.StatusHam, store.StatusAutoMoved)
+	if err != nil {
+		return ""
+	}
+	selected := nn[:0]
+	for _, n := range nn {
+		if !excluded[n.msgID] {
+			selected = append(selected, n)
+			if len(selected) == limit {
+				break
+			}
+		}
+	}
+	nn = selected
+	if len(nn) == 0 {
 		return ""
 	}
 	ids := make([]int64, len(nn))

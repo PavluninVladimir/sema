@@ -109,7 +109,12 @@ func (e *Engine) installUsage() {
 		// за поиск, которой в прайсе за миллион токенов нет вовсе
 		if c.Usage.Cost > 0 {
 			row.Cost, row.Currency = c.Usage.Cost, c.Usage.Currency
-			row.Note = withNote(row.Note, "цена от провайдера")
+			if c.Usage.CostEstimated {
+				row.Note = withNote(row.Note, "оценка стоимости")
+				row.Estimated = true
+			} else {
+				row.Note = withNote(row.Note, "цена от провайдера")
+			}
 		} else if c.Usage.AudioSec > 0 && c.Err == nil {
 			// звук считается минутами, а не токенами; нет цены — так и
 			// пишем, а не молчаливый ноль

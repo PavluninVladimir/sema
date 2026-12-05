@@ -32,6 +32,15 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		// человека про конкретную модель и выдаётся на её экране, а один
 		// тумблер у провайдера открыл бы закрытые ящики и секретное десяткам
 		// моделей разом. Параметр `trusted` в этом запросе не читается вовсе
+		if p.Kind == "typesafe" {
+			if key == "" {
+				return "", fmt.Errorf("нужен ключ TypeSafe из console.typesafe.ai")
+			}
+			if err := s.eng.SetProviderKey(p.Name, key); err != nil {
+				return "", err
+			}
+			return providerAddr(p.Name, providerTabKey), nil
+		}
 		if p.Kind == "fal" {
 			// fal.ai рисует картинки, а не отвечает в чате: список его моделей
 			// в роли не подключаем. Ключ проверяем сразу подбором самой
@@ -304,6 +313,8 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		s.lastCheck = fmt.Sprintf("%s: поиск %s у %d моделей", req.Target, word, n)
 		s.mu.Unlock()
 		return "", nil
+	case "save_jev_policy":
+		return "", s.saveJevPolicy(req.Params)
 	case "set_provider_key":
 		return "", s.eng.SetProviderKey(req.Target, req.Params["value"])
 	case "set_model_key":

@@ -390,6 +390,10 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 			Text: "fal.ai рисует картинки к постам, а не отвечает в чате: его модели в роли не попадают. " +
 				"Ключ нужен, а самую дешёвую модель Сёма подберёт сам по ценам fal.ai — выбор и «Подобрать заново» на вкладке «Роли»."})
 	}
+	if info.HasConf && info.Conf.Kind == "typesafe" {
+		s.providerJev(add)
+		return
+	}
 	s.providerModels(add, info, limit)
 	if line := s.lastCheckLine(info.Group); line != "" {
 		add(Component{Type: "text", Style: "secondary", Text: line})

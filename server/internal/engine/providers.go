@@ -22,7 +22,7 @@ const providersKey = "providers.json"
 const providersSeedKey = "providers.seed"
 
 // providersSeedNow — что досыпано на сегодня. Растёт вместе со списком.
-const providersSeedNow = "7"
+const providersSeedNow = "7-typesafe"
 
 // providersMineKey — что Сёма засеял сам. По нему видно, правил ли
 // человек пресет: совпадает с засеянным — не правил, можно обновлять.
@@ -30,7 +30,7 @@ const providersMineKey = "providers.seeded"
 
 type ProviderConf struct {
 	Name    string `json:"name"`
-	Kind    string `json:"kind"`     // openai | anthropic | cli | perplexity | fal
+	Kind    string `json:"kind"`     // openai | anthropic | cli | perplexity | fal | typesafe
 	BaseURL string `json:"base_url"` // для cli — команда
 	Hint    string `json:"hint"`     // где взять ключ или что установить
 	NeedKey bool   `json:"need_key"`
@@ -60,6 +60,8 @@ const (
 	BalanceEstimate = "estimate" // «было столько-то на такую-то дату» минус расход Сёмы
 	BalanceNone     = "none"
 )
+
+const TypeSafeProvider = "TypeSafe"
 
 var seedProviders = []ProviderConf{
 	{Name: "OpenRouter", Kind: "openai", BaseURL: "https://openrouter.ai/api/v1",
@@ -98,6 +100,8 @@ var seedProviders = []ProviderConf{
 	{Name: FalProvider, Kind: "fal", BaseURL: "https://fal.ai",
 		Hint:    "fal.ai/dashboard/keys · картинки к постам · самую дешёвую модель Сёма подберёт сам по ценам fal",
 		NeedKey: true},
+	{Name: TypeSafeProvider, Kind: "typesafe", BaseURL: "https://api.typesafe.ai",
+		Hint: "console.typesafe.ai · ключ для проверки спама через Jev", NeedKey: true},
 	{Name: "Свой адрес", Kind: "openai", BaseURL: "",
 		Hint: "любой OpenAI-совместимый сервер: vLLM, llama.cpp, корпоративный шлюз", NeedKey: true, Catalog: true},
 }

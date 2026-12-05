@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -72,6 +73,13 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		// почта, «Тонкая настройка» вкладки «Спам»
 		"spam.server_votes": func() string { return strconv.Itoa(e.ServerSpamVotes()) },
 		"mail.money_words":  func() string { return strings.Join(e.MoneyWords(), ", ") },
+		jevPolicyKey: func() string {
+			data, err := json.Marshal(e.JevPolicy())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(data)
+		},
 
 		// пуши на устройства: адрес для связи пуст, пока человек его не вписал, —
 		// тогда ядро берёт адрес входа или запасной, и запасной «настоящим» не

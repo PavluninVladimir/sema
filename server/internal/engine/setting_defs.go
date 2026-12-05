@@ -84,6 +84,7 @@ var (
 	// ---- почта: «Тонкая настройка» вкладки «Спам» (engine.go, money.go) ----
 	// 0 законен — «не учиться у спама провайдера»
 	spamServerVotesDef = store.DefCount(spamServerVotesKey, 3, 0, 50)
+	jevPolicyDef       = store.Careful(store.DefText(jevPolicyKey, `{"Mode":"off","Model":"jev-latest","TimeoutMS":1000,"Parallel":1,"ConfidencePercent":90,"DailyMicros":0,"AttemptMicros":0,"InputUSDPerMillion":0,"OutputUSDPerMillion":0,"ThresholdsAgreed":false,"MaxFalseSpamPercent":0,"MaxMissedSpamPercent":0,"MaxP95MS":0}`))
 	moneyWordsDef      = store.DefText(moneyWordsKey, moneyWordsSeed)
 
 	// ---- пуши на устройства (push.go): «Тонкая настройка» вкладки «Каналы

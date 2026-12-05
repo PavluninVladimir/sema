@@ -26,8 +26,9 @@ type Usage struct {
 	// это точнее любой нашей прикидки: у нас вход и выход шли по одной цене,
 	// а плата за поиск не считалась вовсе. Ноль — провайдер цену не назвал,
 	// считаем по прайсу модели.
-	Cost     float64
-	Currency string
+	Cost          float64
+	Currency      string
+	CostEstimated bool
 	// AudioSec — сколько секунд звука распознано за вызов. Цена такого вызова —
 	// за минуту звука, а не за токены (gpt-4o-transcribe токены называет, но
 	// прайс у него поминутный).
@@ -198,8 +199,16 @@ func Report(ctx context.Context, model, kind, prompt, answer string, u Usage, st
 	report(ctx, model, kind, prompt, answer, u, started, err)
 }
 
+type callObserverKey struct{}
+
+// WithCallObserver позволяет проверке измерить вызовы только своей выборки.
+func WithCallObserver(ctx context.Context, observe func(Call)) context.Context {
+	return context.WithValue(ctx, callObserverKey{}, observe)
+}
+
 func report(ctx context.Context, model, kind, prompt, answer string, u Usage, started time.Time, err error) {
-	if OnCall == nil {
+	observe, _ := ctx.Value(callObserverKey{}).(func(Call))
+	if OnCall == nil && observe == nil {
 		return
 	}
 	if !u.Exact {
@@ -210,10 +219,17 @@ func report(ctx context.Context, model, kind, prompt, answer string, u Usage, st
 			// сам провайдер вызова (оценку слов он делает по настоящему тексту)
 			est = Usage{In: u.In, Out: u.Out, Exact: false, AudioSec: u.AudioSec}
 		}
+		est.Cost, est.Currency, est.CostEstimated = u.Cost, u.Currency, u.CostEstimated
 		u = est
 	}
 	kindOf, idOf := SubjectOf(ctx)
-	OnCall(Call{Class: ClassOf(ctx), Model: model, Consumer: ConsumerOf(ctx), Usage: u, Seconds: time.Since(started).Seconds(), Err: err, Kind: kind,
+	call := Call{Class: ClassOf(ctx), Model: model, Consumer: ConsumerOf(ctx), Usage: u, Seconds: time.Since(started).Seconds(), Err: err, Kind: kind,
 		Prompt: prompt, Answer: answer, Retryable: RetryableOf(ctx),
-		ClassKind: kindOf, ClassID: idOf})
+		ClassKind: kindOf, ClassID: idOf}
+	if observe != nil {
+		observe(call)
+	}
+	if OnCall != nil {
+		OnCall(call)
+	}
 }

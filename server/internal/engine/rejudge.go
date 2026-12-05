@@ -79,10 +79,10 @@ func (e *Engine) handleMsgJudge(ctx context.Context, w *store.WorkItem) error {
 	}
 	// судим той же дверью, что и свежую почту: отдельный путь к модели
 	// разошёлся бы с основным через месяц
-	was := m.Status
+	previous := *m
 	vec, _ := e.embedIfAllowed(ctx, embText(m.FromAddr, m.Subject, m.Snippet))
-	e.classify(ctx, e.filterModel(m), m, e.ragExamples(vec))
-	if m.Status == was || m.Reason == "" {
+	e.classifyMail(ctx, m, e.ragExamples(vec))
+	if m.Status == previous.Status || m.Reason == "" {
 		return nil
 	}
 	// письмо уже в архиве на сервере — переносов не делаем ни одного.
@@ -94,7 +94,8 @@ func (e *Engine) handleMsgJudge(ctx context.Context, w *store.WorkItem) error {
 		status = store.StatusPending
 	}
 	reason := m.Reason + " · разобрано задним числом"
-	if err := e.store.SetStatusFull(id, status, reason, m.Confidence); err != nil {
+	applied, err := e.store.SetMailVerdictIfUnchanged(&previous, status, reason, m.Confidence)
+	if err != nil || !applied {
 		return err
 	}
 	log.Printf("досуд: письмо %d (%q) — %s (%.0f%%)", id, clip(m.Subject, 60), status, m.Confidence*100)
