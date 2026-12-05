@@ -116,6 +116,9 @@ func (s *Store) migrateNotifications() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_notifications_state ON notifications(state, level, updated DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_notifications_key ON notifications(key, state)`,
+		// история — по времени, без сортировки всех закрытых: их тысячи, а
+		// показывается полсотни (ux-audit-fixes 9.2)
+		`CREATE INDEX IF NOT EXISTS idx_notifications_closed ON notifications(updated DESC) WHERE state <> 'open'`,
 		`CREATE TABLE IF NOT EXISTS notify_rules (
 			id      TEXT PRIMARY KEY,
 			title   TEXT NOT NULL,
@@ -544,6 +547,43 @@ func (s *Store) NotifyFails(ids []int64) map[int64]string {
 
 // CountClosedNotifications — сколько записей в истории. Считаем в базе, а
 // не по длине выборки: выборка ограничена, и «История 1000» врала.
+// ClosedNotifications — история: закрытые записи от новых к старым, по
+// индексу. Прежний путь (Notifications(false, …)) сортировал все закрытые
+// по уровню — 50–70 мс на Pi при двух тысячах записей на каждом открытии
+// «Уведомлений» (ux-audit-fixes 9.2).
+func (s *Store) ClosedNotifications(limit int) ([]*Notification, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	return s.notificationsWhere(`state <> 'open' ORDER BY updated DESC LIMIT ?`, limit)
+}
+
+// ServerNotifications — записи серверов (ключ «server:…») от новых к старым,
+// открытые и закрытые: по серверу показывается последний отчёт.
+func (s *Store) ServerNotifications(limit int) ([]*Notification, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	return s.notificationsWhere(`key >= 'server:' AND key < 'server;' ORDER BY updated DESC LIMIT ?`, limit)
+}
+
+func (s *Store) notificationsWhere(where string, args ...any) ([]*Notification, error) {
+	rows, err := s.db.Query(`SELECT `+notifCols+` FROM notifications WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Notification
+	for rows.Next() {
+		n, err := scanNotification(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) CountClosedNotifications() int {
 	var n int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE state <> 'open'`).Scan(&n)

@@ -55,17 +55,8 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 	if err != nil {
 		return err
 	}
-	// «ok» скрыт в общем списке, но в чипе «Серверы» виден каждый сервер —
-	// сколько серверов, столько и строк
-	doneList, _ := st.Notifications(false, 1000)
 	var visible []*store.Notification
 	counts := map[string]int{}
-	serverKeys := map[string]bool{}
-	for _, n := range append(append([]*store.Notification{}, openList...), doneList...) {
-		if strings.HasPrefix(n.Key, "server:") {
-			serverKeys[n.Key] = true
-		}
-	}
 	// Чип показывает то, что человек увидит на своей вкладке. Раньше
 	// «Серверы» считали все серверы (включая принятые к сведению), а «Все»
 	// — только ждущие: получалось «Все 3» при «Серверы 4», и отчёт об
@@ -79,8 +70,9 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		counts["all"]++
 	}
 	// ждущих серверных записей нет — чип идёт без числа: иначе «Серверы 4»
-	// при «Все 2» читается как потерянные записи, хотя все четыре в норме
-	_ = serverKeys
+	// при «Все 2» читается как потерянные записи, хотя все четыре в норме.
+	// Закрытые записи здесь не читаются вовсе: они нужны только «Истории» и
+	// «Серверам» (ux-audit-fixes 9.2)
 	// число отделено от слова точкой-разделителем: «Почта 4» читалось как
 	// название вкладки, а не как счётчик
 	chip := func(id, title string, n int) Filter {
@@ -122,10 +114,8 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		if keep <= 0 || keep == defaultRows {
 			keep = 50
 		}
-		shown := doneList
-		if len(shown) > keep {
-			shown = shown[:keep]
-		}
+		total := st.CountClosedNotifications()
+		shown, _ := st.ClosedNotifications(keep)
 		for _, n := range shown {
 			rows = append(rows, s.notifyRow(n, false))
 		}
@@ -134,12 +124,12 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 				"сюда ложится история: что вы сделали, что отклонили и какие отчёты сменились новыми", "clock.arrow.circlepath"))
 		}
 		doc.Subheading = fmt.Sprintf("%s за %s: сделанное, отклонённое и заменённые отчёты",
-			plural(len(doneList), "решение", "решения", "решений"),
+			plural(total, "решение", "решения", "решений"),
 			plural(s.eng.NotifyKeepDays(), "день", "дня", "дней"))
 		add(Component{Type: "section", Children: rows})
-		if len(doneList) > len(shown) {
+		if total > len(shown) {
 			add(Component{Type: "button", Actions: []Action{
-				{Action: "$more", Label: fmt.Sprintf("Показать ещё · %d из %d", len(shown), len(doneList))},
+				{Action: "$more", Label: fmt.Sprintf("Показать ещё · %d из %d", len(shown), total)},
 			}})
 		}
 		return nil
@@ -157,7 +147,8 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		// серверов, столько строк
 		seen := map[string]bool{}
 		list = nil
-		for _, n := range append(append([]*store.Notification{}, openList...), doneList...) {
+		servers, _ := st.ServerNotifications(500)
+		for _, n := range append(append([]*store.Notification{}, openList...), servers...) {
 			if !strings.HasPrefix(n.Key, "server:") || seen[n.Key] {
 				continue
 			}
