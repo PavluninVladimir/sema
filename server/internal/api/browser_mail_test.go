@@ -221,7 +221,7 @@ func TestBrowserMailWalk(t *testing.T) {
 		!strings.Contains(box.BarText, "Пароль приложения") || !strings.HasPrefix(box.SelectedTab, "Обработка") {
 		t.Errorf("экран ящика: %+v", box)
 	}
-	if strings.Join(box.Subtabs, "|") != "Обработка|Подключение|Отправка|Папки3|Хранение" {
+	if strings.Join(box.Subtabs, "|") != "Обработка|Подключение|Отправка|Папки3|Хранение|Синхронизация" {
 		t.Errorf("вкладки ящика: %v", box.Subtabs)
 	}
 	karkasShot(t, ctx, "w2-box-work")

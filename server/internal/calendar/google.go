@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,8 +17,12 @@ import (
 )
 
 type Collection struct {
-	ID, Title, Zone string
-	Writable        bool
+	ID, Title, Zone, Account string
+	Writable                 bool
+}
+
+func (c Collection) Key() string {
+	return "google:" + base64.RawURLEncoding.EncodeToString([]byte(c.Account)) + ":" + c.ID
 }
 
 type Changes struct {
@@ -250,7 +255,7 @@ func (g *Google) Remove(ctx context.Context, collection Collection, event Event,
 
 func (item googleEvent) event(collection Collection) (Event, error) {
 	var err error
-	e := Event{Calendar: "google:" + collection.ID, RemoteID: item.ID, RemoteVersion: item.Etag,
+	e := Event{Calendar: collection.Key(), RemoteID: item.ID, RemoteVersion: item.Etag,
 		Title: item.Summary, Notes: item.Description, Place: item.Location, Zone: item.Start.TimeZone,
 		StartDate: item.Start.Date, EndDate: item.End.Date, AllDay: item.Start.Date != "",
 		RecurringID: item.RecurringEvent, Recurrence: item.Recurrence}

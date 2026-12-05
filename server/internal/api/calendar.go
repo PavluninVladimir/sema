@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
-	"github.com/PavluninVladimir/sema/server/internal/google"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -33,7 +32,12 @@ func (s *Server) buildCalendar(doc *Document, screen string) error {
 	doc.ActiveTab = calendarScreen
 	switch part {
 	case "calendar:google":
-		return s.buildCalendarGoogle(doc)
+		doc.Heading = "Подключённые календари"
+		for _, account := range s.eng.Accounts() {
+			doc.Components = append(doc.Components, Component{Type: "row", Subtitle: account.Username,
+				Actions: []Action{calendarLink(entityAddr(mailScreen, account.Name, mailTabSync), "Синхронизация")}})
+		}
+		return nil
 	case "calendar:new", "calendar:from-mail", "calendar:event":
 		event, err := s.initialCalendarEvent(part, value)
 		if err != nil {
@@ -72,7 +76,7 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 	doc.ToolbarActions = []Action{calendarLink("calendar:new~"+from.Format(time.DateOnly), "Создать событие")}
 	doc.ToolbarActions[0].Style = "primary"
 	doc.ToolbarActions = append(doc.ToolbarActions, calendarLink("calendar:google", "Подключённые календари"))
-	if s.eng.Store().SecretSetting(google.CalendarRefreshKey, "") != "" {
+	if collections, err := s.googleCalendarCollections(); err == nil && len(collections) > 0 {
 		doc.ToolbarActions = append(doc.ToolbarActions, Action{Action: "calendar_google_refresh", Label: "Обновить события Google"})
 	}
 	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
@@ -87,7 +91,16 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 	if len(items) == 0 {
 		doc.Components = append(doc.Components, emptyState("В этом периоде нет событий", "", "calendar"))
 	}
+	selected := map[string]bool{"local": true}
+	if calendars, err := s.googleCalendarCollections(); err == nil {
+		for _, col := range calendars {
+			selected[col.Key()] = true
+		}
+	}
 	for _, event := range items {
+		if !selected[event.Calendar] {
+			continue
+		}
 		when := event.Start.In(time.Local).Format("02.01 · 15:04") + " — " + event.End.In(time.Local).Format("02.01 · 15:04")
 		if event.AllDay {
 			end, _ := time.Parse(time.DateOnly, event.EndDate)
@@ -257,7 +270,7 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			provider, err := s.googleCalendar()
+			provider, err := s.googleCalendar(col.Account)
 			if err != nil {
 				return "", err
 			}
@@ -314,7 +327,7 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		provider, err := s.googleCalendar()
+		provider, err := s.googleCalendar(col.Account)
 		if err != nil {
 			return "", err
 		}
@@ -362,18 +375,18 @@ func (s *Server) saveCalendarReminder(event calendar.Event) {
 const localCalendarLabel = "Календарь Сёмы"
 
 func calendarChoiceName(col calendar.Collection) string {
-	return fmt.Sprintf("%s · %s", col.Title, col.ID)
+	return fmt.Sprintf("%s · %s · %s", col.Title, col.Account, col.ID)
 }
 
 func (s *Server) calendarChoices(selected string) ([]string, string) {
-	items, _ := s.eng.Store().CalendarCollections()
+	items, _ := s.googleCalendarCollections()
 	options := []string{localCalendarLabel}
 	choice := localCalendarLabel
 	for _, col := range items {
 		if col.Writable {
 			label := calendarChoiceName(col)
 			options = append(options, label)
-			if "google:"+col.ID == selected {
+			if col.Key() == selected {
 				choice = label
 			}
 		}
@@ -385,13 +398,13 @@ func (s *Server) calendarChoice(label string) (string, error) {
 	if label == localCalendarLabel {
 		return "local", nil
 	}
-	items, err := s.eng.Store().CalendarCollections()
+	items, err := s.googleCalendarCollections()
 	if err != nil {
 		return "", err
 	}
 	for _, col := range items {
 		if col.Writable && calendarChoiceName(col) == label {
-			return "google:" + col.ID, nil
+			return col.Key(), nil
 		}
 	}
 	return "", fmt.Errorf("календарь недоступен для записи")

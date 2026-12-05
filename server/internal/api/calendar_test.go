@@ -50,12 +50,19 @@ func (f *testCalendarProvider) Remove(_ context.Context, _ calendar.Collection, 
 
 func TestCalendarWriteFromMailAndReconcile(t *testing.T) {
 	s, st := testServer(t)
-	f := &testCalendarProvider{col: calendar.Collection{ID: "test", Title: "Работа", Writable: true}}
-	s.calendarProvider = f
-	if err := st.SetSecretSetting(google.CalendarRefreshKey, "test-fixture"); err != nil {
+	account := "проба"
+	if err := st.SaveMailConf(account, &store.MailConf{Auth: store.AuthGoogle, Host: "imap.gmail.com", Username: "owner@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.calendarActions(actionRequest{Action: "calendar_google_list", ctx: t.Context()}); err != nil {
+	f := &testCalendarProvider{col: calendar.Collection{ID: "test", Title: "Работа", Account: account, Writable: true}}
+	s.calendarProviders = map[string]calendar.Provider{account: f}
+	if err := st.SetSetting(store.CalendarSettingsPrefix(account)+"owner_email", "owner@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSecretSetting(store.CalendarSettingsPrefix(account)+google.CalendarRefreshKey, "test-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.calendarActions(actionRequest{Action: "calendar_google_list", Target: account, ctx: t.Context()}); err != nil {
 		t.Fatal(err)
 	}
 	message := &store.Message{MessageID: "<calendar@example.test>", Subject: "Встреча из письма", Status: store.StatusInboxOK}
@@ -91,7 +98,7 @@ func TestCalendarWriteFromMailAndReconcile(t *testing.T) {
 		t.Fatalf("событие: %+v, %v, записей: %d", saved, err, f.writes)
 	}
 	f.event.Title, f.event.RemoteVersion = "Из Google", "remote-update"
-	if _, err := s.calendarActions(actionRequest{Action: "calendar_google_sync", Target: f.col.ID, ctx: t.Context()}); err != nil {
+	if _, err := s.calendarActions(actionRequest{Action: "calendar_google_sync", Target: f.col.Key(), ctx: t.Context()}); err != nil {
 		t.Fatal(err)
 	}
 	saved, err = st.CalendarEvent(draft.ID)

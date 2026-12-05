@@ -26,11 +26,11 @@ import (
 )
 
 type Server struct {
-	calendarMu       sync.Mutex
-	calendarPending  *calendarOAuthLink
-	calendarProvider calendar.Provider
-	eng              *engine.Engine
-	live             liveConns // сколько проводов живого обновления держит каждая сессия
+	calendarMu        sync.Mutex
+	calendarPending   *calendarOAuthLink
+	calendarProviders map[string]calendar.Provider
+	eng               *engine.Engine
+	live              liveConns // сколько проводов живого обновления держит каждая сессия
 	// порог медленного запроса, прочитанный не чаще раза в slowLimitTTL:
 	// настройка — тоже запрос к базе, а нужна она после каждого экрана
 	slowSQL slowLimit
@@ -620,6 +620,8 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		err = s.buildFiles(doc, filter, search, limit, отсев)
 	case isCalendarScreen(screenName):
 		err = s.buildCalendar(doc, screenName)
+	case strings.HasPrefix(screenName, "account-sync:"):
+		err = s.buildAccountSyncList(doc, screenName, limit)
 	case screenName == purgedScreen:
 		doc.Active = "inbox"
 		err = s.buildPurged(doc, filter, search, limit)

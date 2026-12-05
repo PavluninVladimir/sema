@@ -6,64 +6,92 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
+	"github.com/PavluninVladimir/sema/server/internal/config"
 	"github.com/PavluninVladimir/sema/server/internal/google"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 const (
-	calendarGoogleID     = "calendar.google.client_id"
-	calendarGoogleSecret = "calendar.google.client_secret"
+	calendarGoogleID     = "client_id"
+	calendarGoogleSecret = "client_secret"
 	calendarCallbackPath = "/api/calendar/google/callback"
 )
 
 type calendarOAuthLink struct {
-	consent google.CalendarConsent
-	who     string
-	expires time.Time
+	consent      google.CalendarConsent
+	account, who string
+	expires      time.Time
 }
 
-type calendarTokenStore struct{ st *store.Store }
+type calendarTokenStore struct {
+	st     *store.Store
+	prefix string
+}
 
-func (s calendarTokenStore) Setting(key, def string) string { return s.st.SecretSetting(key, def) }
+func (s calendarTokenStore) Setting(key, def string) string {
+	return s.st.SecretSetting(s.prefix+key, def)
+}
 func (s calendarTokenStore) SetSetting(key, value string) error {
-	return s.st.SetSecretSetting(key, value)
+	return s.st.SetSecretSetting(s.prefix+key, value)
 }
 
-func (s *Server) newCalendarOAuth() *google.OAuth {
+func (s *Server) newCalendarOAuth(account string) *google.OAuth {
 	st := s.eng.Store()
-	return google.CalendarOAuth(st.Setting(calendarGoogleID, ""), st.SecretSetting(calendarGoogleSecret, ""),
-		calendarTokenStore{st})
+	prefix := store.CalendarSettingsPrefix(account)
+	return google.CalendarOAuth(st.Setting(prefix+calendarGoogleID, ""), st.SecretSetting(prefix+calendarGoogleSecret, ""),
+		calendarTokenStore{st: st, prefix: prefix})
+}
+
+func (s *Server) hasCalendarToken(account string) bool {
+	st := s.eng.Store()
+	prefix := store.CalendarSettingsPrefix(account)
+	owner := st.Setting(prefix+"owner_email", "")
+	return owner != "" && strings.EqualFold(owner, s.eng.MailConf(account).Username) &&
+		st.SecretSetting(prefix+google.CalendarRefreshKey, "") != ""
 }
 
 // googleCalendar используется под calendarMu, включая обновление кэша токена.
-func (s *Server) googleCalendar() (calendar.Provider, error) {
-	if s.eng.Store().SecretSetting(google.CalendarRefreshKey, "") == "" {
-		return nil, fmt.Errorf("подключите Google Календарь в настройках")
+func (s *Server) googleCalendar(account string) (calendar.Provider, error) {
+	if _, err := s.calendarMailAccount(account); err != nil {
+		return nil, err
 	}
-	if s.calendarProvider == nil {
-		s.calendarProvider = calendar.NewGoogle(s.newCalendarOAuth().AccessToken)
+	if !s.hasCalendarToken(account) {
+		return nil, fmt.Errorf("подключите календарь в настройках этой почтовой учётной записи")
 	}
-	return s.calendarProvider, nil
+	if s.calendarProviders == nil {
+		s.calendarProviders = make(map[string]calendar.Provider)
+	}
+	if s.calendarProviders[account] == nil {
+		s.calendarProviders[account] = calendar.NewGoogle(s.newCalendarOAuth(account).AccessToken)
+	}
+	return s.calendarProviders[account], nil
 }
 
 func (s *Server) beginCalendarGoogle(w http.ResponseWriter, r *http.Request) {
 	if !s.allowScreen(w, r, calendarScreen) {
 		return
 	}
+	account, err := s.calendarMailAccount(r.URL.Query().Get("account"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	s.calendarMu.Lock()
 	defer s.calendarMu.Unlock()
-	oauth := s.newCalendarOAuth()
+	oauth := s.newCalendarOAuth(account.Name)
 	if oauth.ClientID == "" || oauth.ClientSecret == "" {
 		http.Error(w, "сохраните OAuth Client ID и секрет Google", http.StatusBadRequest)
 		return
 	}
 	origin := s.requestOrigin(r)
-	address, consent := oauth.BeginCalendarConsent(origin + calendarCallbackPath)
-	s.calendarPending = &calendarOAuthLink{consent: consent, who: s.auth.Identify(r).Who, expires: time.Now().Add(10 * time.Minute)}
+	address, consent := oauth.BeginCalendarConsent(origin+calendarCallbackPath, s.eng.MailConf(account.Name).Username)
+	s.calendarPending = &calendarOAuthLink{consent: consent, account: account.Name,
+		who: s.auth.Identify(r).Who, expires: time.Now().Add(10 * time.Minute)}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	http.Redirect(w, r, address, http.StatusSeeOther)
@@ -86,40 +114,48 @@ func (s *Server) finishCalendarGoogle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.calendarPending = nil
-	if err := s.newCalendarOAuth().FinishCalendarConsent(r.Context(), pending.consent, code); err != nil {
-		http.Error(w, "не удалось завершить подключение Google Календаря", http.StatusBadGateway)
+	if _, err := s.calendarMailAccount(pending.account); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	s.calendarProvider = nil
-	http.Redirect(w, r, "/#screen=calendar:google", http.StatusSeeOther)
+	email := s.eng.MailConf(pending.account).Username
+	if err := s.newCalendarOAuth(pending.account).FinishCalendarConsent(r.Context(), pending.consent, code, email); err != nil {
+		http.Error(w, "не удалось завершить подключение. Выберите тот же аккаунт Google, что в настройках почты", http.StatusBadGateway)
+		return
+	}
+	if err := s.eng.Store().SetSetting(store.CalendarSettingsPrefix(pending.account)+"owner_email", email); err != nil {
+		http.Error(w, "не удалось сохранить привязку учётной записи", http.StatusInternalServerError)
+		return
+	}
+	delete(s.calendarProviders, pending.account)
+	http.Redirect(w, r, "/#screen="+url.QueryEscape(entityAddr(mailScreen, pending.account, mailTabSync)), http.StatusSeeOther)
 }
 
-func (s *Server) buildCalendarGoogle(doc *Document) error {
-	doc.Heading = "Подключение календаря"
+func (s *Server) buildCalendarGoogle(doc *Document, acc config.Mail) error {
 	st := s.eng.Store()
-	client := st.Setting(calendarGoogleID, "")
+	client := st.Setting(store.CalendarSettingsPrefix(acc.Name)+calendarGoogleID, "")
 	doc.Components = append(doc.Components, Component{Type: "form", ID: "calendar-google",
-		Title: "Google Календарь",
+		Title: "Календарь Google",
 		Fields: []Field{
 			{Type: "text", Name: "client_id", Label: "OAuth Client ID", Value: client},
 			{Type: "secure", Name: "client_secret", Label: "Секрет OAuth",
 				Hint: "Оставьте пустым, чтобы сохранить действующий секрет"},
 		},
-		Submit: &Action{Action: "calendar_google_config", Label: "Сохранить параметры", Style: "primary"}})
+		Submit: &Action{Action: "calendar_google_config", Target: acc.Name, Label: "Сохранить параметры", Style: "primary"}})
 	doc.Components = append(doc.Components, Component{Type: "text",
-		Text: "В Google Cloud укажите для веб-клиента адрес возврата этого сайта " + calendarCallbackPath})
+		Text: "Включите Google Calendar API и People API. Укажите для веб-клиента адрес возврата " + calendarCallbackPath})
 	if client != "" {
 		doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
-			{Action: "$open", Target: "/api/calendar/google/authorize", Label: "Подключить Google"},
+			{Action: "$open", Target: "/api/calendar/google/authorize?account=" + url.QueryEscape(acc.Name), Label: "Подключить Google"},
 		}})
 	}
-	if st.SecretSetting(google.CalendarRefreshKey, "") == "" {
+	if !s.hasCalendarToken(acc.Name) {
 		return nil
 	}
 	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{{
-		Action: "calendar_google_list", Label: "Получить календари",
+		Action: "calendar_google_list", Target: acc.Name, Label: "Получить календари",
 	}}})
-	list, err := st.CalendarCollections()
+	list, err := st.CalendarCollections(acc.Name)
 	if err != nil {
 		return err
 	}
@@ -129,40 +165,39 @@ func (s *Server) buildCalendarGoogle(doc *Document) error {
 			mode = "Только чтение"
 		}
 		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: col.Title, Meta: mode,
-			Actions: []Action{{Action: "calendar_google_sync", Target: col.ID, Label: "Синхронизировать"}}})
+			Actions: []Action{{Action: "calendar_google_sync", Target: col.Key(), Label: "Синхронизировать"}}})
 	}
 	return nil
 }
 
 func (s *Server) googleCalendarActions(req actionRequest) (string, error) {
-	const settings = "calendar:google"
 	s.calendarMu.Lock()
 	defer s.calendarMu.Unlock()
 	st := s.eng.Store()
 	switch req.Action {
-	case "calendar_google_config":
-		id := strings.TrimSpace(req.Params["client_id"])
-		key := strings.TrimSpace(req.Params["client_secret"])
-		if id == "" || len(id) > 400 || len(key) > 400 {
-			return "", fmt.Errorf("проверьте параметры OAuth")
+	case "calendar_google_contacts":
+		account, err := s.calendarMailAccount(req.Target)
+		if err != nil {
+			return "", err
 		}
-		if id != st.Setting(calendarGoogleID, "") {
-			if err := st.SetSecretSetting(google.CalendarRefreshKey, ""); err != nil {
-				return "", err
-			}
-			if err := st.SetSetting(calendarGoogleID, id); err != nil {
-				return "", err
-			}
+		if !s.hasCalendarToken(account.Name) {
+			return "", fmt.Errorf("подключите Google из настроек этой почтовой учётной записи")
 		}
-		if key != "" {
-			if err := st.SetSecretSetting(calendarGoogleSecret, key); err != nil {
-				return "", err
-			}
+		contacts, err := s.newCalendarOAuth(account.Name).AddressBook(req.ctx)
+		if err != nil {
+			return "", err
 		}
-		s.calendarPending, s.calendarProvider = nil, nil
-		return settings, nil
-	case "calendar_google_list":
-		provider, err := s.googleCalendar()
+		return accountSyncPage("contacts", account.Name), st.SaveAddressBook(account.Name, contacts)
+	case "calendar_google_config", "calendar_google_list":
+		account, err := s.calendarMailAccount(req.Target)
+		if err != nil {
+			return "", err
+		}
+		page := entityAddr(mailScreen, account.Name, mailTabSync)
+		if req.Action == "calendar_google_config" {
+			return page, s.saveCalendarGoogleConfig(account.Name, req.Params)
+		}
+		provider, err := s.googleCalendar(account.Name)
 		if err != nil {
 			return "", err
 		}
@@ -170,26 +205,29 @@ func (s *Server) googleCalendarActions(req actionRequest) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return settings, st.SaveCalendarCollections(list)
-	case "calendar_google_sync", "calendar_google_refresh":
-		provider, err := s.googleCalendar()
-		if err != nil {
-			return "", err
+		for i := range list {
+			list[i].Account = account.Name
 		}
-		list, err := st.CalendarCollections()
+		return page, st.SaveCalendarCollections(account.Name, list)
+	case "calendar_google_sync", "calendar_google_refresh":
+		list, err := s.googleCalendarCollections()
 		if err != nil {
 			return "", err
 		}
 		for _, col := range list {
-			if req.Action == "calendar_google_sync" && col.ID != req.Target {
+			if req.Action == "calendar_google_sync" && col.Key() != req.Target {
 				continue
 			}
-			cursor, fullAt, err := st.CalendarCursor("google:" + col.ID)
+			cursor, fullAt, err := st.CalendarCursor(col.Key())
 			if err != nil {
 				return "", err
 			}
 			if req.Action == "calendar_google_refresh" && cursor == "" {
 				continue
+			}
+			provider, err := s.googleCalendar(col.Account)
+			if err != nil {
+				return "", err
 			}
 			if err := s.syncGoogleCalendar(req.ctx, provider, col, cursor, fullAt); err != nil {
 				return "", err
@@ -205,6 +243,31 @@ func (s *Server) googleCalendarActions(req actionRequest) (string, error) {
 	default:
 		return "", errUnhandled
 	}
+}
+
+func (s *Server) saveCalendarGoogleConfig(account string, params map[string]string) error {
+	st := s.eng.Store()
+	prefix := store.CalendarSettingsPrefix(account)
+	id, key := strings.TrimSpace(params["client_id"]), strings.TrimSpace(params["client_secret"])
+	if id == "" || len(id) > 400 || len(key) > 400 {
+		return fmt.Errorf("проверьте параметры OAuth")
+	}
+	if id != st.Setting(prefix+calendarGoogleID, "") {
+		if err := st.SetSecretSetting(prefix+google.CalendarRefreshKey, ""); err != nil {
+			return err
+		}
+		if err := st.SetSetting(prefix+calendarGoogleID, id); err != nil {
+			return err
+		}
+	}
+	if key != "" {
+		if err := st.SetSecretSetting(prefix+calendarGoogleSecret, key); err != nil {
+			return err
+		}
+	}
+	s.calendarPending = nil
+	delete(s.calendarProviders, account)
+	return nil
 }
 
 func (s *Server) syncGoogleCalendar(ctx context.Context, provider calendar.Provider, col calendar.Collection, cursor string, fullAt time.Time) error {
@@ -223,16 +286,31 @@ func (s *Server) syncGoogleCalendar(ctx context.Context, provider calendar.Provi
 	if cursor == "" {
 		fullAt = now
 	}
-	return s.eng.Store().ApplyCalendarChanges("google:"+col.ID, changes, cursor == "", fullAt)
+	return s.eng.Store().ApplyCalendarChanges(col.Key(), changes, cursor == "", fullAt)
+}
+
+func (s *Server) googleCalendarCollections() ([]calendar.Collection, error) {
+	var list []calendar.Collection
+	for _, account := range s.eng.Accounts() {
+		if !supportsGoogleCalendar(s.eng.MailConf(account.Name)) || !s.hasCalendarToken(account.Name) {
+			continue
+		}
+		items, err := s.eng.Store().CalendarCollections(account.Name)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, items...)
+	}
+	return list, nil
 }
 
 func (s *Server) googleCalendarCollection(id string) (calendar.Collection, error) {
-	list, err := s.eng.Store().CalendarCollections()
+	list, err := s.googleCalendarCollections()
 	if err != nil {
 		return calendar.Collection{}, err
 	}
 	for _, col := range list {
-		if id == "google:"+col.ID {
+		if id == col.Key() {
 			return col, nil
 		}
 	}

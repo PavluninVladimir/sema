@@ -2,12 +2,15 @@ package store
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
+	"github.com/PavluninVladimir/sema/server/internal/google"
 )
 
 const calendarSchema = `
@@ -22,6 +25,11 @@ CREATE TABLE IF NOT EXISTS calendar_events (
 	end_at TEXT NOT NULL,
 	content BLOB NOT NULL,
 	visible INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS account_address_books (
+	account TEXT PRIMARY KEY,
+	payload BLOB NOT NULL,
+	synced_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS calendar_cursors (
 	id TEXT PRIMARY KEY,
@@ -117,18 +125,25 @@ func calendarChange(result sql.Result, err error) error {
 	return err
 }
 
-func (s *Store) CalendarCollections() ([]calendar.Collection, error) {
+const calendarAccountPrefix = "calendar.account."
+
+func CalendarSettingsPrefix(account string) string {
+	sum := sha256.Sum256([]byte(account))
+	return fmt.Sprintf("%s%x.", calendarAccountPrefix, sum[:16])
+}
+
+func (s *Store) CalendarCollections(account string) ([]calendar.Collection, error) {
 	var list []calendar.Collection
-	err := json.Unmarshal([]byte(s.Setting("calendar.google.collections", "[]")), &list)
+	err := json.Unmarshal([]byte(s.Setting(CalendarSettingsPrefix(account)+"collections", "[]")), &list)
 	return list, err
 }
 
-func (s *Store) SaveCalendarCollections(list []calendar.Collection) error {
+func (s *Store) SaveCalendarCollections(account string, list []calendar.Collection) error {
 	data, err := json.Marshal(list)
 	if err != nil {
 		return err
 	}
-	return s.SetSetting("calendar.google.collections", string(data))
+	return s.SetSetting(CalendarSettingsPrefix(account)+"collections", string(data))
 }
 
 func (s *Store) CalendarCursor(id string) (string, time.Time, error) {
@@ -211,4 +226,30 @@ func calendarFields(e calendar.Event) (start, end string, body []byte, err error
 	}
 	body, err = json.Marshal(e)
 	return
+}
+
+func (s *Store) SaveAddressBook(account string, contacts []google.AddressContact) error {
+	data, err := json.Marshal(contacts)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO account_address_books(account, payload, synced_at)
+		VALUES(?, ?, ?) ON CONFLICT(account) DO UPDATE SET payload=excluded.payload, synced_at=excluded.synced_at`,
+		account, data, time.Now().UTC().Format(time.RFC3339))
+	return err
+}
+
+func (s *Store) AddressBook(account string) ([]google.AddressContact, string, error) {
+	var raw []byte
+	var stamp string
+	err := s.db.QueryRow(`SELECT payload, synced_at FROM account_address_books WHERE account=?`, account).Scan(&raw, &stamp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	var contacts []google.AddressContact
+	err = json.Unmarshal(raw, &contacts)
+	return contacts, stamp, err
 }
