@@ -73,7 +73,7 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		// почта, «Тонкая настройка» вкладки «Спам»
 		"spam.server_votes": func() string { return strconv.Itoa(e.ServerSpamVotes()) },
 		"mail.money_words":  func() string { return strings.Join(e.MoneyWords(), ", ") },
-		jevPolicyKey: func() string {
+		JevPolicyKey: func() string {
 			data, err := json.Marshal(e.JevPolicy())
 			if err != nil {
 				t.Fatal(err)

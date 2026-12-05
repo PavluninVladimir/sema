@@ -12,7 +12,8 @@ var jevModes = []string{"Выключено", "Тень", "Активный"}
 
 func (s *Server) providerJev(add func(Component)) {
 	p := s.eng.JevPolicy()
-	mode := jevModes[0]
+	defaultMode := jevModes[0]
+	mode := defaultMode
 	switch p.Mode {
 	case engine.JevShadow:
 		mode = jevModes[1]
@@ -26,7 +27,7 @@ func (s *Server) providerJev(add func(Component)) {
 		return Field{Type: "text", Name: name, Label: label, Value: strconv.FormatFloat(n, 'f', -1, 64)}
 	}
 	add(Component{Type: "form", ID: "jev-mail-policy", Title: "Проверка спама через Jev", Style: formRows, Fields: []Field{
-		{Type: "picker", Name: "mode", Label: "Режим", Options: jevModes, Value: mode,
+		{Type: "picker", Name: "mode", Label: "Режим", Options: jevModes, Value: mode, key: engine.JevPolicyKey, Default: &defaultMode,
 			Hint: "Начните с тени. В ней письма размечает «Фильтр писем». Активный режим станет доступен после пройденного сравнения."},
 		{Type: "text", Name: "model", Label: "Модель TypeSafe", Value: p.Model},
 		number("timeout", "Тайм-аут, мс", int64(p.TimeoutMS), "От 50 до 5000 мс"),

@@ -71,7 +71,9 @@ func ClassifyTypeSafeSpam(ctx context.Context, transport http.RoundTripper, key,
 			Out int `json:"output_tokens"`
 		} `json:"usage"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&reply); err != nil {
+	const maxReplyBytes = 64 << 10
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReplyBytes+1))
+	if err != nil || len(raw) > maxReplyBytes || json.Unmarshal(raw, &reply) != nil {
 		return result, true, fmt.Errorf("TypeSafe вернул нечитаемый ответ")
 	}
 	result.Model = reply.Model

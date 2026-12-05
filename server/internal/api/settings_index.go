@@ -725,6 +725,11 @@ func (s *Server) indexEntities(section string) []indexEntity {
 					Addr: providerAddr(c.Group, ""), Walk: true})
 			}
 		}
+		// TypeSafe виден в поиске настроек даже до подключения ключа.
+		if !seen[engine.TypeSafeProvider] {
+			out = append(out, indexEntity{Title: engine.TypeSafeProvider, Caption: "проверка спама через Jev",
+				Addr: providerAddr(engine.TypeSafeProvider, providerTabKey), Walk: true})
+		}
 		for _, c := range s.eng.ModelCards() {
 			out = append(out, indexEntity{Title: c.Name, Caption: strings.TrimSpace(c.Group + " · " + c.Model),
 				Addr: modelAddr(c.Name), Walk: true})

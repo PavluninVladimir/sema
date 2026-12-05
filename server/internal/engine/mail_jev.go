@@ -19,7 +19,7 @@ const (
 	JevOff       = "off"
 	JevShadow    = "shadow"
 	JevActive    = "active"
-	jevPolicyKey = "mail.jev.policy"
+	JevPolicyKey = "mail.jev.policy"
 	jevReportKey = "mail.jev.report"
 	jevConsumer  = "core:jev-mail"
 )

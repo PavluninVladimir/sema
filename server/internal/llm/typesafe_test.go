@@ -58,3 +58,30 @@ func TestTypeSafeOneSpamQuestion(t *testing.T) {
 		t.Fatalf("передача при запрете: отправлен %t, ошибка %v", sent, err)
 	}
 }
+
+func FuzzTypeSafeSpamAnswer(f *testing.F) {
+	valid := `{"model":"jev-test","answers":{"spam":{"type":"choice","choice":"spam","confidence":0.95,"probabilities":{"spam":0.98,"not_spam":0.02}}}}`
+	for _, seed := range []string{
+		valid,
+		valid + "junk",
+		strings.Replace(valid, `"choice":"spam"`, `"choice":"unknown"`, 1),
+		strings.Replace(valid, `"confidence":0.95`, `"confidence":2`, 1),
+		`{"answers":null}`,
+		"{",
+		"",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, answer string) {
+		client := jevTransportFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))}, nil
+		})
+		result, sent, err := ClassifyTypeSafeSpam(t.Context(), client, "test-key", "jev-test", Email{}, func() error { return nil })
+		if !sent {
+			t.Fatal("подставной HTTP-запрос не был выполнен")
+		}
+		if err == nil && (result.Model == "" || !unit(result.Confidence) || !json.Valid([]byte(answer)) || len(answer) > 64<<10) {
+			t.Fatalf("принят некорректный ответ: %+v", result)
+		}
+	})
+}

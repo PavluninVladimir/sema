@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -158,5 +159,54 @@ func TestJevEvaluationThresholds(t *testing.T) {
 	if metrics.FalseSpamPercent != 100 || metrics.MissedSpamPercent != 100 || metrics.P95MS != 1000 ||
 		metrics.USDPer1000 == nil || *metrics.USDPer1000 != 2 {
 		t.Fatalf("неверные метрики: %+v", metrics)
+	}
+}
+
+// TestJevEndToEndIncomingMail проверяет демонстрационный проход от входящего
+// письма до сохранённого статуса. В Интернет тест не обращается.
+func TestJevEndToEndIncomingMail(t *testing.T) {
+	e, st, policy := newJevTestEngine(t)
+	var calls int
+	e.jevTransport = mailJevTransportFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		return testJevResponse(strings.Contains(string(body), "Реклама")), nil
+	})
+
+	deliver := func(id, subject string) *store.Message {
+		t.Helper()
+		f := &mail.Fetched{MessageID: "<" + id + "@example.org>", FromAddr: id + "@example.org",
+			Subject: subject, Date: time.Now().UTC()}
+		for attempt := 0; attempt < 2; attempt++ {
+			if err := e.processFetched(t.Context(), nil, f, nil, "пример", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		found, err := st.MessagesFrom(f.FromAddr, nil, 2)
+		if err != nil || len(found) != 1 {
+			t.Fatalf("повторная доставка создала лишнее письмо: %d, %v", len(found), err)
+		}
+		return found[0]
+	}
+
+	ham := deliver("ham", "План встречи")
+	spam := deliver("shadow-spam", "Реклама подписки")
+	if ham.Status != store.StatusInboxOK || spam.Status != store.StatusInboxOK || calls != 2 {
+		t.Fatalf("тень изменила статус или повторила вызов: %s %s, запросов %d", ham.Status, spam.Status, calls)
+	}
+	report, err := e.RunJevEvaluation(t.Context(), []JevSample{{ID: ham.ID, Label: "не спам"}, {ID: spam.ID, Label: "спам"}})
+	if err != nil || !report.Passed || report.WithJev.MissedSpamPercent != 0 {
+		t.Fatalf("результат проверки %+v, ошибка %v", report, err)
+	}
+	policy.Mode = JevActive
+	if err := e.SaveJevPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	pending := deliver("active-spam", "Реклама подписки")
+	if pending.Status != store.StatusPending || pending.MovedAt != nil || calls != 5 {
+		t.Fatalf("результат активного режима: статус %q, перенос %v, запросов %d", pending.Status, pending.MovedAt, calls)
 	}
 }
