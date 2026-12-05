@@ -170,6 +170,10 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	acted := time.Now()
 	redirect, err := s.executeSigned(r, req)
 	t.action = time.Since(acted)
+	if err != nil && req.Action == "calendar_save" {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
 	// сохранение нижней полосой: ответ — да или нет, а не экран целиком.
 	// Форм на экране настроек несколько, сохраняются они по одной, и
 	// подмена экрана после первой же стёрла бы правки в остальных —

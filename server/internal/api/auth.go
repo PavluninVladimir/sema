@@ -1601,7 +1601,7 @@ func adminSettingsScreen(screen string) bool {
 }
 
 func (s *Server) allowScreen(w http.ResponseWriter, r *http.Request, screen string) bool {
-	if adminSettingsScreen(screen) && !s.mayAdmin(r) {
+	if (isCalendarScreen(screen) || adminSettingsScreen(screen)) && !s.mayAdmin(r) {
 		http.Error(w, "экран доступа открыт только хозяину", http.StatusForbidden)
 		return false
 	}

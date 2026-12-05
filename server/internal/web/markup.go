@@ -1043,6 +1043,8 @@ const markupTemplate = `
       {{else if eq .Kind "toggle"}}
         <input id="fld-{{.AnchorID}}" class="hidden-checkbox" type="checkbox" name="{{.Name}}" value="true" {{if or (eq .Value "on") (eq .Value "true")}}checked{{end}}>
         <label class="field-toggle" for="fld-{{.AnchorID}}" aria-hidden="true"></label>
+      {{else if or (eq .Kind "date") (eq .Kind "time")}}
+        <input id="fld-{{.AnchorID}}" type="{{.Kind}}" name="{{.Name}}" value="{{.Value}}">
       {{else if eq .Kind "timespan"}}
         {{/* окно «с … до …»: два браузерных поля времени. Пусто в обоих —
              «круглые сутки». Приходят двумя параметрами, name_from и

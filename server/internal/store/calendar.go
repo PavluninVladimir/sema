@@ -1,0 +1,214 @@
+package store
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/PavluninVladimir/sema/server/internal/calendar"
+)
+
+const calendarSchema = `
+CREATE TABLE IF NOT EXISTS calendar_events (
+	id TEXT PRIMARY KEY,
+	calendar TEXT NOT NULL,
+	remote_id TEXT NOT NULL,
+	invite_uid TEXT NOT NULL DEFAULT '',
+	revision INTEGER NOT NULL,
+	date_only INTEGER NOT NULL,
+	start_at TEXT NOT NULL,
+	end_at TEXT NOT NULL,
+	content BLOB NOT NULL,
+	visible INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS calendar_cursors (
+	id TEXT PRIMARY KEY,
+	cursor TEXT NOT NULL,
+	full_sync TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_range ON calendar_events(date_only, start_at, end_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_events_remote ON calendar_events(calendar, remote_id) WHERE remote_id <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_events_invite ON calendar_events(calendar, invite_uid) WHERE invite_uid <> '';
+`
+
+var ErrCalendarRevision = errors.New("событие изменилось, откройте его заново")
+
+func (s *Store) CalendarEvent(id string) (calendar.Event, error) {
+	var event calendar.Event
+	var content []byte
+	err := s.db.QueryRow(`SELECT content, revision FROM calendar_events WHERE id=? AND visible=1`, id).
+		Scan(&content, &event.Revision)
+	if err != nil {
+		return event, err
+	}
+	return event, json.Unmarshal(content, &event)
+}
+
+func (s *Store) CalendarInvitation(uid string) (calendar.Event, error) {
+	var event calendar.Event
+	var content []byte
+	err := s.db.QueryRow(`SELECT content, revision FROM calendar_events
+		WHERE invite_uid=? AND visible=1 ORDER BY revision DESC LIMIT 1`, uid).
+		Scan(&content, &event.Revision)
+	if err != nil {
+		return event, err
+	}
+	return event, json.Unmarshal(content, &event)
+}
+
+func (s *Store) CalendarEvents(from, to time.Time) ([]calendar.Event, error) {
+	rows, err := s.db.Query(`SELECT content, revision FROM calendar_events
+		WHERE visible=1 AND ((date_only=1 AND start_at < ? AND end_at > ?)
+			OR (date_only=0 AND start_at < ? AND end_at > ?))
+		ORDER BY start_at, id`,
+		to.Format(time.DateOnly), from.Format(time.DateOnly),
+		to.UTC().Format(time.RFC3339), from.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []calendar.Event
+	for rows.Next() {
+		var event calendar.Event
+		var content []byte
+		if err := rows.Scan(&content, &event.Revision); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(content, &event); err != nil {
+			return nil, err
+		}
+		out = append(out, event)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveCalendarEvent(event calendar.Event) error {
+	previous := event.Revision
+	event.Revision++
+	start, end, content, err := calendarFields(event)
+	if err != nil {
+		return err
+	}
+	if previous == 0 {
+		return calendarChange(s.db.Exec(`INSERT INTO calendar_events
+			(id, calendar, remote_id, invite_uid, revision, date_only, start_at, end_at, content)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+			event.ID, event.Calendar, event.RemoteID, event.InviteUID, event.Revision, event.AllDay, start, end, content))
+	}
+	return calendarChange(s.db.Exec(`UPDATE calendar_events SET calendar=?, remote_id=?, invite_uid=?,
+		revision=?, date_only=?, start_at=?, end_at=?, content=? WHERE id=? AND revision=?`,
+		event.Calendar, event.RemoteID, event.InviteUID, event.Revision, event.AllDay, start, end, content, event.ID, previous))
+}
+
+func (s *Store) DeleteCalendarEvent(id string, revision int64) error {
+	return calendarChange(s.db.Exec(`DELETE FROM calendar_events WHERE id=? AND revision=?`, id, revision))
+}
+
+func calendarChange(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count != 1 {
+		return ErrCalendarRevision
+	}
+	return err
+}
+
+func (s *Store) CalendarCollections() ([]calendar.Collection, error) {
+	var list []calendar.Collection
+	err := json.Unmarshal([]byte(s.Setting("calendar.google.collections", "[]")), &list)
+	return list, err
+}
+
+func (s *Store) SaveCalendarCollections(list []calendar.Collection) error {
+	data, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	return s.SetSetting("calendar.google.collections", string(data))
+}
+
+func (s *Store) CalendarCursor(id string) (string, time.Time, error) {
+	var cursor, full string
+	err := s.db.QueryRow(`SELECT cursor, full_sync FROM calendar_cursors WHERE id=?`, id).Scan(&cursor, &full)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", time.Time{}, nil
+	}
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	at, err := time.Parse(time.RFC3339, full)
+	return cursor, at, err
+}
+
+// ApplyCalendarChanges обновляет записи и курсор одним коммитом.
+func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full bool, lastFull time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if full {
+		if _, err := tx.Exec(`UPDATE calendar_events SET visible=0 WHERE calendar=?`, id); err != nil {
+			return err
+		}
+	}
+	for _, event := range changes.Events {
+		var stored []byte
+		err := tx.QueryRow(`SELECT content FROM calendar_events WHERE calendar=? AND remote_id=?`,
+			id, event.RemoteID).Scan(&stored)
+		switch {
+		case err == nil:
+			var before calendar.Event
+			if err := json.Unmarshal(stored, &before); err != nil {
+				return err
+			}
+			event.ID = before.ID
+			event.Revision = before.Revision
+			if event.RemoteVersion != before.RemoteVersion {
+				event.Revision++
+			}
+			event.SourceMessage, event.InviteUID, event.InviteSequence = before.SourceMessage, before.InviteUID, before.InviteSequence
+		case errors.Is(err, sql.ErrNoRows):
+			event.ID = rand.Text()
+			event.Revision = 1
+		default:
+			return err
+		}
+		start, end, content, err := calendarFields(event)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO calendar_events
+			(id, calendar, remote_id, invite_uid, revision, date_only, start_at, end_at, content, visible)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+			ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, date_only=excluded.date_only,
+			start_at=excluded.start_at, end_at=excluded.end_at, content=excluded.content, visible=1`,
+			event.ID, id, event.RemoteID, event.InviteUID, event.Revision, event.AllDay, start, end, content); err != nil {
+			return err
+		}
+	}
+	for _, remote := range changes.Cancelled {
+		if _, err := tx.Exec(`DELETE FROM calendar_events WHERE calendar=? AND remote_id=?`, id, remote); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO calendar_cursors(id, cursor, full_sync) VALUES(?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET cursor=excluded.cursor, full_sync=excluded.full_sync`,
+		id, changes.Cursor, lastFull.UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func calendarFields(e calendar.Event) (start, end string, body []byte, err error) {
+	start, end = e.StartDate, e.EndDate
+	if !e.AllDay {
+		start, end = e.Start.UTC().Format(time.RFC3339), e.End.UTC().Format(time.RFC3339)
+	}
+	body, err = json.Marshal(e)
+	return
+}
