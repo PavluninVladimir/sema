@@ -28,10 +28,9 @@ func TestBrowserJevConfiguredFromRoles(t *testing.T) {
 	defer srv.Close()
 	ctx := rowsDesktop(t, srv.URL, modelsScreen)
 	waitScreen(t, ctx, modelsScreen)
-	const role = `#feed tr[data-hl="r:role-Фильтр писем"]`
 	workPoll(t, ctx, "классификатор находится в таблице ролей",
-		`document.querySelector('`+role+`')?.textContent.includes('Классификатор писем')`)
-	stnClick(t, ctx, role+` button`)
+		`document.querySelector('`+mailClassifierRow+`')?.textContent.includes('Классификатор писем')`)
+	stnClick(t, ctx, mailClassifierRow+` button`)
 	waitScreen(t, ctx, modelsScreen+"~classifier")
 
 	workPoll(t, ctx, "роль предлагает модель Jev, запасную модель и её скилл", `

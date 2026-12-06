@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
 
 // modelsState — что видно на экранах «Моделей и ролей».
@@ -39,6 +41,7 @@ const modelsState = `(() => {
   }));
   const table = document.querySelector('#feed table.table');
   const tableRows = table ? Array.from(table.querySelectorAll('tbody tr')).map((tr) => ({
+    id: tr.dataset.hl,
     who: (tr.querySelector('td.who .title') || {}).textContent || '',
     lists: tr.querySelectorAll('td select').length,
     block: getComputedStyle(tr).display,
@@ -75,6 +78,7 @@ type modelsRow struct {
 }
 
 type modelsTableRow struct {
+	ID     string   `json:"id"`
 	Who    string   `json:"who"`
 	Lists  int      `json:"lists"`
 	Block  string   `json:"block"`
@@ -146,9 +150,21 @@ func modelsServer(t *testing.T, models int) (*Server, context.Context) {
 	return s, serversDesktop(t, srv.URL, modelsScreen)
 }
 
-// Роли — таблицей: подписи колонок один раз в шапке, три списка в каждой
-// строке, и смена модели роли — настоящим выбором в ячейке, а не вызовом
-// действия.
+const mailClassifierRow = `#feed tr[data-hl="r:role-Фильтр писем"]`
+
+func checkRolePickers(t *testing.T, row modelsTableRow) {
+	t.Helper()
+	want := 3
+	if row.ID == hlRow(roleRowID(engine.RoleFilter)) {
+		want = 2
+	}
+	if row.Lists != want {
+		t.Errorf("у роли %q списков %d, ожидали %d", row.Who, row.Lists, want)
+	}
+}
+
+// Роли таблицей с общими подписями колонок и выбором модели в ячейке.
+// У почтового классификатора отдельный экран выбора обеих моделей.
 func TestBrowserModelsRolesTable(t *testing.T) {
 	s, ctx := modelsServer(t, 60)
 	waitScreen(t, ctx, modelsScreen)
@@ -158,9 +174,7 @@ func TestBrowserModelsRolesTable(t *testing.T) {
 		t.Error("у таблицы ролей на десктопе нет шапки с подписями колонок")
 	}
 	for _, r := range v.TableRows {
-		if r.Lists != 3 {
-			t.Errorf("у роли %q списков %d вместо трёх", r.Who, r.Lists)
-		}
+		checkRolePickers(t, r)
 	}
 	// число модели стоит у имени вкладки отдельным значком: в тексте они слитно
 	if got := strings.Join(v.Subtabs, "|"); !strings.HasPrefix(got, "Роли|Модели60|Провайдеры|Проблемы") {
@@ -343,6 +357,9 @@ func TestBrowserModelsProviderTabs(t *testing.T) {
 func TestBrowserModelsPhoneTable(t *testing.T) {
 	serversBrowserOnly(t)
 	s, _ := modelsFix(t, 173)
+	if err := s.eng.SetProviderKey(engine.TypeSafeProvider, "demo-key"); err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	ctx := phoneChrome(t, srv.URL, 4*time.Minute)
@@ -356,12 +373,19 @@ func TestBrowserModelsPhoneTable(t *testing.T) {
 		if r.Block != "block" || len(r.Labels) < 4 {
 			t.Errorf("роль %q не карточкой: display=%s подписей %v", r.Who, r.Block, r.Labels)
 		}
-		if r.Lists != 3 {
-			t.Errorf("у роли %q списков %d", r.Who, r.Lists)
-		}
+		checkRolePickers(t, r)
 	}
 	if v.SW > v.CW {
 		t.Errorf("таблица ролей на телефоне ездит вбок: %d при %d", v.SW, v.CW)
+	}
+	stnClick(t, ctx, mailClassifierRow+` button`)
+	waitScreen(t, ctx, mailClassifierScreen)
+	modelsPoll(t, ctx, "обе модели можно выбрать на телефоне", `
+		!!document.querySelector('[data-form="mail-classifier-model"] select[name="value"]')?.getClientRects().length &&
+		!!document.querySelector('[data-form="jev-mail-policy"] select[name="model"]')?.getClientRects().length`)
+	v = modelsRead(t, ctx)
+	if v.SW > v.CW {
+		t.Errorf("экран классификатора на телефоне ездит вбок: %d при %d", v.SW, v.CW)
 	}
 	for _, screen := range []string{modelsScreen + "~" + modelsTabList, modelAddr("gpt-6-luna"), providerAddr("DeepSeek", providerTabPrices), modelsScreen + "~" + modelsTabProviders, modelsScreen + "~" + modelsTabIssues} {
 		karkasOpen(t, ctx, screen)
