@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 )
 
 // Шапка на телефоне не съедает пол-экрана. Разбор 10 сентября 2026: на
@@ -22,6 +24,16 @@ func TestBrowserPhoneHeaderDoesNotEatScreen(t *testing.T) {
 		t.Skip("нужен Chrome: запуск SEMA_BROWSER=1 go test ./internal/api -run Браузер")
 	}
 	s, _ := testServer(t)
+	// «нет связи с сетью» — общее для процесса состояние движка, и тест,
+	// уронивший сеть раньше, дописывал его в подпись «Почты»: подпись теперь
+	// переносится, а не режется (ux-audit-fixes 8.3), и шапка вырастала на
+	// строку. Удачный вызов модели это состояние снимает
+	if llm.OnCall != nil {
+		llm.OnCall(llm.Call{Consumer: "test"})
+	}
+	if _, down := s.eng.NetDown(); down {
+		t.Fatal("состояние «нет связи» не снялось")
+	}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 
@@ -54,7 +66,10 @@ func TestBrowserPhoneHeaderDoesNotEatScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if верхЛенты > 150 {
-		t.Errorf("шапка занимает %.0f точек из 844 — было 195, стало не лучше", верхЛенты)
+		var части string
+		_ = chromedp.Run(ctx, chromedp.Evaluate(`[...document.querySelectorAll('.header *')].filter((e) => e.children.length === 0 && e.getBoundingClientRect().height > 0)
+		  .map((e) => e.className + '«' + e.textContent.trim().slice(0, 80) + '» ' + Math.round(e.getBoundingClientRect().top) + '+' + Math.round(e.getBoundingClientRect().height)).join(' | ')`, &части))
+		t.Errorf("шапка занимает %.0f точек из 844 — было 195, стало не лучше; %s", верхЛенты, части)
 	}
 	t.Logf("до содержимого %.0f точек", верхЛенты)
 
