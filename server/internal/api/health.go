@@ -444,9 +444,6 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 		Title:     fmt.Sprintf("Отказы и медленное · дольше %.0f с", s.eng.SlowSeconds()),
 		Collapsed: true, Lazy: "health-slow"})
 
-	// скорость экрана с живых заходов (ux-audit-fixes 9.6)
-	add(s.vitalsSection())
-
 	// процесс за сутки
 	if stats, err := st.ProcessStats(time.Now().Add(-24 * time.Hour)); err == nil && len(stats) > 0 {
 		last := stats[len(stats)-1]

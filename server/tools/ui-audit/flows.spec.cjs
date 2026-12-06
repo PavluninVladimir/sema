@@ -1,0 +1,156 @@
+'use strict';
+
+const {execFile} = require('node:child_process');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const {promisify} = require('node:util');
+const {expect, test} = require('@playwright/test');
+
+const screen = page => page.locator('#screen');
+const savebar = page => page.locator('#save-bar [data-save="save"]');
+
+async function open(page, address) {
+  await page.goto('/#screen=' + encodeURIComponent(address));
+  await expect(screen(page)).toHaveAttribute('data-screen', address);
+}
+
+test('из роли выбираются и сохраняются две модели', async ({page}) => {
+  await open(page, 'settings:models');
+  const classifier = page.locator('tr').filter({hasText: 'Классификатор писем'});
+  await classifier.getByRole('button', {name: 'Выбрать модель'}).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:models~classifier');
+  const reserve = page.locator('[data-form="mail-classifier-model"] select[name="value"]');
+  const jev = page.locator('[data-form="jev-mail-policy"] select[name="model"]');
+  const reserveValue = await reserve.locator('option[value^="Резерв Qwen"]').getAttribute('value');
+  await reserve.selectOption(reserveValue);
+  await jev.selectOption('jev-1.14.0');
+  await expect(page.locator('#save-bar .what')).toContainText('Изменено 2');
+  await savebar(page).click();
+  await expect(page.locator('#save-bar')).toBeHidden();
+  await page.reload();
+  await expect(reserve).toHaveValue(reserveValue);
+  await expect(jev).toHaveValue('jev-1.14.0');
+});
+
+test('без адресата форма письма показывает ошибку и позволяет сохранить черновик', async ({page}) => {
+  await page.goto('/#screen=inbox');
+  await page.getByText('Написать', {exact: true}).first().click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'mail-client:new');
+  const form = page.locator('form[data-mail-compose]');
+  await form.locator('[name=subject]').fill('Черновик Playwright');
+  await form.locator('textarea').fill('Тестовый текст');
+  const files = form.locator('input[type=file]');
+  await files.setInputFiles({
+    name: 'example.txt', mimeType: 'text/plain', buffer: Buffer.from('тестовое вложение'),
+  });
+  await form.locator('button[value^=mail_draft_send]').click();
+  await expect(form.locator('[role=alert]')).toBeVisible();
+  expect(await files.evaluate(el => el.files.length)).toBe(1);
+  await form.locator('button[value^=mail_draft_save]').click();
+  await expect(screen(page)).toHaveAttribute('data-screen', /^mail-client:draft~/);
+  const draft = await screen(page).getAttribute('data-screen');
+  await open(page, 'mail-client:drafts');
+  await page.getByText('Черновик Playwright', {exact: true}).first().click();
+  await expect(screen(page)).toHaveAttribute('data-screen', draft);
+  await expect(form.locator('[name=subject]')).toHaveValue('Черновик Playwright');
+  await expect(form.locator('textarea')).toHaveValue('Тестовый текст');
+  await expect(form.getByText('example.txt', {exact: false}).first()).toBeVisible();
+});
+
+test('календарь проверяет обязательное поле, сохраняет и редактирует событие', async ({page}) => {
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  await open(page, 'calendar:new~' + tomorrow);
+  const form = page.locator('form').filter({has: page.locator('button[value^="calendar_save|"]')});
+  const save = form.locator('button[value^=calendar_save]');
+  await save.click();
+  await expect(form.locator('[role=alert]')).toBeVisible();
+  await form.locator('[name=title]').fill('Планёрка Playwright');
+  await form.locator('[name=place]').fill('Кабинет');
+  await save.click();
+  await expect(screen(page)).toHaveAttribute('data-screen', /^calendar:event~/);
+  await form.locator('[name=title]').fill('Планёрка команды Playwright');
+  await save.click();
+  await expect(screen(page).locator('h1')).toHaveText('Планёрка команды Playwright');
+  await open(page, 'calendar:month~' + tomorrow);
+  await expect(page.locator('#feed').getByText('Планёрка команды Playwright', {exact: false}).first()).toBeVisible();
+});
+
+test('обход пишет фактический переход, задержку и действия формы', async ({baseURL}, testInfo) => {
+  const report = testInfo.outputPath('карта-кликов.jsonl');
+  await fs.mkdir(path.dirname(report), {recursive: true});
+  await promisify(execFile)(process.execPath, [
+    path.join(__dirname, 'audit.cjs'), '--base', baseURL, '--start', 'settings:models,settings:models~classifier',
+    '--out', report, '--max', '2',
+  ], {timeout: 38_000});
+  const data = (await fs.readFile(report, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  expect(data.find(e => e.type === 'click' && e.from === 'settings:models' &&
+    e.to === 'settings:models~classifier' && e.status === 'passed')).toMatchObject({
+    kind: 'link', msToPaint: expect.any(Number), errors: expect.any(Array),
+  });
+  expect(data.some(e => e.type === 'click' && e.form === 'jev-mail-policy' &&
+    e.kind === 'field' && e.status === 'passed')).toBe(true);
+  expect(data.at(-1)).toMatchObject({type: 'end', screens: 2});
+  await testInfo.attach('карта кликов', {path: report, contentType: 'application/x-ndjson'});
+});
+
+test('на узком экране обе модели доступны из таблицы ролей', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await open(page, 'settings:models');
+  await page.locator('tr').filter({hasText: 'Классификатор писем'})
+    .getByRole('button', {name: 'Выбрать модель'}).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:models~classifier');
+  await expect(page.locator('[data-form="mail-classifier-model"] select[name="value"]')).toBeVisible();
+  await expect(page.locator('[data-form="jev-mail-policy"] select[name="model"]')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('из предупреждения о застрявшей работе можно открыть её причину', async ({page}) => {
+  await open(page, 'health');
+  const queueLink = page.locator('#feed a[href="#screen=queue"],#feed [hx-get="/ui?screen=queue"]').first();
+  await queueLink.click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'queue');
+  const failure = page.locator('#exp-queue-session_fold');
+  await failure.locator('summary').click();
+  await expect(failure).toContainText('Тестовая ошибка свёртки');
+});
+
+test('удаление OpenRouter закрывает ценовое уведомление', async ({page}) => {
+  const title = 'Цены · OpenRouter: новых 1';
+  await open(page, 'notifications');
+  await expect(page.getByText(title, {exact: true})).toBeVisible();
+
+  await open(page, 'settings:models@provider:OpenRouter~key');
+  await page.getByRole('button', {name: 'Удалить…', exact: true}).click();
+  await page.getByRole('button', {name: 'Удалить провайдера', exact: true}).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:models~providers');
+  await expect(page.locator('#feed').getByText('OpenRouter', {exact: true})).toHaveCount(0);
+
+  await open(page, 'notifications');
+  await expect(page.getByText(title, {exact: true})).toHaveCount(0);
+});
+
+test('настройки, файлы, модули и задачи укладываются в бюджет тёплого запроса', async ({page}, testInfo) => {
+  await open(page, 'health');
+  const measurements = await page.evaluate(async () => {
+    const data = {};
+    for (const address of ['settings', 'files', 'modules', 'tasks', 'health']) {
+      const ms = [];
+      for (let i = 0; i < 6; i++) {
+        const start = performance.now();
+        const response = await fetch('/ui?screen=' + encodeURIComponent(address), {cache: 'no-store'});
+        if (!response.ok) throw new Error(address + ' ответил HTTP ' + response.status);
+        await response.arrayBuffer();
+        if (i > 0) ms.push(Math.round(performance.now() - start));
+      }
+      data[address] = ms.sort((a, b) => a - b);
+    }
+    return data;
+  });
+  await testInfo.attach('длительность запроса, мс', {
+    body: JSON.stringify(measurements), contentType: 'application/json',
+  });
+  for (const [address, ms] of Object.entries(measurements)) {
+    if (ms[2] >= 100) testInfo.annotations.push({type: 'warning', description: address + ' ' + ms[2] + ' мс'});
+    expect(ms[2], address + ' медиана пяти запросов, мс').toBeLessThanOrEqual(200);
+  }
+});
