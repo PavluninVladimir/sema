@@ -208,7 +208,7 @@ func workerTitle(system string) string {
 	return system
 }
 
-func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
+func (s *Server) buildHealth(doc *Document, filter string, limit int, showSlowRequests bool) error {
 	st := s.eng.Store()
 	if filter != "" {
 		_ = st.SetSetting(healthPeriodKey, filter)
@@ -274,7 +274,7 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 		add(Component{Type: "cards", Children: cardRows})
 	}
 	add(Component{Type: "section", ID: slowRequestsPart, Title: "Долгие запросы",
-		Collapsed: true, Lazy: slowRequestsPart})
+		Collapsed: !showSlowRequests, Expanded: showSlowRequests, Lazy: slowRequestsPart})
 	// проверка новой версии: выключена, пока человек не задал адрес и не
 	// включил задачу; здесь сказано, что уходит наружу и что ловят суммы
 	add(Component{Type: "form", ID: "update-check", Title: "Проверка новой версии",
@@ -733,6 +733,8 @@ func (р *screenUsage) usageBadge(consumer string) string {
 
 func (s *Server) healthActions(req actionRequest) (string, error) {
 	switch req.Action {
+	case "slow_request_recheck", "slow_request_close":
+		return s.slowRequestAction(req)
 	case "confirm_binding":
 		return "", s.eng.ConfirmBinding()
 	case "save_update":

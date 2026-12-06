@@ -435,6 +435,11 @@ document.body.addEventListener('click', (evt) => {
   const what = button.dataset.action, where = button.dataset.target || '';
   const sect = document.getElementById('screen');
   switch (what) {
+    case '$refresh_fragment': {
+      const fragment = button.closest('details.fragment');
+      if (fragment) loadFragment(fragment, true);
+      break;
+    }
     case '$more': {
       // внутри ленивого раздела «ещё» просит у сервера ту же часть с
       // удвоенным пределом, а не весь экран заново

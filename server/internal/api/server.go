@@ -641,7 +641,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		doc.Tabs, doc.ActiveTab = mailTabs, mailTabs[1].ID
 		err = s.buildSenders(doc, filter, strings.TrimPrefix(strings.TrimPrefix(screenName, "senders"), "~"), search, отсев, limit)
 	case screenName == "health":
-		err = s.buildHealth(doc, filter, limit)
+		err = s.buildHealth(doc, filter, limit, highlight == hlSection(slowRequestsPart))
 	case screenName == "digest:groups":
 		doc.Active = "inbox"
 		err = s.buildDigestGroups(doc)

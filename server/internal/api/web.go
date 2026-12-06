@@ -180,7 +180,10 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	t.section = timingSection(req.Screen)
+	// Контрольный замер хранится в проверяемой записи, а не как новая задержка «Здоровья».
+	if req.Action != "slow_request_recheck" {
+		t.section = timingSection(req.Screen)
+	}
 
 	// выполнить, а не execute: обёртка подписывает правки настроек тем,
 	// кто их сделал. Сохранение полосой идёт этой же дорогой — иначе

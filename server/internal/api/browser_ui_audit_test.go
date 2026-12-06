@@ -54,6 +54,12 @@ func TestBrowserUIAuditStand(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.eng.Store().AddSlowRequests([]store.SlowRequest{{
+		At: time.Now(), Section: "inbox", Method: http.MethodGet, Source: "server",
+		TotalMS: 4797, BuildMS: 4766, RenderMS: 27, SQLMS: 1,
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)

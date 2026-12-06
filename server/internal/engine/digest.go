@@ -49,7 +49,7 @@ func (e *Engine) SetDigestWindow(w string) error {
 
 // digestSince — начало окна, с отметкой захода. Новый заход — если «Почту»
 // не открывали дольше получаса: тогда прошлое открытие становится началом.
-func (e *Engine) digestSince(window string) (time.Time, string) {
+func (e *Engine) digestSince(window string, recordVisit bool) (time.Time, string) {
 	now := time.Now()
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	switch window {
@@ -60,14 +60,16 @@ func (e *Engine) digestSince(window string) (time.Time, string) {
 	}
 	seen, _ := time.Parse(time.RFC3339, e.store.Setting(digestSeenKey, ""))
 	since, _ := time.Parse(time.RFC3339, e.store.Setting(digestSinceKey, ""))
-	if seen.IsZero() || now.Sub(seen) > digestVisitGap {
+	if recordVisit && (seen.IsZero() || now.Sub(seen) > digestVisitGap) {
 		since = seen
 		if since.IsZero() || now.Sub(since) < 24*time.Hour {
 			since = now.Add(-24 * time.Hour)
 		}
 		_ = e.store.SetSetting(digestSinceKey, since.Format(time.RFC3339))
 	}
-	_ = e.store.SetSetting(digestSeenKey, now.Format(time.RFC3339))
+	if recordVisit {
+		_ = e.store.SetSetting(digestSeenKey, now.Format(time.RFC3339))
+	}
 	if since.IsZero() {
 		since = now.Add(-24 * time.Hour)
 	}
@@ -148,8 +150,17 @@ var digestStatuses = []string{store.StatusInboxOK, store.StatusHam, store.Status
 // ящики и «секретное» не должны долежать до диска ни в одном виде); nil —
 // обычный показ человеку, никого не убираем.
 func (e *Engine) Digest(account string, o *store.Exclusion) (*Digest, error) {
+	return e.digest(account, o, true)
+}
+
+// PreviewDigest читает текущее окно без отметки захода в почту.
+func (e *Engine) PreviewDigest(account string, o *store.Exclusion) (*Digest, error) {
+	return e.digest(account, o, false)
+}
+
+func (e *Engine) digest(account string, o *store.Exclusion, recordVisit bool) (*Digest, error) {
 	window := e.DigestWindow()
-	since, label := e.digestSince(window)
+	since, label := e.digestSince(window, recordVisit)
 	now := time.Now()
 	msgs, err := e.store.MessagesBetween(account, o, since, now.Add(time.Hour), digestStatuses...)
 	if err != nil {
