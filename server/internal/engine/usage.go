@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"runtime"
 	"strconv"
@@ -314,6 +315,9 @@ func (e *Engine) pulsePass(ctx context.Context) string {
 		e.store.RollupProcessStats()
 		e.store.PruneUsage(time.Duration(e.UsageKeepDays())*24*time.Hour,
 			time.Duration(e.UsageKeepRunDays())*24*time.Hour)
+		if err := e.store.PruneSlowRequests(); err != nil {
+			log.Printf("очистка истории долгих запросов: %v", err)
+		}
 		e.SettingsLogPurgePass()
 		// закрытые находки: открытые не трогаем никогда, сколько бы им ни
 		// было лет — незакрытая находка это незаконченное дело

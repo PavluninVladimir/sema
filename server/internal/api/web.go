@@ -35,6 +35,7 @@ func (s *Server) handleWebUI(w http.ResponseWriter, r *http.Request) {
 	}
 	t, r := startTiming(r)
 	defer s.stopTiming(t, r)
+	t.section = timingSection(r.URL.Query().Get("screen"))
 	s.eng.AdoptClientTimezone(r.Header.Get("X-Sema-TZ"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	search := strings.TrimSpace(r.URL.Query().Get("search"))
@@ -175,6 +176,8 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	t.section = timingSection(req.Screen)
+
 	// выполнить, а не execute: обёртка подписывает правки настроек тем,
 	// кто их сделал. Сохранение полосой идёт этой же дорогой — иначе
 	// половина правок в журнале была бы без имени
@@ -200,7 +203,7 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	// достаётся той форме, которая его вызвала, и стоит у её строки, а не
 	// общей красной строкой наверху, где непонятно, о чём он.
 	if r.Header.Get(saveHeader) == "1" {
-		w.Header().Set(serverTimingHeader, t.header())
+		t.writeHeader(w)
 		replyJSON(w, err)
 		return
 	}
@@ -329,7 +332,7 @@ func (s *Server) writeWeb(w http.ResponseWriter, r *http.Request, doc *Document,
 	}
 	if t := timingOf(r); t != nil {
 		t.render = time.Since(rendered)
-		w.Header().Set(serverTimingHeader, t.header())
+		t.writeHeader(w)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// на диск браузера экраны не ложатся: в них письма и секреты, и

@@ -73,6 +73,7 @@ type Store struct {
 	// память сводок расхода: см. UsageBy
 	usageMu    sync.Mutex
 	usageCache map[string][]usageCacheEntry
+	usageLoads map[string][]*usageLoad
 
 	// база в обёртке: запросы попадают в счёт Server-Timing (sqltrace.go)
 	db countedDB
@@ -385,6 +386,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 	}
 	// журнал расхода и снимки процесса
 	if err := s.migrateUsage(); err != nil {
+		return err
+	}
+	if err := s.migrateSlowRequests(); err != nil {
 		return err
 	}
 	if err := s.migrateBudgets(); err != nil {

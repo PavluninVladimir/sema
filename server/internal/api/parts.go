@@ -35,6 +35,7 @@ func (s *Server) fragments() map[string]fragmentBuilder {
 		"max-chats":        (*Server).maxChatsFragment,
 		"memory-pending":   (*Server).pendingRecordsFragment,
 		"health-slow":      (*Server).failuresFragment,
+		slowRequestsPart:   (*Server).slowRequestsFragment,
 		"memory-rules":     (*Server).memoryRulesFragment,
 		"memory-consumers": (*Server).memoryConsumersFragment,
 		"tasks-off":        (*Server).disabledTasksFragment,
@@ -87,7 +88,7 @@ func (s *Server) writePart(w http.ResponseWriter, r *http.Request, screen, ча�
 	// у части нет меню: всё время — её сборка вместе с разметкой
 	if t := timingOf(r); t != nil {
 		t.build = time.Since(t.start)
-		w.Header().Set(serverTimingHeader, t.header())
+		t.writeHeader(w)
 	}
 	w.Header().Set(web.BuildHeader, web.Build())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

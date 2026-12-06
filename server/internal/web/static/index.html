@@ -51,7 +51,7 @@ html, body { background: #FBFAF7; }
     var url = screen ? '/ui?screen=' + encodeURIComponent(screen) : '/ui';
     var headers = { 'HX-Request': 'true', 'HX-Request-Type': 'partial' };
     if (window.matchMedia('(max-width: 720px)').matches) headers['X-Sema-Phone'] = '1';
-    window.semaFirstScreen = { url: url, resp: fetch(url, { headers: headers, credentials: 'same-origin' }) };
+    window.semaFirstScreen = { url: url, startedAt: performance.now(), resp: fetch(url, { headers: headers, credentials: 'same-origin' }) };
     window.semaFirstScreen.resp.catch(function () {});
   } catch (e) {}
 })();

@@ -673,6 +673,36 @@ sema.ask = (question, value, masked, okLabel) => new Promise((resolve) => {
   sema.prefetchDrop = () => ready.clear();
 })();
 
+// Передаём только группу экрана из заголовка Сёмы и числовой замер.
+const reportSlowResponse = (response, method, startedAt) => {
+  if (!response || !response.ok) return;
+  const total = Math.floor(performance.now() - startedAt);
+  if (!Number.isFinite(total) || total < 100) return;
+  const section = response.headers.get('X-Sema-Timing-Section');
+  const timing = response.headers.get('Server-Timing') || '';
+  const match = timing.match(/(?:^|, )total;dur=([0-9.]+)/);
+  if (!section || !match) return;
+  const server = Math.floor(Number(match[1]));
+  if (!Number.isFinite(server) || server > total) return;
+  if (server >= 100 && total - server < 100 && !(total > 200 && server <= 200)) return;
+  fetch('/api/browser-timing', {
+    method: 'POST', credentials: 'same-origin', keepalive: true,
+    headers: { 'Content-Type': 'application/json', 'HX-Request': 'true' },
+    body: JSON.stringify({ section, method, total_ms: total, server_ms: server }),
+  }).catch(() => {});
+};
+
+document.body.addEventListener('htmx:before:request', (evt) => {
+  const ctx = evt.detail?.ctx;
+  if (ctx) ctx.semaTimingStartedAt = performance.now();
+});
+document.addEventListener('htmx:after:request', (evt) => {
+  const ctx = evt.detail?.ctx;
+  if (ctx?.request) {
+    reportSlowResponse(ctx.response?.raw, String(ctx.request.method || 'GET').toUpperCase(), ctx.semaTimingStartedAt);
+  }
+});
+
 // Занятость: нажатое не нажимается второй раз, пока запрос идёт. Тихая
 // кнопка заставляет жать её трижды — и трижды делать действие.
 // Секция экрана опрашивает ленту сама — её не гасим, иначе чат мигает
@@ -975,6 +1005,7 @@ document.body.addEventListener('htmx:after:swap', () => {
     if (!(await linkAlive())) { online = false; return { noLink: false }; }
     online = true;
     let resp;
+    const startedAt = performance.now();
     try {
       if (rec.вид === 'файл') {
         const data = new FormData();
@@ -1010,6 +1041,7 @@ document.body.addEventListener('htmx:after:swap', () => {
     if (!resp.ok) return { refused: 'Сёма ответил отказом ' + resp.status };
     if (rec.вид === 'файл') return { sent: true };
     const body = await resp.json().catch(() => ({}));
+    reportSlowResponse(resp, 'POST', startedAt);
     if (body['ок']) return { sent: true };
     return { refused: body['ошибка'] || 'Сёма не принял это и не сказал почему' };
   };
@@ -1375,7 +1407,10 @@ document.body.addEventListener('htmx:after:swap', () => { if (document.getElemen
     const first = window.semaFirstScreen, ctx = evt.detail && evt.detail.ctx;
     if (!first || !ctx || !ctx.request) return;
     window.semaFirstScreen = null; // одноразовый: повтор после отказа идёт в сеть
-    if (ctx.request.action === first.url) ctx.fetch = () => first.resp;
+    if (ctx.request.action === first.url) {
+      ctx.semaTimingStartedAt = first.startedAt;
+      ctx.fetch = () => first.resp;
+    }
   });
   const callShell = () => {
     if (inFlight || !stillWaiting()) return;
@@ -2982,6 +3017,7 @@ document.body.addEventListener('htmx:before:request', closePicker);
     const data = new FormData(frm);
     data.set('screen', screenNow());
     let resp;
+    const startedAt = performance.now();
     try {
       // адрес экрана — в заголовке закодированным (сервер раскодирует,
       // currentScreen): кириллица в значении заголовка роняет fetch, и
@@ -2999,6 +3035,7 @@ document.body.addEventListener('htmx:before:request', closePicker);
     }
     let outcome = {};
     try { outcome = await resp.json(); } catch (e) {}
+    reportSlowResponse(resp, 'POST', startedAt);
     if (outcome['ок']) { acceptValues(frm); return ''; }
     return outcome['ошибка'] || ('Сёма ответил ' + resp.status + ', а почему — не сказал.');
   };
