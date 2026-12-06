@@ -264,6 +264,12 @@ body {
   color: var(--text-secondary);
 }
 #menu .item { margin-bottom: 2px; }
+/* на компьютере у строк меню одна высота — 32, как у строк чатов: при 36 у
+   разделов и 32 у чатов меню шло неровно, а с «Календарём» «Настройки»
+   уехали за первый экран 1280×800 (ux-audit-fixes 6.1). Телефон — свои 44 */
+@media (min-width: 721px) {
+  #menu .item { height: 32px; }
+}
 @media (hover: hover) {
   .item:hover { background: var(--surface); }
 }
@@ -995,7 +1001,14 @@ button.action:disabled { opacity: 0.5; cursor: default; }
   #menu.open-sheet > .item,
   #menu.open-sheet > .menu-node,
   #menu.open-sheet > .footer { flex: 0 0 auto; }
-  #menu.open-sheet { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; overflow-y: auto; }
+  /* поиск, шапка и «ручка» приклеены к верху шторки, полоса вкладок лежит
+     поверх её низа: без отступов прокрутки пункт, к которому ведёт клавиатура
+     или прокрутка к выбранному, вставал под поле поиска или под вкладку — и
+     нажатие по нему уходило туда */
+  #menu.open-sheet {
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch; overflow-y: auto;
+    scroll-padding-top: 60px; scroll-padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 8px);
+  }
   #menu.open-sheet > .grabber, #menu.open-sheet > .menu-header, #menu.open-sheet > .menu-search { position: sticky; top: 0; background: var(--menu-bg); z-index: 1; }
   #menu.open-sheet > .grabber { top: 0; }
 

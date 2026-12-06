@@ -479,6 +479,39 @@ func TestBrowserFocusNotUnderTabbar(t *testing.T) {
 	}
 }
 
+// 12.6: в шторке меню на телефоне пункт, к которому подвели прокруткой,
+// виден целиком: не под приклеенным полем поиска и не под полосой вкладок,
+// которая лежит поверх низа шторки. С «Календарём» меню стало длиннее, и
+// нажатие в «Почту» уходило в поле поиска, а в «Скрипты» — во вкладку.
+func TestBrowserPhoneMenuItemsNotUnderStickyParts(t *testing.T) {
+	uxSkip(t)
+	s, _ := uxFixtures(t)
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	ctx := phoneChrome(t, srv.URL, 2*time.Minute)
+	if err := chromedp.Run(ctx, chromedp.Click(`#tabbar button[data-panel="menu"]`, chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	// шторка въезжает 160 мс: меряем, когда она встала
+	uxPoll(t, ctx, "шторка меню", `(() => { const m = document.getElementById('menu');
+	  return m.classList.contains('open-sheet') && m.getAnimations().length === 0; })()`)
+	var covered []string
+	uxRun(t, ctx, `(() => { const m = document.getElementById('menu'); const out = [];
+	  m.querySelectorAll('.item').forEach((el) => {
+	    if (!el.getClientRects().length || el.closest('details:not([open]) > :not(summary)')) return;
+	    el.scrollIntoView({ block: 'nearest' });
+	    const r = el.getBoundingClientRect(); const x = r.left + r.width / 2;
+	    for (const y of [r.top + 2, r.bottom - 2]) {
+	      const at = document.elementFromPoint(x, y);
+	      if (!at || !el.contains(at)) { out.push('«' + el.textContent.trim().replace(/\s+/g, ' ').slice(0, 20) + '» под ' + (at ? (at.id || at.className.baseVal || at.className || at.tagName) : 'ничем')); break; }
+	    }
+	  });
+	  return out; })()`, &covered)
+	if len(covered) > 0 {
+		t.Errorf("пункты меню после прокрутки к ним закрыты: %s", strings.Join(covered, "; "))
+	}
+}
+
 // 3.2: на компьютере ничего меньше 24×24 (WCAG 2.2, 2.5.8).
 func TestBrowserDesktopTargets(t *testing.T) {
 	uxSkip(t)
