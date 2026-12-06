@@ -290,6 +290,7 @@ func New(conf *config.Config, st *store.Store) (*Engine, error) {
 	e.fixPeerMessages()     // разовая починка старых реплик собеседника
 	e.fixNoteMessages()     // и служебных вводных, стоявших вашей репликой
 	e.loadUserModels()
+	e.reconcilePriceNotices()
 	e.ensureSelfModule() // встроенный модуль «Сёма» с общей инструкцией
 	e.ensureMemorySeed() // области, маски секретов, типы графа, потребитель «Сёма-чат»
 	e.MergeNestedConsumers()

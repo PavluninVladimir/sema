@@ -8,10 +8,9 @@ import (
 	"time"
 )
 
-// Замеры скорости (ux-audit-fixes 9.6): ручка берёт пачку, отбрасывает
-// чужое и лишнее, адрес экрана сводит к группе без сущности, а «Здоровье»
-// показывает медиану и p75 по телефону и компьютеру.
-func TestVitalsEndpointAndCard(t *testing.T) {
+// Старый клиент по-прежнему может доставить пакет. Проверяем, что адреса
+// и недопустимые метрики не попадают в журнал.
+func TestVitalsEndpoint(t *testing.T) {
 	s, st := testServer(t)
 	h := s.Handler()
 	post := func(body string, hdr map[string]string) int {
@@ -68,24 +67,5 @@ func TestVitalsEndpointAndCard(t *testing.T) {
 		if got := vitalScreen(addr); got != want {
 			t.Errorf("vitalScreen(%q) = %q, ждали %q", addr, got, want)
 		}
-	}
-
-	doc := serverDoc(t, s, "health")
-	sec := findSectionByID(doc.Components, "health-vitals")
-	if sec == nil {
-		t.Fatal("на «Здоровье» нет раздела «Скорость экрана»")
-	}
-	var tap *Component
-	for i := range sec.Children {
-		if sec.Children[i].ID == "vital-tap" {
-			tap = &sec.Children[i]
-		}
-	}
-	if tap == nil || len(tap.Facts) != 1 || tap.Facts[0].Label != "Телефон" ||
-		!strings.Contains(tap.Facts[0].Value, "медиана 450 мс") || !strings.Contains(tap.Facts[0].Value, "p75 900 мс") {
-		t.Fatalf("строка «Касание → экран»: %+v", tap)
-	}
-	if tap.Level != LevelWarn {
-		t.Errorf("p75 900 мс — между 400 и 1000, уровень %q", tap.Level)
 	}
 }

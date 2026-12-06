@@ -89,15 +89,19 @@ func TestSlowRequestHistory(t *testing.T) {
 	if page.Code != http.StatusOK || page.Header().Get(timingSectionHeader) != "health" {
 		t.Fatalf("экран Здоровье: HTTP %d, заголовок %q", page.Code, page.Header().Get(timingSectionHeader))
 	}
-	if !strings.Contains(page.Body.String(), "Долгие запросы") {
+	health := page.Body.String()
+	if !strings.Contains(health, "Долгие запросы") {
 		t.Fatal("на Здоровье нет раздела долгих запросов")
+	}
+	if strings.Contains(health, "Скорость экрана · неделя") || strings.Contains(health, "health-vitals") {
+		t.Fatal("на Здоровье показана недельная статистика скорости вместо одного журнала долгих запросов")
 	}
 	part := doRequest(s, http.MethodGet, "/ui?screen=health&part="+slowRequestsPart, "", "127.0.0.1:8080", "")
 	if part.Code != http.StatusOK {
 		t.Fatalf("раздел истории: HTTP %d", part.Code)
 	}
 	markup := part.Body.String()
-	for _, text := range []string{"Файлы", "Здоровье", "Браузер", "Сервер", "Сборка 390 мс",
+	for _, text := range []string{"Файлы", "Здоровье", "Браузер", "Сервер", "Сборка 390 мс", "SQLite 0 мс (самый долгий 0 мс)",
 		"100 мс · Предупреждение", "200 мс · Предупреждение", "201 мс · Критическая задержка"} {
 		if !strings.Contains(markup, text) {
 			t.Errorf("в истории отсутствует %q", text)

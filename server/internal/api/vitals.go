@@ -1,11 +1,9 @@
 package api
 
-// Скорость экрана с живых заходов (ux-audit-fixes 9.6): ручка, куда клиент
-// шлёт замеры, и раздел «Скорость экрана» на «Здоровье».
+// Приём старых замеров браузеров, которые открыли интерфейс до обновления.
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -25,19 +23,15 @@ const (
 	vitalsPerHour = 3000
 )
 
-// vitalNames — показатели и их подписи; границы — у web.dev для LCP, INP,
-// CLS и своя для «касание → экран» (до 400 мс человек не замечает ожидания,
-// больше секунды — замечает всегда).
+// vitalNames ограничивает показатели и диапазоны старого протокола.
 var vitalNames = []struct {
-	key, title string
-	good, poor float64
-	unit       string
-	max        float64
+	key string
+	max float64
 }{
-	{"tap", "Касание → экран", 400, 1000, "мс", 120000},
-	{"lcp", "Первый экран (LCP)", 2500, 4000, "мс", 120000},
-	{"inp", "Отклик на нажатие (INP)", 200, 500, "мс", 120000},
-	{"cls", "Сдвиг раскладки (CLS)", 0.1, 0.25, "", 10},
+	{"tap", 120000},
+	{"lcp", 120000},
+	{"inp", 120000},
+	{"cls", 10},
 }
 
 // vitalScreen — группа экрана для замера: имя до «:», а у настроек и
@@ -126,78 +120,4 @@ func (s *Server) handleVitals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// vitalValue — значение показателя словами.
-func vitalValue(unit string, v float64) string {
-	if unit == "" {
-		return fmt.Sprintf("%.2f", v)
-	}
-	if v >= 1000 {
-		return fmt.Sprintf("%.1f с", v/1000)
-	}
-	return fmt.Sprintf("%.0f %s", v, unit)
-}
-
-// vitalsSection — раздел «Скорость экрана» на «Здоровье»: медиана и p75 по
-// показателям, телефон и компьютер отдельно, за неделю.
-func (s *Server) vitalsSection() Component {
-	sec := Component{Type: "section", ID: "health-vitals", Title: "Скорость экрана · неделя"}
-	since := time.Now().AddDate(0, 0, -7)
-	stats, err := s.eng.Store().VitalStats(since)
-	if err != nil || len(stats) == 0 {
-		sec.Children = []Component{emptyState("Замеров пока нет",
-			"Браузер меряет, как быстро открываются экраны у вас самих — на телефоне и на компьютере, — и присылает числа сюда. Без адресов и содержимого: только имя раздела и время.", "waveform.path.ecg")}
-		return sec
-	}
-	devices := map[string]string{"phone": "Телефон", "desk": "Компьютер"}
-	for _, v := range vitalNames {
-		row := Component{Type: "row", ID: "vital-" + v.key, Subtitle: v.title}
-		worst := ""
-		for _, st := range stats {
-			if st.Metric != v.key {
-				continue
-			}
-			row.Facts = append(row.Facts, Prop{Label: devices[st.Device],
-				Value: fmt.Sprintf("медиана %s · p75 %s · %s", vitalValue(v.unit, st.Median), vitalValue(v.unit, st.P75),
-					fmt.Sprintf("%d %s", st.N, plural2(st.N, "замер", "замера", "замеров")))})
-			lvl := LevelOK
-			switch {
-			case st.P75 > v.poor:
-				lvl = LevelAlert
-			case st.P75 > v.good:
-				lvl = LevelWarn
-			}
-			if levelRank(lvl) > levelRank(worst) {
-				worst = lvl
-			}
-		}
-		if len(row.Facts) == 0 {
-			continue
-		}
-		row.Level = worst
-		sec.Children = append(sec.Children, row)
-	}
-	if slow, err := s.eng.Store().SlowestScreens(since, 3); err == nil && len(slow) > 0 {
-		row := Component{Type: "row", ID: "vital-slow-screens", Subtitle: "Дольше всего открываются"}
-		for _, sc := range slow {
-			row.Facts = append(row.Facts, Prop{Label: sc.Screen + " · " + strings.ToLower(devices[sc.Device]),
-				Value: "p75 " + vitalValue("мс", sc.P75)})
-		}
-		sec.Children = append(sec.Children, row)
-	}
-	return sec
-}
-
-// levelRank — тяжесть уровня для выбора худшего.
-func levelRank(l string) int {
-	switch l {
-	case LevelAlert:
-		return 3
-	case LevelWarn:
-		return 2
-	case LevelOK:
-		return 1
-	}
-	return 0
 }

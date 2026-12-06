@@ -100,6 +100,14 @@ func levelWithDue(level, due string) string {
 
 // Notify кладёт уведомление и рассылает по каналам.
 func (e *Engine) Notify(n *store.Notification) (int64, error) {
+	id, err := e.putNotification(n)
+	if err == nil && id != 0 {
+		e.deliver(n)
+	}
+	return id, err
+}
+
+func (e *Engine) putNotification(n *store.Notification) (int64, error) {
 	if n.Source == "" {
 		n.Source = "core"
 	}
@@ -109,12 +117,7 @@ func (e *Engine) Notify(n *store.Notification) (int64, error) {
 	if e.mutedKey(n) {
 		return 0, nil
 	}
-	id, err := e.store.PutNotification(n)
-	if err != nil {
-		return 0, err
-	}
-	e.deliver(n)
-	return id, nil
+	return e.store.PutNotification(n)
 }
 
 // CloseNotification — решение пришло из старого места: закрываем по ключу.
