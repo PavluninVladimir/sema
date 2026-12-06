@@ -149,6 +149,17 @@ func (e *Engine) AgentListen() string { return e.store.SettingText(agentListenDe
 // закрепляется за агентом при входе. Незнакомое слово — отказ, а не
 // «пусть будет житель»: роль решает полномочия, и угадывать её нельзя.
 func (e *Engine) NewInvite(name, role string) (string, error) {
+	return e.NewInviteMode(name, role, "")
+}
+
+// NewInviteMode — то же с режимом обновления, который агент получит при
+// входе: «по кнопке» (пусто) или «сам».
+func (e *Engine) NewInviteMode(name, role, updateMode string) (string, error) {
+	mode, okMode := KnownUpdateMode(updateMode)
+	if !okMode {
+		return "", fmt.Errorf("режим обновления «%s» неизвестен: по кнопке или сам", updateMode)
+	}
+	updateMode = mode
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", fmt.Errorf("нужно имя агента: по нему его будет видно в справочнике")
@@ -179,7 +190,7 @@ func (e *Engine) NewInvite(name, role string) (string, error) {
 	}
 	code := hex.EncodeToString(raw)
 	until := time.Now().Add(time.Duration(e.InviteMinutes()) * time.Minute)
-	if err := e.store.AddInvite(code, name, role, until); err != nil {
+	if err := e.store.AddInviteMode(code, name, role, updateMode, until); err != nil {
 		return "", err
 	}
 	e.store.LogAgent(store.AgentUse{Agent: name, What: "приглашение", OK: true,
@@ -226,6 +237,11 @@ func (e *Engine) Enroll(code string, pubDER []byte, can []string) (certPEM, root
 	a.Note = "вошёл по приглашению · роль «" + role + "»"
 	if err := e.store.SaveAgent(a); err != nil {
 		return "", "", "", err
+	}
+	// режим обновления из приглашения; новое приглашение прежнему агенту
+	// без выбора режима его не сбрасывает
+	if inv.UpdateMode == AgentUpdateAuto {
+		_ = e.store.SetAgentUpdateMode(a.Name, AgentUpdateAuto)
 	}
 	e.disconnectAgent(a.Name)
 	e.store.LogAgent(store.AgentUse{Agent: inv.Name, What: "выдан сертификат", OK: true, Detail: fp})

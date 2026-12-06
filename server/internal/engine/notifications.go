@@ -278,6 +278,10 @@ func (e *Engine) notifyCoreOp(ctx context.Context, n *store.Notification, a stor
 			return err
 		}
 		return e.store.SetNotificationState(n.ID, store.NotifyDone, by)
+	case "agent_update":
+		// карточку закрывает не кнопка, а агент, вернувшийся с новой
+		// версией; до тех пор она говорит «ставится»
+		return e.InstallAgentUpdate(ctx, a.Ref, by)
 	case "grant_class":
 		if err := e.DecideConsent(a.Ref, a.Arg == "allow"); err != nil {
 			return err

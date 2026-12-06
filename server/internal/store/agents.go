@@ -32,6 +32,14 @@ type Agent struct {
 	Note        string
 	Seen        string // когда был на связи
 	Created     string
+	// Обновление (agent-self-update). Пишутся своими запросами, а не
+	// SaveAgent: тот зовут на каждое знакомство и решение о способностях,
+	// и он затирал бы версию и режим прежними значениями.
+	Version       string // номер, названный при знакомстве
+	UpdateMode    string // ask — по кнопке, auto — сам; пусто читается как ask
+	UpdateInfo    string // последние сведения агента об обновлении, JSON
+	UpdateAsked   string // какой номер Сёма попросил поставить
+	UpdateAskedAt string // когда попросил
 }
 
 // Invite — одноразовое приглашение: код живёт минуты и сгорает. Роль
@@ -44,6 +52,9 @@ type Invite struct {
 	Until   string
 	Used    string
 	Created string
+	// UpdateMode — режим обновления, выбранный при выдаче кода: агент
+	// получает его при входе (ask — по кнопке, auto — сам)
+	UpdateMode string
 }
 
 const (
@@ -95,6 +106,14 @@ func (s *Store) migrateAgents() error {
 			at     TEXT NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_agent_log_at ON agent_log(at)`,
+		// обновление агента: версия из знакомства, режим, сведения и
+		// запрошенная установка
+		`ALTER TABLE agents ADD COLUMN version TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE agents ADD COLUMN update_mode TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE agents ADD COLUMN update_info TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE agents ADD COLUMN update_asked TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE agents ADD COLUMN update_asked_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE agent_invites ADD COLUMN update_mode TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := s.db.Exec(q); err != nil {
 			// ALTER на уже добавленной колонке — не беда: миграция идёт
@@ -109,7 +128,8 @@ func (s *Store) migrateAgents() error {
 }
 
 func (s *Store) Agents() ([]*Agent, error) {
-	rows, err := s.db.Query(`SELECT name, role, fingerprint, cert, can, allowed, state, new_fp, new_cert, note, seen, created
+	rows, err := s.db.Query(`SELECT name, role, fingerprint, cert, can, allowed, state, new_fp, new_cert, note, seen, created,
+		version, update_mode, update_info, update_asked, update_asked_at
 		FROM agents ORDER BY name`)
 	if err != nil {
 		return nil, err
@@ -120,7 +140,7 @@ func (s *Store) Agents() ([]*Agent, error) {
 		a := &Agent{}
 		var can, allowed string
 		if err := rows.Scan(&a.Name, &a.Role, &a.Fingerprint, &a.Cert, &can, &allowed, &a.State, &a.NewFP, &a.NewCert,
-			&a.Note, &a.Seen, &a.Created); err != nil {
+			&a.Note, &a.Seen, &a.Created, &a.Version, &a.UpdateMode, &a.UpdateInfo, &a.UpdateAsked, &a.UpdateAskedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(can), &a.Can)
@@ -181,6 +201,37 @@ func (s *Store) SaveAgent(a *Agent) error {
 	return err
 }
 
+// SetAgentVersion — номер, который агент назвал при знакомстве.
+func (s *Store) SetAgentVersion(name, version string) error {
+	_, err := s.db.Exec(`UPDATE agents SET version = ? WHERE name = ?`, strings.TrimSpace(version), name)
+	return err
+}
+
+// SetAgentUpdateMode — ask (по кнопке) или auto (сам).
+func (s *Store) SetAgentUpdateMode(name, mode string) error {
+	res, err := s.db.Exec(`UPDATE agents SET update_mode = ? WHERE name = ?`, mode, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("агента «%s» нет", name)
+	}
+	return nil
+}
+
+// SetAgentUpdateInfo — последние сведения агента об обновлении (JSON).
+func (s *Store) SetAgentUpdateInfo(name, info string) error {
+	_, err := s.db.Exec(`UPDATE agents SET update_info = ? WHERE name = ?`, info, name)
+	return err
+}
+
+// SetAgentUpdateAsked — какой номер Сёма попросил поставить и когда;
+// пустой номер — просьбы нет.
+func (s *Store) SetAgentUpdateAsked(name, version, at string) error {
+	_, err := s.db.Exec(`UPDATE agents SET update_asked = ?, update_asked_at = ? WHERE name = ?`, version, at, name)
+	return err
+}
+
 func (s *Store) TouchAgent(name string) {
 	_, _ = s.db.Exec(`UPDATE agents SET seen = ? WHERE name = ?`, time.Now().Format(time.RFC3339), name)
 }
@@ -193,8 +244,14 @@ func (s *Store) DeleteAgent(name string) error {
 // ---- Приглашения ----
 
 func (s *Store) AddInvite(code, name, role string, until time.Time) error {
-	_, err := s.db.Exec(`INSERT INTO agent_invites (code, name, role, until, created) VALUES (?,?,?,?,?)`,
-		code, strings.TrimSpace(name), strings.TrimSpace(role), until.Format(time.RFC3339),
+	return s.AddInviteMode(code, name, role, "", until)
+}
+
+// AddInviteMode — приглашение с режимом обновления, который агент получит
+// при входе.
+func (s *Store) AddInviteMode(code, name, role, updateMode string, until time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO agent_invites (code, name, role, update_mode, until, created) VALUES (?,?,?,?,?,?)`,
+		code, strings.TrimSpace(name), strings.TrimSpace(role), strings.TrimSpace(updateMode), until.Format(time.RFC3339),
 		time.Now().Format(time.RFC3339))
 	return err
 }
@@ -213,8 +270,8 @@ func (s *Store) UseInvite(code string) (*Invite, bool) {
 		return nil, false
 	}
 	inv := &Invite{}
-	if err := s.db.QueryRow(`SELECT code, name, role, until, used, created FROM agent_invites WHERE code = ?`, code).
-		Scan(&inv.Code, &inv.Name, &inv.Role, &inv.Until, &inv.Used, &inv.Created); err != nil {
+	if err := s.db.QueryRow(`SELECT code, name, role, until, used, created, update_mode FROM agent_invites WHERE code = ?`, code).
+		Scan(&inv.Code, &inv.Name, &inv.Role, &inv.Until, &inv.Used, &inv.Created, &inv.UpdateMode); err != nil {
 		return nil, false
 	}
 	return inv, true
@@ -223,7 +280,7 @@ func (s *Store) UseInvite(code string) (*Invite, bool) {
 func (s *Store) Invites() ([]*Invite, error) {
 	// только живые: просроченный код в списке выглядит рабочим, человек
 	// копирует его и потом гадает, почему агент не входит
-	rows, err := s.db.Query(`SELECT code, name, role, until, used, created FROM agent_invites
+	rows, err := s.db.Query(`SELECT code, name, role, until, used, created, update_mode FROM agent_invites
 		WHERE used = '' AND until >= ? ORDER BY created DESC LIMIT 20`,
 		time.Now().Format(time.RFC3339))
 	if err != nil {
@@ -233,7 +290,7 @@ func (s *Store) Invites() ([]*Invite, error) {
 	var out []*Invite
 	for rows.Next() {
 		i := &Invite{}
-		if err := rows.Scan(&i.Code, &i.Name, &i.Role, &i.Until, &i.Used, &i.Created); err != nil {
+		if err := rows.Scan(&i.Code, &i.Name, &i.Role, &i.Until, &i.Used, &i.Created, &i.UpdateMode); err != nil {
 			return nil, err
 		}
 		out = append(out, i)

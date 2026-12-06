@@ -265,9 +265,19 @@ func (s *Server) agentRow(a *store.Agent, links map[string]string) Component {
 	if engine.AgentRole(a) == engine.RoleGateway {
 		pills = append(pills, Badge{Text: "шлюз"})
 	}
+	caption := agentCaption(a)
+	// обновление — капсулой, пока в строке есть место (их не больше двух),
+	// иначе словами в подписи
+	if up, ok := s.agentUpdatePill(a); ok {
+		if len(pills) < 2 {
+			pills = append(pills, up)
+		} else {
+			caption += " · " + up.Text
+		}
+	}
 	row := Component{Type: "row", Layout: "wide", ID: "agent-" + a.Name, Subtitle: a.Name,
 		Avatar: letter, AvatarColor: color, AvatarShape: "square",
-		Caption: agentCaption(a), Badges: pills}
+		Caption: caption, Badges: pills}
 	if a.State == store.AgentFPBad {
 		withLevel(&row, LevelAlert)
 	}
