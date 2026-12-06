@@ -399,6 +399,17 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 		add(Component{Type: "text", Style: "secondary", Text: line})
 	}
 	var danger []Component
+	if names, selection := s.eng.MissingProviderSelection(info.Group); len(names) > 0 {
+		confirm := "Удалить пропавшие модели «" + info.Group + "»? " + strings.Join(names, ", ") + "."
+		if roles := s.eng.RolesOnMissing(names); len(roles) > 0 {
+			confirm += " Затронутые роли: " + strings.Join(roles, ", ") + "."
+		}
+		danger = append(danger, Component{Type: "row", Layout: "wide", ID: "danger-remove-missing-provider-models",
+			Subtitle: "Пропавшие модели", Caption: "Нет в последнем каталоге · " + plural(len(names), "модель", "модели", "моделей"),
+			Actions: []Action{{Action: "remove_missing_provider_models", Target: info.Group + "|" + selection,
+				Label: "Удалить пропавшие модели", Style: "destructive", Confirm: confirm,
+				ConfirmOK: "Удалить пропавшие модели"}}})
+	}
 	if info.HasConf && len(info.Cards) > 0 {
 		danger = append(danger, Component{
 			Type: "row", Layout: "wide", ID: "danger-remove-models", Subtitle: "Отключить все модели",

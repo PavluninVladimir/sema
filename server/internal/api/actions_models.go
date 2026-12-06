@@ -299,6 +299,20 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		s.lastCheck = fmt.Sprintf("%s: отключено моделей %d · ключ остался", req.Target, n)
 		s.mu.Unlock()
 		return "", nil
+	case "remove_missing_provider_models":
+		i := strings.LastIndexByte(req.Target, '|')
+		if i < 0 {
+			return "", fmt.Errorf("подтвердите список пропавших моделей")
+		}
+		provider, selection := req.Target[:i], req.Target[i+1:]
+		n, err := s.eng.RemoveMissingProviderModels(provider, selection)
+		if err != nil {
+			return "", err
+		}
+		s.mu.Lock()
+		s.lastCheck = fmt.Sprintf("%s: удалено пропавших моделей %d", provider, n)
+		s.mu.Unlock()
+		return providerAddr(provider, providerTabKey), nil
 	case "remove_provider":
 		if err := s.eng.RemoveProviderConnection(req.Target); err != nil {
 			return "", err
