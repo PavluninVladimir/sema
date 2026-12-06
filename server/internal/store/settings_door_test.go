@@ -22,7 +22,8 @@ import (
 var settingsDoor = map[string]bool{"writeSetting": true, "DeleteSettingKey": true}
 var loggedSettingWriters = map[string]string{
 	"setSetting": "store.go", "DeleteSettingKey": "store.go",
-	"ApplyProviderRemoval": "provider_removal.go",
+	"ApplyProviderRemoval":  "provider_removal.go",
+	"DeleteBackedUpScripts": "script_retention.go",
 }
 
 func TestOnlyDoorWritesSettings(t *testing.T) {

@@ -126,6 +126,7 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		"ui.prefetch_ms":        func() string { return strconv.Itoa(e.PrefetchMs()) },
 		"debug.slow_sql_ms":     func() string { return strconv.Itoa(e.SlowSQLMs()) },
 		"http.redirect_tls":     func() string { return flagString(e.RedirectTLS()) },
+		ScriptRetentionKey:      func() string { return strconv.Itoa(e.ScriptRetentionDays()) },
 		"chats.command_ttl_h":   func() string { return strconv.Itoa(e.CommandChatTTL()) },
 		"chats.nudge_after_min": func() string { return strconv.Itoa(e.NudgeAfterMin()) },
 		"chats.nudge_max":       func() string { return strconv.Itoa(e.NudgeMax()) },
