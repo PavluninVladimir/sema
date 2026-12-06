@@ -892,7 +892,8 @@ func (s *Server) buildMessage(doc *Document, msgID int64, want map[int64]bool) e
 	doc.Layout = "read"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 	id := strconv.FormatInt(m.ID, 10)
-	actions := []Action{{Action: "$goto", Target: "inbox", Label: "‹ Разбор"}}
+	actions := []Action{{Action: "$goto", Target: "inbox", Label: "‹ Разбор"},
+		calendarLink("calendar:from-mail~"+id, "Создать событие")}
 	// «Разобраться» — вопрос про это письмо, не пересказывая его своими
 	// словами в общем чате. Разговор один на письмо: заведён — открываем
 	if чат := s.eng.MessageChatID(m.ID); чат > 0 {

@@ -126,6 +126,9 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(mailJevSchema); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(calendarSchema); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`
 CREATE TABLE IF NOT EXISTS messages (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,

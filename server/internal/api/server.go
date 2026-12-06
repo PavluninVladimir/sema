@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/PavluninVladimir/sema/server/internal/auth"
+	"github.com/PavluninVladimir/sema/server/internal/calendar"
 	"github.com/PavluninVladimir/sema/server/internal/version"
 	"io"
 	"log"
@@ -25,8 +26,11 @@ import (
 )
 
 type Server struct {
-	eng  *engine.Engine
-	live liveConns // сколько проводов живого обновления держит каждая сессия
+	calendarMu        sync.Mutex
+	calendarPending   *calendarOAuthLink
+	calendarProviders map[string]calendar.Provider
+	eng               *engine.Engine
+	live              liveConns // сколько проводов живого обновления держит каждая сессия
 	// порог медленного запроса, прочитанный не чаще раза в slowLimitTTL:
 	// настройка — тоже запрос к базе, а нужна она после каждого экрана
 	slowSQL slowLimit
@@ -129,6 +133,8 @@ func (s *Server) Handler() http.Handler {
 	// возврат с входа OAuth на сервер MCP: под тем же protect, что и всё
 	// остальное — его зовёт браузер владельца со своей сессией
 	mux.HandleFunc("GET "+engine.MCPCallbackPath, s.handleMCPCallback)
+	mux.HandleFunc("GET /api/calendar/google/authorize", s.beginCalendarGoogle)
+	mux.HandleFunc("GET "+calendarCallbackPath, s.finishCalendarGoogle)
 	// документ клиента для серверов входа: открыт без входа (его скачивает
 	// чужой сервер), отдаёт только настройки — см. handleMCPClientDoc
 	// (без метода в образце: у открытого пути чужой метод должен получить 405,
@@ -339,6 +345,7 @@ func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
 		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
+		s.calendarActions,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
 		redirect, err := group(req)
@@ -549,6 +556,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			{ID: "inbox", Title: "Почта", Icon: "envelope", Tint: "blue", Badge: badge, Children: boxes,
 				NoSelf: len(accounts) <= 1,
 				Words:  "почта письма ящик спам архив разбор"},
+			{ID: calendarScreen, Title: "Календарь", Icon: "calendar", Tint: "blue", Words: "расписание встречи события календарь"},
 			{ID: "files", Title: "Файлы", Icon: "doc", Tint: "grey", Divider: true, Words: "файлы вложения документы сканы чеки pdf"},
 			{ID: "tasks", Title: "Задачи", Icon: "clock", Tint: "blue", Group: "Сёма сам", Words: "задачи расписание воркеры сердцебиение очередь"},
 			{ID: "scripts", Title: "Скрипты", Icon: "chevron.left.forwardslash.chevron.right", Tint: "violet", Words: "скрипты код javascript"},
@@ -600,7 +608,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		viewer.timing.menuSQL = viewer.timing.sql.Stats().N - menuSQLStart
 	}
 	var err error
-	if mail, model := s.eng.Configured(); !mail || !model {
+	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) {
 		if screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
 			doc.Active = "setup"
 			return doc, s.buildSetup(doc)
@@ -620,6 +628,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		err = s.buildDigestGroups(doc)
 	case screenName == "files":
 		err = s.buildFiles(doc, filter, search, limit, отсев)
+	case isCalendarScreen(screenName):
+		err = s.buildCalendar(doc, screenName)
+	case strings.HasPrefix(screenName, "account-sync:"):
+		err = s.buildAccountSyncList(doc, screenName, limit)
 	case screenName == purgedScreen:
 		doc.Active = "inbox"
 		err = s.buildPurged(doc, filter, search, limit)

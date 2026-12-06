@@ -39,6 +39,7 @@ type OAuth struct {
 	ClientID     string
 	ClientSecret string
 	Store        TokenStore
+	refreshKey   string
 
 	mu     sync.Mutex
 	token  string
@@ -52,8 +53,15 @@ func (o *OAuth) AccessToken(ctx context.Context) (string, error) {
 	if o.token != "" && time.Now().Before(o.expiry.Add(-2*time.Minute)) {
 		return o.token, nil
 	}
-	refresh := o.Store.Setting(refreshTokenKey, "")
+	key := o.refreshKey
+	if key == "" {
+		key = refreshTokenKey
+	}
+	refresh := o.Store.Setting(key, "")
 	if refresh == "" {
+		if key != refreshTokenKey {
+			return "", fmt.Errorf("войдите в Google Календарь в настройках Сёмы")
+		}
 		return "", fmt.Errorf("нет токена Google — выполните: go run ./cmd/sema -google-login")
 	}
 	tok, err := exchange(ctx, url.Values{

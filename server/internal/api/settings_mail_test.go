@@ -234,7 +234,7 @@ func TestMailScreensBuildEveryTab(t *testing.T) {
 			for _, tab := range doc.Subtabs {
 				names = append(names, tab.Title)
 			}
-			if strings.Join(names, "|") != "Обработка|Подключение|Отправка|Папки|Хранение" {
+			if strings.Join(names, "|") != "Обработка|Подключение|Отправка|Папки|Хранение|Синхронизация" {
 				t.Errorf("%s: вкладки ящика %v", screen, names)
 			}
 			if doc.ActiveSubtab != screen {

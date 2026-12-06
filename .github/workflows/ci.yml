@@ -45,6 +45,10 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      - name: Календарь в Chrome
+        env:
+          SEMA_BROWSER: '1'
+        run: go test ./internal/api -run '^TestBrowserCalendarLocalEvent$' -count=1 -timeout 2m
       - name: Настройки, Telegram и чаты в Chrome
         env:
           SEMA_BROWSER: '1'
