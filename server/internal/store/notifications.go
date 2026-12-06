@@ -446,11 +446,31 @@ func (s *Store) SetNotificationState(id int64, state, by string) error {
 	return err
 }
 
+// OpenPriceNotificationKeys lists provider price cards that can still be acted on.
+func (s *Store) OpenPriceNotificationKeys() ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT key FROM notifications WHERE state = 'open' AND key LIKE 'price:%'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
+}
+
+const closeNotificationSQL = `UPDATE notifications SET state = ?, decided_by = ?, decided_at = ?, updated = ? WHERE key = ? AND state = 'open'`
+
 // CloseNotificationByKey — решение пришло из старого места («Серверы»,
 // «Модули», карточка чата): открытая запись с ключом закрывается.
 func (s *Store) CloseNotificationByKey(key, state, by string) {
 	now := time.Now().Format(time.RFC3339)
-	res, err := s.db.Exec(`UPDATE notifications SET state = ?, decided_by = ?, decided_at = ?, updated = ? WHERE key = ? AND state = 'open'`, state, by, now, now, key)
+	res, err := s.db.Exec(closeNotificationSQL, state, by, now, now, key)
 	if err != nil {
 		return
 	}
