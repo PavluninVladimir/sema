@@ -8,3 +8,6 @@ files/
 .env.*
 config.yaml
 data/
+tools/ui-audit/node_modules/
+tools/ui-audit/playwright-report/
+tools/ui-audit/test-results/
