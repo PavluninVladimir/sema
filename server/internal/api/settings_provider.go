@@ -301,7 +301,11 @@ func (s *Server) buildProvider(doc *Document, group, tab string, limit int) erro
 // providerCaption — одна строка фактов шапки: сколько моделей, ключ, остаток.
 func (s *Server) providerCaption(info providerInfo) string {
 	var parts []string
-	parts = append(parts, plural(len(info.Cards), "модель", "модели", "моделей"))
+	if info.HasConf && info.Conf.Kind == "typesafe" {
+		parts = append(parts, "Классификатор Jev")
+	} else {
+		parts = append(parts, plural(len(info.Cards), "модель", "модели", "моделей"))
+	}
 	switch {
 	case info.HasConf && info.Conf.NeedKey:
 		if _, set := s.eng.ProviderKeySet(info.Group); set {

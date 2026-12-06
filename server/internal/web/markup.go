@@ -788,6 +788,7 @@ const markupTemplate = `
        бы несохранённое в остальных */}}
   <form class="form deferred{{if eq .Style "rows"}} rows{{end}}" data-form="{{.ID}}">
     {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
+    {{if .Caption}}<p class="form-intro">{{.Caption}}</p>{{end}}
     {{template "form-fields" .}}
     {{range $i, $btn := .Buttons}}{{if eq $i 0}}<input type="hidden" name="_кнопка" value="{{$btn.Action}}|{{$btn.Target}}">{{end}}{{end}}
     {{with toggleNames .Fields}}<input type="hidden" name="toggles" value="{{.}}">{{end}}
@@ -796,6 +797,7 @@ const markupTemplate = `
   {{else}}
   <form class="form{{if eq .Style "rows"}} rows{{end}}" {{if eq .Style "mail-compose"}}data-mail-compose hx-post="/do?mail-compose=1" hx-encoding="multipart/form-data"{{else}}hx-post="/do"{{end}} hx-target="#window" hx-swap="innerHTML">
     {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
+    {{if .Caption}}<p class="form-intro">{{.Caption}}</p>{{end}}
     {{template "form-fields" .}}
     {{/* снятый флажок браузер не шлёт вовсе: список тумблеров формы
          говорит серверу, какие из них выключены, а какие не при чём */}}
@@ -1009,6 +1011,14 @@ const markupTemplate = `
     <summary>Ещё {{moreWord (len .)}}</summary>
     <div class="more-body">
       {{range .}}{{if $rows}}{{template "field-row" .}}{{else}}{{template "field" .}}{{end}}{{end}}
+    </div>
+  </details>
+  {{end}}
+  {{range formGroups .Fields}}
+  <details class="more-fields">
+    <summary>{{.Title}}</summary>
+    <div class="more-body">
+      {{range .Fields}}{{if $rows}}{{template "field-row" .}}{{else}}{{template "field" .}}{{end}}{{end}}
     </div>
   </details>
   {{end}}

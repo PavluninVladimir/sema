@@ -2647,6 +2647,13 @@ button.segment { border: 0; background: none; font-family: inherit; cursor: poin
   display: flex; align-items: flex-start; gap: 9px; margin-top: 10px;
   background: var(--alert-bg); border-radius: 9px; padding: 9px 12px;
 }
+.form .field-error {
+  color: var(--alert); font-size: var(--fs-meta); line-height: 1.4;
+  margin: 4px 0 0; overflow-wrap: anywhere;
+}
+.form .field.setting > .field-error { grid-column: 1 / -1; }
+.form .field.has-error > label { color: var(--alert); }
+.form .field [aria-invalid="true"] { border-color: var(--alert); box-shadow: 0 0 0 1px var(--alert); }
 .not-saved[hidden] { display: none; }
 .not-saved .dot { background: var(--alert); margin-top: 5px; width: 7px; height: 7px; flex: 0 0 7px; }
 .not-saved .text { min-width: 0; flex: 1 1 auto; font-size: var(--fs-meta); line-height: 1.45; color: var(--text); }
@@ -2734,6 +2741,10 @@ body.waiting::after {
    строкой с хвостом, нажатие раскрывает. На телефоне контрол встаёт под
    подпись, сегменты и список — на всю ширину, число остаётся узким. */
 .form.rows { padding: 2px 14px; margin-bottom: 18px; }
+.form-intro {
+  margin: 8px 0 12px; max-width: 62ch;
+  font-size: var(--fs-body); line-height: 1.45; color: var(--text-secondary);
+}
 .form.rows .form-title {
   font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   color: var(--text-muted); margin: 10px 0 0;

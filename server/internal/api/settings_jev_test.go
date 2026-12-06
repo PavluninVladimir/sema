@@ -44,10 +44,34 @@ func TestSaveJevShadowReportsOnlyMissingAttemptBudget(t *testing.T) {
 		"mode": "Тень", "model": "jev", "timeout": "500", "parallel": "2", "confidence": "80",
 		"daily": "1000", "attempt": "0", "p95": "0", "input": "0", "output": "0", "false_spam": "0", "missed": "0",
 	}})
-	if err == nil || !strings.Contains(err.Error(), "Максимум на попытку, микро-USD") || strings.Contains(err.Error(), "ключ") {
+	if err == nil || !strings.Contains(err.Error(), "лимит на попытку") || strings.Contains(err.Error(), "ключ") {
 		t.Fatalf("ожидали указание только на поле бюджета, получили %v", err)
 	}
 	if s.eng.JevPolicy().Mode != engine.JevOff {
 		t.Fatal("теневой режим включился без резерва")
+	}
+}
+
+func TestJevUSDUsesExactMicroAmounts(t *testing.T) {
+	for _, tc := range []struct {
+		input  string
+		micros int64
+	}{
+		{"0", 0}, {"0,000005", 5}, {".001", 1000}, {"1.25", 1_250_000},
+		{"9223372036854.775807", 9223372036854775807},
+	} {
+		micros, err := parseJevUSD(tc.input)
+		if err != nil || micros != tc.micros {
+			t.Errorf("%q → %d, %v; ожидалось %d микро-USD", tc.input, micros, err, tc.micros)
+			continue
+		}
+		if roundTrip, err := parseJevUSD(formatJevUSD(micros)); err != nil || roundTrip != micros {
+			t.Errorf("отображение %d микро-USD искажает сумму: %s", micros, formatJevUSD(micros))
+		}
+	}
+	for _, input := range []string{"", ".", "0.0000001", "1e-6", "-1", "9223372036854.775808"} {
+		if _, err := parseJevUSD(input); err == nil {
+			t.Errorf("некорректная сумма %q принята", input)
+		}
 	}
 }
