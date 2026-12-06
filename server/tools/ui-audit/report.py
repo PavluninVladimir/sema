@@ -48,7 +48,7 @@ td:nth-child(3),td:nth-child(4),td:nth-child(5){white-space:nowrap}.notice{backg
 <label>Переходы<select id="status"><option value="all">Все</option><option value="slow">От 100 мс</option><option value="failed">Ошибки и ограничения</option></select></label>
 </div>
 <main><div class="tiles" id="totals"></div><div class="grid"><nav id="screens" aria-label="Экраны"></nav><article id="details"></article></div>
-<details><summary>Как читать замеры</summary><p>«Клик → показ» включает ожидание сервера, установку экрана и следующие кадры. Это отдельный показатель. Длительность события Chrome берётся из Event Timing, если браузер записал подходящее событие. Пропущенная запись показана прочерком. LCP относится к загрузке документа. По Google хороший полевой INP не превышает 200 мс на 75-м процентиле. Здесь показаны лабораторные взаимодействия и локальный бюджет запроса &lt;100 / 100–199 / ≥200 мс.</p><p><a href="https://web.dev/articles/vitals">Методика Google Web Vitals</a></p></details>
+<details><summary>Как читать замеры</summary><p>«Клик → показ» включает ожидание сервера, установку экрана и следующие кадры. Длительность события берётся из Event Timing, если браузер записал подходящее событие. Пропущенная запись показана прочерком. LCP относится к загрузке документа. По Google хороший полевой INP не превышает 200 мс на 75-м процентиле. Здесь показаны лабораторные взаимодействия и бюджет запроса &lt;100 / 100–200 / &gt;200 мс.</p><p><a href="https://web.dev/articles/vitals">Методика Google Web Vitals</a></p></details>
 </main><script id="payload" type="application/json">PAYLOAD</script>
 <script>
 const runs=JSON.parse(document.getElementById('payload').textContent);
@@ -58,7 +58,7 @@ const states={passed:'пройден',redirect:'другой экран',shared:
   'fixture-only':'действие для стенда','not-exposed':'не удалось открыть',obscured:'перекрыт','no-transition':'нет перехода'};
 let selected='';
 for(const [i,run] of runs.entries()){const opt=text('option',run.name);opt.value=i;by('run').append(opt);}
-const stats=o=>o.requestMs!=null?(o.requestMs>=200?'bad':o.requestMs>=100?'warn':'ok'):'';
+const stats=o=>o.requestMs!=null?(o.requestMs>200?'bad':o.requestMs>=100?'warn':'ok'):'';
 const ms=x=>x==null?'—':x+' мс';
 function draw() {
   const r=runs[Number(by('run').value)]||{records:[]};
@@ -73,7 +73,7 @@ function draw() {
   by('subtitle').textContent=[meta.live?'Рабочая Сёма':'Тестовые данные', meta.origin, meta.version, meta.device, meta.browser||meta.chrome,
     progress].filter(Boolean).join(' · ');
   by('totals').replaceChildren();
-  for(const [name,value] of [['Экраны',visited.size],['Клики с замером',duration.length],['Запросы ≥200 мс',rows.filter(x=>x.requestMs>=200).length],
+  for(const [name,value] of [['Экраны',visited.size],['Клики с замером',duration.length],['Запросы >200 мс',rows.filter(x=>x.requestMs>200).length],
        ['Без перехода',rows.filter(x=>x.status==='no-transition').length],['Экраны с сообщениями',pages.filter(x=>x.errors?.length||x.clientErrors?.length).length]]) {
     const tile=text('div','', 'tile');tile.append(text('b',value), text('span',name));by('totals').append(tile);
   }

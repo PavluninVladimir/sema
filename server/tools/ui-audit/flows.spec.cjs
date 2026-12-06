@@ -136,6 +136,6 @@ test('настройки, файлы и задачи укладываются в
   });
   for (const [address, ms] of Object.entries(measurements)) {
     if (ms[2] >= 100) testInfo.annotations.push({type: 'warning', description: address + ' ' + ms[2] + ' мс'});
-    expect(ms[2], address + ' медиана пяти запросов, мс').toBeLessThan(200);
+    expect(ms[2], address + ' медиана пяти запросов, мс').toBeLessThanOrEqual(200);
   }
 });
