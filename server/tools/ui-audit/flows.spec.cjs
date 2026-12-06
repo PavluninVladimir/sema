@@ -129,6 +129,28 @@ test('удаление OpenRouter закрывает ценовое уведом
   await expect(page.getByText(title, {exact: true})).toHaveCount(0);
 });
 
+test('решение в колокольчике, серверы у модуля, сертификат в безопасности', async ({page}) => {
+  await open(page, 'settings:overview');
+  await expect(page.getByText('Ждут решения', {exact: true})).toHaveCount(0);
+  await page.getByRole('button', {name: /^Уведомления(?: \d+)?$/}).first().click({timeout: 5000});
+  await expect(screen(page)).toHaveAttribute('data-screen', 'notifications');
+  await expect(page.getByText('Роль «Арбитр»: модель не отвечает', {exact: true})).toBeVisible();
+
+  await open(page, 'settings:system');
+  await expect(page.getByText('Агенты и инструменты', {exact: true})).toBeVisible();
+  await expect(page.locator('#feed').getByText('Серверы', {exact: true})).toHaveCount(0);
+  await page.locator('#feed').getByText('Агенты', {exact: true}).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:agents');
+  await page.getByRole('link', {name: 'Удостоверяющий центр', exact: true}).click({timeout: 5000});
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:agent-ca');
+  await expect(page.getByRole('heading', {name: 'Удостоверяющий центр Сёмы'})).toBeVisible();
+
+  await open(page, 'modules@servery');
+  await page.getByText('Настройки серверов', {exact: true}).click({timeout: 5000});
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:servers');
+  await expect(page.getByRole('navigation', {name: 'Группы настроек'})).toHaveCount(0);
+});
+
 test('настройки, файлы, модули и задачи укладываются в бюджет тёплого запроса', async ({page}, testInfo) => {
   await open(page, 'health');
   const measurements = await page.evaluate(async () => {

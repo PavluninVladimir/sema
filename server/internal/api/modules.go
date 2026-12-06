@@ -127,7 +127,11 @@ func (s *Server) buildModuleCode(doc *Document, name string) error {
 	row := s.moduleRow(m, s.buildUsage())
 	var acts []Action
 	for _, a := range row.Actions {
-		if a.Action != "$goto" || a.Target == serversScreen {
+		switch {
+		case a.Target == serversScreen:
+			a.Style = "primary"
+			doc.ToolbarActions = append(doc.ToolbarActions, a)
+		case a.Action != "$goto":
 			acts = append(acts, a)
 		}
 	}

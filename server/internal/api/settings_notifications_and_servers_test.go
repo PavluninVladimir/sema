@@ -59,7 +59,12 @@ func TestInstalledServerModuleOwnsNavigation(t *testing.T) {
 	for _, screen := range []string{"modules", "modules@servery"} {
 		doc := open(screen)
 		row := docByID(doc, "module-servery")
-		if row == nil || !slices.ContainsFunc(everyAction(*row), func(a Action) bool {
+		var actions []Action
+		if row != nil {
+			actions = everyAction(*row)
+		}
+		actions = append(actions, doc.ToolbarActions...)
+		if !slices.ContainsFunc(actions, func(a Action) bool {
 			return a.Target == serversScreen && a.Label == "Настройки серверов"
 		}) {
 			t.Errorf("%s: у модуля нет перехода к настройкам серверов", screen)
