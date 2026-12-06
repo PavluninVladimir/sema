@@ -30,8 +30,22 @@ func TestTypeSafeProviderConnectScreen(t *testing.T) {
 	doc := mustDoc(t, s, addr)
 	markup, err = json.Marshal(doc)
 	html := string(markup)
-	if err != nil || !strings.Contains(html, "jev-mail-policy") || strings.Contains(html, token) {
-		t.Fatalf("экран настроек отсутствует или раскрыл ключ: %v", err)
+	if err != nil || strings.Contains(html, "jev-mail-policy") || strings.Contains(html, token) ||
+		!strings.Contains(html, modelsScreen+"~classifier") {
+		t.Fatalf("на карточке TypeSafe должны остаться ключ и переход к роли: %v", err)
+	}
+}
+
+func TestClassifierRoleAvailableWithoutTypeSafe(t *testing.T) {
+	s, _ := testServer(t)
+	doc := mustDoc(t, s, mailClassifierScreen)
+	raw, err := json.Marshal(doc)
+	screen := string(raw)
+	jev := findByID(doc.Components, "mail-classifier-jev-setup")
+	if err != nil || !strings.Contains(screen, "mail-classifier-model") ||
+		!strings.Contains(screen, "Подключить TypeSafe") || strings.Contains(screen, "refresh_jev_catalog") ||
+		jev == nil || !jev.Collapsed {
+		t.Fatalf("для работы классификатора не должен требоваться ключ: %v", err)
 	}
 }
 

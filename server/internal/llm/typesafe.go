@@ -7,12 +7,58 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/PavluninVladimir/sema/server/internal/decision"
 )
 
 const TypeSafeEndpoint = "https://api.typesafe.ai/v1/systemone"
 const TypeSafeSpamQuestion = "Это письмо является спамом?"
+const typeSafeModelsEndpoint = "https://api.typesafe.ai/v1/models"
+
+func typeSafeClient(transport http.RoundTripper) *http.Client {
+	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+}
+
+// TypeSafeModels запрашивает только имена доступных моделей.
+func TypeSafeModels(ctx context.Context, transport http.RoundTripper, key string) ([]string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, typeSafeModelsEndpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := typeSafeClient(transport).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("каталог TypeSafe вернул HTTP %d", resp.StatusCode)
+	}
+	var reply struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	const maxCatalogBytes = 256 << 10
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalogBytes+1))
+	if err != nil || len(raw) > maxCatalogBytes || json.Unmarshal(raw, &reply) != nil {
+		return nil, fmt.Errorf("TypeSafe вернул нечитаемый список моделей")
+	}
+	var names []string
+	for _, model := range reply.Models {
+		name := strings.TrimSpace(model.Name)
+		if name != "" && len(name) <= 80 {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil, fmt.Errorf("TypeSafe не вернул ни одной модели")
+	}
+	return names, nil
+}
 
 type TypeSafeSpamResult struct {
 	Spam       bool
@@ -45,16 +91,13 @@ func ClassifyTypeSafeSpam(ctx context.Context, transport http.RoundTripper, key,
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
 	if err := ctx.Err(); err != nil {
 		return result, false, err
 	}
 	if err := beforeSend(); err != nil {
 		return result, false, err
 	}
-	resp, err := client.Do(req)
+	resp, err := typeSafeClient(transport).Do(req)
 	if err != nil {
 		return result, true, err
 	}

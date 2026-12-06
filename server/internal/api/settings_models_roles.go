@@ -71,7 +71,13 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 
 	var rows, fails []Component
 	for _, r := range peerRoles(roles) {
-		rows = append(rows, s.roleRow(r, label, len(hearing) == 1))
+		row := s.roleRow(r, label, len(hearing) == 1)
+		if r.Name == engine.RoleFilter {
+			row.Subtitle = mailClassifierTitle
+			row.Caption = "Определяет, спам ли входящее письмо"
+			row.Cells[0] = Cell{Action: Action{Action: "$goto", Target: mailClassifierScreen, Label: "Выбрать модель"}}
+		}
+		rows = append(rows, row)
 		if r.LastErr != "" {
 			fails = append(fails, Component{Type: "row", Layout: "wide",
 				Subtitle: r.Name + " · " + r.Model + " не ответил",

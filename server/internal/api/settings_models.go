@@ -31,10 +31,12 @@ import (
 // Внутренние вкладки раздела. Роль, модель, провайдер и беда — четыре разных
 // вопроса, и человек приходит ровно с одним из них.
 const (
-	modelsTabRoles     = ""          // Роли — кто именно отвечает, и служебные назначения
-	modelsTabList      = "list"      // Модели — что подключено
-	modelsTabProviders = "providers" // Провайдеры — ключи, цены и остаток по каждому
-	modelsTabIssues    = "issues"    // Проблемы — то, что не работает
+	modelsTabRoles       = ""          // Роли — кто именно отвечает, и служебные назначения
+	modelsTabList        = "list"      // Модели — что подключено
+	modelsTabProviders   = "providers" // Провайдеры — ключи, цены и остаток по каждому
+	modelsTabIssues      = "issues"    // Проблемы — то, что не работает
+	mailClassifierScreen = modelsScreen + "~classifier"
+	mailClassifierTitle  = "Классификатор писем"
 )
 
 // Вкладки экрана провайдера.
@@ -84,6 +86,9 @@ func (s *Server) buildModels(doc *Document, screen, filter, search string, limit
 		return s.buildProvider(doc, strings.TrimPrefix(a.Entity, modelsProviderPrefix), a.Tab, limit)
 	case a.Entity != "":
 		return s.buildModel(doc, a.Entity)
+	case screen == mailClassifierScreen:
+		s.buildMailClassifier(doc)
+		return nil
 	}
 	return s.buildModelsSection(doc, a.Tab, filter, search, limit)
 }

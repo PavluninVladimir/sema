@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,8 +12,33 @@ import (
 
 var jevModes = []string{"Выключено", "Теневой режим", "Активный режим"}
 
-func (s *Server) providerJev(add func(Component)) {
+func (s *Server) buildMailClassifier(doc *Document) {
+	doc.Heading, doc.Layout = mailClassifierTitle, "read"
+	add := func(c Component) { doc.Components = append(doc.Components, c) }
+	add(Component{Type: "crumb", Actions: []Action{{Action: "$goto", Target: modelsScreen, Label: "‹ Роли"}}})
+
+	models, label := s.modelLabels(s.eng.ModelCards())
+	role := s.eng.Role(engine.RoleFilter)
+	baseline := role.Model
+	if baseline == "" {
+		baseline = s.eng.ActiveProvider()
+	}
+	if !slices.Contains(models, label(baseline)) {
+		models = append([]string{label(baseline)}, models...)
+	}
+	add(Component{Type: "form", ID: "mail-classifier-model", Title: "Модель с промптом", Style: formRows,
+		Caption: "Размечает письма без Jev, в теневом режиме и когда Jev не может принять решение.",
+		Fields:  []Field{{Type: "picker", Name: "value", Label: "Модель", Value: label(baseline), Options: models}},
+		Submit:  &Action{Action: "set_role_model", Target: role.Name, Label: "Сохранить", Style: "primary"}})
+	add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-skill", Subtitle: "Скилл «Классификация спама»",
+		Actions: []Action{{Action: "$goto", Target: engine.SkillScreen(engine.MailSpamSkill), Label: "Открыть скилл", Style: "plain"}}})
+
+	s.mailClassifierJev(add)
+}
+
+func (s *Server) mailClassifierJev(add func(Component)) {
 	p := s.eng.JevPolicy()
+	_, keySet := s.eng.ProviderKeySet(engine.TypeSafeProvider)
 	defaultMode := jevModes[0]
 	mode := defaultMode
 	switch p.Mode {
@@ -21,7 +47,7 @@ func (s *Server) providerJev(add func(Component)) {
 	case engine.JevActive:
 		mode = jevModes[2]
 	}
-	const modelGroup = "Модель и тарифы"
+	const modelGroup = "Ограничения и тарифы"
 	const thresholdsGroup = "Пороги для сравнения"
 	number := func(group, name, label string, n int64, hint string) Field {
 		return Field{Type: "text", Name: name, Label: label, Value: strconv.FormatInt(n, 10), Hint: hint, Group: group}
@@ -29,16 +55,25 @@ func (s *Server) providerJev(add func(Component)) {
 	decimal := func(group, name, label string, n float64) Field {
 		return Field{Type: "text", Name: name, Label: label, Value: strconv.FormatFloat(n, 'f', -1, 64), Group: group}
 	}
-	add(Component{Type: "form", ID: "jev-mail-policy", Title: "Проверка спама через Jev", Style: formRows,
-		Caption: "Теневой режим сравнивает решения Jev с текущим фильтром на письмах с разрешённой передачей. Для запуска укажите дневной бюджет и лимит на попытку.",
+	models := []string{"jev-latest", "jev-1.14.0", "jev-1.13.0"}
+	catalogNote := "Доступны начальные варианты. Обновите список, чтобы получить текущие модели TypeSafe."
+	if catalog, ok := s.eng.ProviderCatalog(engine.TypeSafeProvider); ok {
+		models = append(models, catalog.Names...)
+		catalogNote = "Список обновлён " + whenText(catalog.When)
+	}
+	models = append(models, p.Model)
+	slices.Sort(models)
+	models = slices.Compact(models)
+	form := Component{Type: "form", ID: "jev-mail-policy", Title: "Настройки Jev", Style: formRows,
+		Caption: "Теневой режим сравнивает решения на письмах с разрешённой передачей. Для запуска укажите дневной бюджет и лимит на попытку.",
 		Fields: []Field{
-			{Type: "picker", Name: "mode", Label: "Режим", Options: jevModes, Value: mode, key: engine.JevPolicyKey, Default: &defaultMode,
+			{Type: "picker", Name: "model", Label: "Модель Jev", Value: p.Model, Options: models},
+			{Type: "picker", Name: "mode", Label: "Режим Jev", Options: jevModes, Value: mode, key: engine.JevPolicyKey, Default: &defaultMode,
 				Hint: "Активный режим станет доступен после пройденного сравнения."},
 			{Type: "text", Name: "daily_usd", Label: "Дневной бюджет, USD", Value: formatJevUSD(p.DailyMicros),
 				Hint: "Должен покрывать хотя бы одну попытку."},
 			{Type: "text", Name: "attempt_usd", Label: "Лимит на попытку, USD", Value: formatJevUSD(p.AttemptMicros),
 				Hint: "Верхняя стоимость запроса по вашему тарифу. Лимит резервируется и при тайм-ауте."},
-			{Type: "text", Group: modelGroup, Name: "model", Label: "Модель TypeSafe", Value: p.Model},
 			number(modelGroup, "timeout", "Тайм-аут, мс", int64(p.TimeoutMS), "От 50 до 5000 мс"),
 			number(modelGroup, "parallel", "Вызовов одновременно", int64(p.Parallel), "От 1 до 16"),
 			number(modelGroup, "confidence", "Минимальная уверенность, %", int64(p.ConfidencePercent), ""),
@@ -48,7 +83,19 @@ func (s *Server) providerJev(add func(Component)) {
 			decimal(thresholdsGroup, "missed", "Допустимая доля пропущенного спама, %", p.MaxMissedSpamPercent),
 			number(thresholdsGroup, "p95", "Допустимая полная задержка p95, мс", p.MaxP95MS, "95 из 100 проверок должны уложиться в этот срок."),
 			{Type: "toggle", Group: thresholdsGroup, Name: "agreed", Label: "Пороги согласованы до прогона", Value: strconv.FormatBool(p.ThresholdsAgreed)},
-		}, Submit: &Action{Action: "save_jev_policy", Label: "Сохранить", Style: "primary"}})
+		}, Submit: &Action{Action: "save_jev_policy", Label: "Сохранить", Style: "primary"}}
+
+	if !keySet {
+		add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
+			Caption: "Можно подключить для теневой проверки и сравнения моделей.",
+			Actions: []Action{{Action: "$goto", Target: providerAddr(engine.TypeSafeProvider, providerTabKey), Label: "Подключить TypeSafe", Style: "plain"}}})
+		form.Title = ""
+		add(Component{Type: "section", ID: "mail-classifier-jev-setup", Title: "Настройки Jev", Collapsed: true, Children: []Component{form}})
+		return
+	}
+	add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
+		Caption: catalogNote, Actions: []Action{{Action: "refresh_jev_catalog", Label: "Обновить модели"}}})
+	add(form)
 
 	add(Component{Type: "text", Style: "secondary",
 		Text: "Для сравнения подготовьте отдельную русскоязычную выборку с ручными метками. Запустите semacheck jev-evaluate с JSON-файлом выборки."})
@@ -59,7 +106,7 @@ func (s *Server) providerJev(add func(Component)) {
 		}
 		add(Component{Type: "text", Text: fmt.Sprintf("Последний прогон · %s · писем %d · уверенных ответов %d · недоступных %d · ошибок фильтра %d",
 			status, report.Samples, report.Confident, report.Unavailable, report.BaselineErrors)})
-		add(Component{Type: "text", Text: jevMetricLine("Фильтр писем", report.Baseline)})
+		add(Component{Type: "text", Text: jevMetricLine("Модель с промптом", report.Baseline)})
 		if report.Jev != nil {
 			add(Component{Type: "text", Text: jevMetricLine("Ответы Jev", *report.Jev)})
 		}

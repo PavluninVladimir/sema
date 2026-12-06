@@ -738,6 +738,8 @@ func (s *Server) indexEntities(section string) []indexEntity {
 				Addr: entityAddr(mailScreen, a.Name, ""), Walk: true})
 		}
 	case modelsScreen:
+		out = append(out, indexEntity{Title: mailClassifierTitle, Caption: "выбор моделей и проверка спама",
+			Addr: mailClassifierScreen, Walk: true})
 		seen := map[string]bool{}
 		for _, c := range s.eng.ModelCards() {
 			if c.Group != "" && !seen[c.Group] {
