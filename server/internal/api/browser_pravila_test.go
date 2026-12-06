@@ -209,7 +209,8 @@ func TestBrowserSSHRulesAddRemoveAndTest(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.EmulateViewport(1100, 900),
 		chromedp.Navigate(srv.URL+"/#screen=settings:servers~rules:первый"),
-		chromedp.Poll(`document.querySelectorAll('.pattern-col').length === 3`, &ready,
+		chromedp.Poll(`document.querySelectorAll('.pattern-col').length === 3 &&
+			!!document.querySelector('.pattern-col.ok .pat-add[data-htmx-powered]')`, &ready,
 			chromedp.WithPollingTimeout(20*time.Second))); err != nil {
 		if strings.Contains(err.Error(), "executable") || strings.Contains(err.Error(), "not found") {
 			t.Skipf("Chrome не найден: %v", err)
