@@ -1227,23 +1227,38 @@ func (s *Server) redirectToTLS(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// plainServer — обычный порт Сёмы. Кроме HTTP/1 он понимает HTTP/2 без
+// своего шифрования (h2c): через этот порт идут запросы шлюза, и шлюз
+// держит одно постоянное соединение, по которому идут все запросы разом
+// (решение 10 изменения agent-gateway, engine.GatewayH2C). Шифрование у
+// такого соединения есть — его даёт TLS потока между Сёмой и шлюзом.
+// Браузеры и клиенты HTTP/1 разницы не замечают.
+func plainServer(addr string, h http.Handler) *http.Server {
+	p := new(http.Protocols)
+	p.SetHTTP1(true)
+	p.SetUnencryptedHTTP2(true)
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		Protocols:         p,
+		ReadTimeout:       30 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second,
+		// простой соединения: шлюз держит своё лёгким запросом раз в 30 с
+		IdleTimeout:  60 * time.Second,
+		WriteTimeout: 5 * time.Minute, // действия ходят в IMAP
+	}
+}
+
 func Serve(ctx context.Context, addr string, eng *engine.Engine) error {
 	s := liveServer(eng)
 	s.auth.SetListen(addr)
 	handler := s.Handler()
-	srv := &http.Server{
-		Addr: addr,
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if s.redirectToTLS(w, r) {
-				return
-			}
-			handler.ServeHTTP(w, r)
-		}),
-		ReadTimeout:       30 * time.Second,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		WriteTimeout:      5 * time.Minute, // действия ходят в IMAP
-	}
+	srv := plainServer(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.redirectToTLS(w, r) {
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	go func() {
 		<-ctx.Done() // SIGINT/SIGTERM: останавливаем и HTTP, не только движок
 		// пять секунд не хватало: действие может ходить в IMAP или на
