@@ -10,10 +10,30 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
+type providerRemovalMode int
+
+const (
+	removeConnection providerRemovalMode = iota
+	disconnectModels
+	removeMissingModels
+)
+
+const disconnectedProviderPrefix = "providers.disconnected."
+
+// ProviderDisconnected отмечает отключение, при котором ключ сохранён.
+func (e *Engine) ProviderDisconnected(name string) bool {
+	return e.store.SettingsByPrefixShared(disconnectedProviderPrefix)[disconnectedProviderPrefix+name] == "true"
+}
+
+// RemoveProviderModels отключает модели одной операцией и сохраняет ключ.
+func (e *Engine) RemoveProviderModels(name string) (int, error) {
+	return e.removeProviderModels(name, disconnectModels, "")
+}
+
 // RemoveProviderConnection удаляет выбранное подключение. Встроенный
 // пресет остаётся в справочнике, чтобы провайдера можно было подключить снова.
 func (e *Engine) RemoveProviderConnection(group string) error {
-	_, err := e.removeProviderModels(group, "")
+	_, err := e.removeProviderModels(group, removeConnection, "")
 	return err
 }
 
@@ -41,20 +61,20 @@ func (e *Engine) RemoveMissingProviderModels(provider, selection string) (int, e
 	if selection == "" {
 		return 0, fmt.Errorf("подтвердите список пропавших моделей")
 	}
-	return e.removeProviderModels(provider, selection)
+	return e.removeProviderModels(provider, removeMissingModels, selection)
 }
 
-func (e *Engine) removeProviderModels(group, selection string) (int, error) {
+func (e *Engine) removeProviderModels(group string, mode providerRemovalMode, selection string) (int, error) {
 	if strings.TrimSpace(group) == "" {
 		return 0, fmt.Errorf("выберите провайдера")
 	}
-	if selection == "" && group == TypeSafeProvider {
+	if mode == removeConnection && group == TypeSafeProvider {
 		e.jevMu.Lock()
 		defer e.jevMu.Unlock()
 	}
 	var seenRaw string
 	var available map[string]bool
-	if selection != "" {
+	if mode == removeMissingModels {
 		seenRaw = e.store.Setting(seenKey+group, "")
 		seen, ok := decodeProviderCatalog(seenRaw)
 		if !ok {
@@ -95,20 +115,24 @@ func (e *Engine) removeProviderModels(group, selection string) (int, error) {
 		}
 		fromDB[model.Name] = true
 		provider := providerOf(catalog, model.Type, model.BaseURL)
-		if (selection == "" && providerGroup(provider, model) == group) ||
-			(selection != "" && provider == group && !available[model.Model]) {
+		match := provider == group
+		if mode == removeConnection {
+			match = providerGroup(provider, model) == group
+		}
+		if match && (mode != removeMissingModels || !available[model.Model]) {
 			names[model.Name] = true
 			continue
 		}
 		kept = append(kept, raw)
 	}
-	if selection == "" {
+	if mode != removeMissingModels {
 		for name, conf := range e.conf.LLM.Providers {
 			if fromDB[name] || slices.Contains(removed, name) {
 				continue
 			}
 			model := ModelConf{Type: conf.Type, BaseURL: conf.BaseURL}
-			if providerGroup(providerOf(catalog, model.Type, model.BaseURL), model) == group {
+			provider := providerOf(catalog, model.Type, model.BaseURL)
+			if provider == group || (mode == removeConnection && providerGroup(provider, model) == group) {
 				names[name] = true
 			}
 		}
@@ -118,7 +142,7 @@ func (e *Engine) removeProviderModels(group, selection string) (int, error) {
 		ordered = append(ordered, name)
 	}
 	slices.Sort(ordered)
-	if selection != "" && (len(ordered) == 0 || missingSelectionID(seenRaw, ordered) != selection) {
+	if mode == removeMissingModels && (len(ordered) == 0 || missingSelectionID(seenRaw, ordered) != selection) {
 		return 0, fmt.Errorf("список пропавших моделей изменился, обновите страницу и повторите удаление")
 	}
 
@@ -147,16 +171,16 @@ func (e *Engine) removeProviderModels(group, selection string) (int, error) {
 			return 0, err
 		}
 	}
-	if _, preset := seedProvider(group); selection == "" && index >= 0 && !preset {
+	if _, preset := seedProvider(group); mode == removeConnection && index >= 0 && !preset {
 		if err := update(&catalogSetting, slices.Delete(slices.Clone(catalog), index, index+1)); err != nil {
 			return 0, err
 		}
 	}
 	changes := []store.SettingChange{modelsSetting, removedSetting, catalogSetting}
-	if selection != "" {
+	if mode == removeMissingModels {
 		changes = append(changes, store.SettingChange{Key: seenKey + group, Before: seenRaw, After: seenRaw})
 	}
-	if selection == "" && group == TypeSafeProvider {
+	if mode == removeConnection && group == TypeSafeProvider {
 		policy := e.JevPolicy()
 		if policy.Mode != JevOff {
 			policySetting := store.SettingChange{Key: jevPolicyDef.Key, Before: e.store.SettingText(jevPolicyDef)}
@@ -168,7 +192,7 @@ func (e *Engine) removeProviderModels(group, selection string) (int, error) {
 		}
 	}
 	var secrets []string
-	if selection == "" {
+	if mode == removeConnection {
 		secrets = []string{providerSecret(group)}
 		for _, suffix := range []string{":management", ":prices"} {
 			// Имя ключа с суффиксом может принадлежать отдельной записи.
@@ -177,8 +201,35 @@ func (e *Engine) removeProviderModels(group, selection string) (int, error) {
 			}
 		}
 	}
+	if mode != removeMissingModels {
+		key := disconnectedProviderPrefix + group
+		marker := store.SettingChange{Key: key, Before: e.store.Setting(key, "")}
+		if mode == disconnectModels {
+			marker.After = "true"
+		}
+		changes = append(changes, marker)
+	}
 	e.modelMu.Lock()
 	defer e.modelMu.Unlock()
+	if mode == disconnectModels {
+		const activeKey = "llm.active"
+		before := e.store.Setting(activeKey, "")
+		active := before
+		if active == "" {
+			active = e.conf.LLM.Active
+		}
+		if names[active] {
+			var next string
+			for name := range e.providers {
+				if !names[name] && (next == "" || name < next) {
+					next = name
+				}
+			}
+			if next != "" {
+				changes = append(changes, store.SettingChange{Key: activeKey, Before: before, After: next})
+			}
+		}
+	}
 	if err := e.store.ApplyProviderRemoval(changes, secrets...); err != nil {
 		return 0, err
 	}

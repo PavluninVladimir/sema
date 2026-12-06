@@ -28,6 +28,9 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 			return "", fmt.Errorf("выберите провайдера")
 		}
 		key := strings.TrimSpace(req.Params["key"])
+		if key == "" && s.eng.ProviderDisconnected(p.Name) {
+			key = s.eng.ProviderKey(p.Name)
+		}
 		// модели, подключённые пачкой, всегда внешние: доверие — утверждение
 		// человека про конкретную модель и выдаётся на её экране, а один
 		// тумблер у провайдера открыл бы закрытые ящики и секретное десяткам
@@ -298,7 +301,7 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		s.mu.Lock()
 		s.lastCheck = fmt.Sprintf("%s: отключено моделей %d · ключ остался", req.Target, n)
 		s.mu.Unlock()
-		return "", nil
+		return modelsScreen + "~" + modelsTabProviders, nil
 	case "remove_missing_provider_models":
 		i := strings.LastIndexByte(req.Target, '|')
 		if i < 0 {

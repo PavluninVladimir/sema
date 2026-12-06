@@ -87,7 +87,7 @@ func (s *Server) providerInfos(cards []engine.ModelCard) []providerInfo {
 	for _, p := range s.eng.Providers() {
 		seen[p.Name] = true
 		_, keySet := s.eng.ProviderKeySet(p.Name)
-		if len(by[p.Name]) == 0 && !keySet {
+		if len(by[p.Name]) == 0 && (!keySet || s.eng.ProviderDisconnected(p.Name)) {
 			continue
 		}
 		out = append(out, providerInfo{Group: p.Name, Conf: p, HasConf: true, Cards: by[p.Name]})
@@ -343,15 +343,17 @@ func (s *Server) balanceLevel(p engine.ProviderConf) string {
 // providerKey — «Ключ и модели».
 func (s *Server) providerKey(add func(Component), info providerInfo, limit int) {
 	var rows []Component
+	var keySet bool
 	if info.HasConf && info.Conf.NeedKey {
-		created, set := s.eng.ProviderKeySet(info.Group)
+		var created string
+		created, keySet = s.eng.ProviderKeySet(info.Group)
 		row := Component{Type: "row", Layout: "wide", ID: "provkey-" + info.Group, Subtitle: "Ключ API",
 			Caption: "одним ключом работают все модели провайдера. Значение скрыто"}
 		if info.Conf.Hint != "" {
 			row.Caption += " · " + info.Conf.Hint
 		}
 		label := "Задать…"
-		if set {
+		if keySet {
 			text := "задан"
 			if created != "" {
 				text += " · " + whenText(created)
@@ -413,10 +415,17 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 	if info.HasConf && len(info.Cards) > 0 {
 		danger = append(danger, Component{
 			Type: "row", Layout: "wide", ID: "danger-remove-models", Subtitle: "Отключить все модели",
-			Caption: "ключ останется, модели можно подключить снова одной кнопкой",
+			Caption: "провайдер исчезнет из списка, ключ сохранится для повторного подключения",
 			Actions: []Action{{Action: "remove_provider_models", Target: info.Group, Label: "Отключить…", Style: "destructive",
-				Confirm:   "Отключить все модели «" + info.Group + "»? Ключ останется, модели можно подключить снова одной кнопкой.",
+				Confirm:   "Отключить все модели «" + info.Group + "»? Провайдер исчезнет из списка, ключ сохранится для повторного подключения.",
 				ConfirmOK: "Отключить"}}})
+	}
+	if info.HasConf && len(info.Cards) == 0 && keySet && info.Conf.Kind != "typesafe" && info.Conf.Kind != "fal" &&
+		!s.eng.ProviderDisconnected(info.Group) {
+		danger = append(danger, Component{Type: "row", Layout: "wide", ID: "danger-hide-provider",
+			Subtitle: "Убрать из списка подключённых", Caption: "ключ сохранится для повторного подключения",
+			Actions: []Action{{Action: "remove_provider_models", Target: info.Group, Label: "Убрать из списка…", Style: "destructive",
+				Confirm: "Убрать «" + info.Group + "» из списка подключённых? Ключ сохранится.", ConfirmOK: "Убрать из списка"}}})
 	}
 	danger = append(danger, Component{Type: "row", Layout: "wide", ID: "danger-remove-provider",
 		Subtitle: "Удалить провайдера", Caption: "Подключение, его модели и ключи будут удалены из Сёмы.",
