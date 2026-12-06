@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -195,6 +196,8 @@ func (s *Server) workValue(key string) int {
 		return s.eng.PrefetchMs()
 	case "debug.slow_sql_ms":
 		return s.eng.SlowSQLMs()
+	case engine.ScriptRetentionKey:
+		return s.eng.ScriptRetentionDays()
 	case "chats.command_ttl_h":
 		return s.eng.CommandChatTTL()
 	case "chats.nudge_after_min":

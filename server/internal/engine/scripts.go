@@ -312,11 +312,11 @@ func (e *Engine) ScriptTimeout() time.Duration {
 
 // RunScriptByID — запуск сохранённого скрипта (в том числе из задачи).
 func (e *Engine) RunScriptByID(ctx context.Context, id int64) (script.Result, error) {
-	s, err := e.store.Script(id)
+	code, err := e.store.BeginScriptRun(id)
 	if err != nil {
 		return script.Result{}, err
 	}
-	res := e.RunScript(llm.WithConsumer(ctx, "script:"+strconv.FormatInt(id, 10)), s.Code)
+	res := e.RunScript(llm.WithConsumer(ctx, "script:"+strconv.FormatInt(id, 10)), code)
 	out := res.Value
 	if res.Err != nil {
 		out = "ошибка: " + res.Err.Error()
