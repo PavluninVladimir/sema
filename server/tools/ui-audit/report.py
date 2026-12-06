@@ -68,8 +68,10 @@ function draw() {
   const rows=r.records.filter(x=>x.type==='click');
   const duration=rows.filter(x=>x.msToPaint!=null);
   const visited=new Map(pages.map(x=>[x.from,x]));
-  by('subtitle').textContent=[meta.live?'Рабочая Сёма':'Тестовые данные', meta.origin, meta.device, meta.browser||meta.chrome,
-    final?'Обход завершён':'Обход остановлен после собранных записей'].filter(Boolean).join(' · ');
+  const progress=!final?'Показаны собранные записи':final.interrupted||final.pending.length?
+    'Осталось в очереди '+final.pending.length+(final.interrupted?' и незаконченный экран':''):'Очередь обхода исчерпана';
+  by('subtitle').textContent=[meta.live?'Рабочая Сёма':'Тестовые данные', meta.origin, meta.version, meta.device, meta.browser||meta.chrome,
+    progress].filter(Boolean).join(' · ');
   by('totals').replaceChildren();
   for(const [name,value] of [['Экраны',visited.size],['Клики с замером',duration.length],['Запросы ≥200 мс',rows.filter(x=>x.requestMs>=200).length],
        ['Без перехода',rows.filter(x=>x.status==='no-transition').length],['Экраны с сообщениями',pages.filter(x=>x.errors?.length||x.clientErrors?.length).length]]) {
@@ -89,8 +91,10 @@ function draw() {
   main.append(text('h2',selected));
   const p=visited.get(selected);
   const records=rows.filter(e=>e.from===selected);
-  const errors=new Set([...(p.errors||[]),...records.filter(e=>e.to===selected).flatMap(e=>e.errors||[]),
-    ...(p.clientErrors||[]).map(e=>[e.kind,e.status,e.path,e.text].filter(Boolean).join(' '))]);
+  const incoming=rows.filter(e=>e.to===selected);
+  const technical=[...(p.clientErrors||[]),...incoming.flatMap(e=>e.clientErrors||[])];
+  const errors=new Set([...(p.errors||[]),...incoming.flatMap(e=>e.errors||[]),
+    ...technical.map(e=>[e.kind,e.status,e.path,e.text].filter(Boolean).join(' '))]);
   if(errors.size){const box=text('div','', 'notice');box.append(text('strong','Сообщения на экране'));
     for(const error of errors)box.append(text('div',error));main.append(box);}
   const filter=by('status').value;

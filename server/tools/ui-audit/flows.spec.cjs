@@ -104,6 +104,16 @@ test('на узком экране обе модели доступны из т�
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test('из предупреждения о застрявшей работе можно открыть её причину', async ({page}) => {
+  await open(page, 'health');
+  const queueLink = page.locator('#feed a[href="#screen=queue"],#feed [hx-get="/ui?screen=queue"]').first();
+  await queueLink.click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'queue');
+  const failure = page.locator('#exp-queue-session_fold');
+  await failure.locator('summary').click();
+  await expect(failure).toContainText('Тестовая ошибка свёртки');
+});
+
 test('настройки, файлы и задачи укладываются в бюджет тёплого запроса', async ({page}, testInfo) => {
   await open(page, 'health');
   const measurements = await page.evaluate(async () => {

@@ -82,6 +82,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sema-e2e"
           docker run --rm --init --network none \
             --mount "type=bind,source=$RUNNER_TEMP/sema-e2e,target=/reports" sema-e2e
+      - name: Передать файлы отчёта пользователю раннера
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/sema-e2e" ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/sema-e2e"
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:

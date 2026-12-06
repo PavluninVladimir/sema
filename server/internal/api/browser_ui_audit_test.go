@@ -21,15 +21,20 @@ func TestBrowserUIAuditStand(t *testing.T) {
 	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
 		t.Fatal("стенд доступен только на loopback")
 	}
-	s, _ := testServer(t)
+	var s *Server
 	if os.Getenv("SEMA_UI_AUDIT_FIXTURE") == "populated" {
 		s, _ = phoneFixtures(t)
+	} else {
+		s, _ = testServer(t)
 	}
 	modelsFixAdd(t, s, engine.ModelConf{Name: "Резерв Qwen", Type: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "qwen"})
 	if err := s.eng.SetRoleField(engine.RoleFilter, "model", "тестовая"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.eng.SetProviderKey(engine.TypeSafeProvider, "ключ-на-тестовом-стенде"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.eng.Store().HoldRef(engine.WorkSessionFold, "1", "Тестовая ошибка свёртки"); err != nil {
 		t.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", addr)
