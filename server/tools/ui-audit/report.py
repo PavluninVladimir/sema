@@ -68,13 +68,19 @@ function draw() {
   const rows=r.records.filter(x=>x.type==='click');
   const duration=rows.filter(x=>x.msToPaint!=null);
   const visited=new Map(pages.map(x=>[x.from,x]));
+  const audited=visited.size;
+  for(const click of rows){
+    if(click.kind==='link' && ['passed','redirect'].includes(click.status) && click.to && !visited.has(click.to))
+      visited.set(click.to,{from:click.to,title:click.label,errors:click.errors,targetOnly:true});
+  }
   const progress=!final?'Показаны собранные записи':final.interrupted||final.pending.length?
     'Осталось в очереди '+final.pending.length+(final.interrupted?' и незаконченный экран':''):'Очередь обхода исчерпана';
   by('subtitle').textContent=[meta.live?'Рабочая Сёма':'Тестовые данные', meta.origin, meta.version, meta.device, meta.browser||meta.chrome,
     progress].filter(Boolean).join(' · ');
   by('totals').replaceChildren();
-  for(const [name,value] of [['Экраны',visited.size],['Клики с замером',duration.length],['Запросы >200 мс',rows.filter(x=>x.requestMs>200).length],
-       ['Без перехода',rows.filter(x=>x.status==='no-transition').length],['Экраны с сообщениями',pages.filter(x=>x.errors?.length||x.clientErrors?.length).length]]) {
+  for(const [name,value] of [['Открытые экраны',visited.size],['Обойдены по элементам',audited],['Клики с замером',duration.length],['Запросы >200 мс',rows.filter(x=>x.requestMs>200).length],
+       ['Без перехода',rows.filter(x=>x.status==='no-transition').length],
+       ['Экраны с сообщениями',[...visited.values()].filter(x=>x.errors?.length||x.clientErrors?.length).length]]) {
     const tile=text('div','', 'tile');tile.append(text('b',value), text('span',name));by('totals').append(tile);
   }
   by('screens').replaceChildren();
@@ -90,6 +96,7 @@ function draw() {
   if(!selected){main.append(text('p','Экраны не найдены'));return;}
   main.append(text('h2',selected));
   const p=visited.get(selected);
+  if(p.targetOnly)main.append(text('p','Экран открыт по клику. Его собственные поля и ссылки ещё в очереди обхода.','muted'));
   const records=rows.filter(e=>e.from===selected);
   const incoming=rows.filter(e=>e.to===selected);
   const technical=[...(p.clientErrors||[]),...incoming.flatMap(e=>e.clientErrors||[])];
