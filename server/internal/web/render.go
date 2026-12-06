@@ -406,6 +406,7 @@ type Field struct {
 	Disabled []string
 	// More — поле редкое: форма прячет его под «Ещё N полей» и отправляет
 	// вместе со всеми остальными
+	Group     string
 	More      bool
 	Unit      string
 	Immediate bool
@@ -469,6 +470,7 @@ var tmpl = template.Must(template.New("screen").Funcs(template.FuncMap{
 	"timeTo":         func(v string) string { _, to := timespanParts(v); return to },
 	"plainFields":    plainFields,
 	"moreFields":     moreFields,
+	"formGroups":     formGroups,
 	"moreWord":       moreWord,
 }).Parse(markupTemplate))
 
@@ -517,7 +519,7 @@ func timespanParts(v string) (from, to string) {
 func plainFields(fields []Field) []Field {
 	var out []Field
 	for _, f := range fields {
-		if !f.More {
+		if !f.More && f.Group == "" {
 			out = append(out, f)
 		}
 	}
@@ -527,11 +529,34 @@ func plainFields(fields []Field) []Field {
 func moreFields(fields []Field) []Field {
 	var out []Field
 	for _, f := range fields {
-		if f.More {
+		if f.More && f.Group == "" {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+type formGroup struct {
+	Title  string
+	Fields []Field
+}
+
+func formGroups(fields []Field) []formGroup {
+	var groups []formGroup
+	index := make(map[string]int)
+	for _, f := range fields {
+		if f.Group == "" {
+			continue
+		}
+		i, exists := index[f.Group]
+		if !exists {
+			i = len(groups)
+			index[f.Group] = i
+			groups = append(groups, formGroup{Title: f.Group})
+		}
+		groups[i].Fields = append(groups[i].Fields, f)
+	}
+	return groups
 }
 
 // moreWord — «2 поля», «5 полей», «1 поле».

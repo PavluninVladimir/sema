@@ -368,6 +368,18 @@ func settingDef(key string) store.SettingDef {
 	return def
 }
 
+// formFieldErrors связывает сообщение в ответе сохранения с именем поля формы.
+type formFieldErrors map[string]string
+
+func (e formFieldErrors) Error() string {
+	if len(e) == 1 {
+		for _, message := range e {
+			return message
+		}
+	}
+	return "исправьте отмеченные поля"
+}
+
 // settingParam — как параметр действия сохранения связан с настройкой: имя
 // поля формы, ключ в реестре и слова для сообщения об ошибке.
 type settingParam struct {
@@ -388,6 +400,7 @@ func (s *Server) saveSettings(req actionRequest, list ...settingParam) error {
 		value string
 	}
 	var changes []change
+	invalid := formFieldErrors{}
 	for _, p := range list {
 		raw, ok := req.Params[p.Param]
 		if !ok {
@@ -396,9 +409,13 @@ func (s *Server) saveSettings(req actionRequest, list ...settingParam) error {
 		def := settingDef(p.Key)
 		value, err := def.Check(raw)
 		if err != nil {
-			return fmt.Errorf("%s: %w", p.What, err)
+			invalid[p.Param] = fmt.Sprintf("%s: %v", p.What, err)
+			continue
 		}
 		changes = append(changes, change{def, value})
+	}
+	if len(invalid) > 0 {
+		return invalid
 	}
 	for _, c := range changes {
 		if err := s.eng.Store().SetSetting(c.def.Key, c.value); err != nil {

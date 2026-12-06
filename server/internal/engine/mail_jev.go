@@ -52,33 +52,73 @@ func validJevNumber(v, max float64) bool {
 	return v >= 0 && v <= max
 }
 
+// JevPolicyErrors содержит ошибки по параметрам политики.
+type JevPolicyErrors map[string]string
+
+func (e JevPolicyErrors) Error() string {
+	if len(e) == 1 {
+		for _, message := range e {
+			return message
+		}
+	}
+	return "исправьте параметры Jev"
+}
+
 func (e *Engine) SaveJevPolicy(policy JevPolicy) error {
 	e.jevMu.Lock()
 	defer e.jevMu.Unlock()
 	policy.Model = strings.TrimSpace(policy.Model)
+	invalid := JevPolicyErrors{}
 	switch policy.Mode {
 	case JevOff, JevShadow, JevActive:
 	default:
-		return fmt.Errorf("неизвестный режим Jev")
+		invalid["mode"] = "выберите режим Jev"
 	}
-	if policy.Model == "" || len(policy.Model) > 80 || policy.TimeoutMS < 50 || policy.TimeoutMS > 5000 ||
-		policy.Parallel < 1 || policy.Parallel > 16 || policy.ConfidencePercent < 1 || policy.ConfidencePercent > 100 ||
-		policy.AttemptMicros < 0 || policy.DailyMicros < policy.AttemptMicros ||
-		!validJevNumber(policy.InputUSDPerMillion, 100000) || !validJevNumber(policy.OutputUSDPerMillion, 100000) ||
-		!validJevNumber(policy.MaxFalseSpamPercent, 100) || !validJevNumber(policy.MaxMissedSpamPercent, 100) ||
-		policy.MaxP95MS < 0 || (policy.ThresholdsAgreed && policy.MaxP95MS == 0) {
-		return fmt.Errorf("проверьте модель, тайм-аут, параллельность, пределы расходов и пороги")
+	if policy.Model == "" || len(policy.Model) > 80 {
+		invalid["model"] = "укажите короткий идентификатор модели"
 	}
-	if policy.Mode != JevOff {
-		if e.ProviderKey(TypeSafeProvider) == "" {
-			return fmt.Errorf("задайте ключ API в карточке TypeSafe")
-		}
-		if policy.AttemptMicros <= 0 {
-			return fmt.Errorf("укажите положительное значение в поле «Максимум на попытку, микро-USD»")
-		}
+	if policy.TimeoutMS < 50 || policy.TimeoutMS > 5000 {
+		invalid["timeout"] = "укажите тайм-аут от 50 до 5000 мс"
+	}
+	if policy.Parallel < 1 || policy.Parallel > 16 {
+		invalid["parallel"] = "укажите от 1 до 16 одновременных вызовов"
+	}
+	if policy.ConfidencePercent < 1 || policy.ConfidencePercent > 100 {
+		invalid["confidence"] = "укажите уверенность от 1 до 100%"
+	}
+	if policy.AttemptMicros < 0 || (policy.Mode != JevOff && policy.AttemptMicros == 0) {
+		invalid["attempt"] = "укажите лимит на попытку больше нуля"
+	}
+	if policy.DailyMicros < 0 || (policy.Mode != JevOff && policy.DailyMicros == 0) {
+		invalid["daily"] = "укажите дневной бюджет больше нуля"
+	} else if policy.DailyMicros < policy.AttemptMicros {
+		invalid["daily"] = "дневной бюджет должен покрывать лимит на попытку"
+	}
+	if !validJevNumber(policy.InputUSDPerMillion, 100000) {
+		invalid["input"] = "укажите цену от 0 до 100 000 USD"
+	}
+	if !validJevNumber(policy.OutputUSDPerMillion, 100000) {
+		invalid["output"] = "укажите цену от 0 до 100 000 USD"
+	}
+	if !validJevNumber(policy.MaxFalseSpamPercent, 100) {
+		invalid["false_spam"] = "укажите долю от 0 до 100%"
+	}
+	if !validJevNumber(policy.MaxMissedSpamPercent, 100) {
+		invalid["missed"] = "укажите долю от 0 до 100%"
+	}
+	if policy.MaxP95MS < 0 {
+		invalid["p95"] = "укажите задержку 0 мс или больше"
+	} else if policy.ThresholdsAgreed && policy.MaxP95MS == 0 {
+		invalid["p95"] = "для согласованных порогов укажите задержку больше 0 мс"
+	}
+	if len(invalid) > 0 {
+		return invalid
+	}
+	if policy.Mode != JevOff && e.ProviderKey(TypeSafeProvider) == "" {
+		return fmt.Errorf("задайте ключ API в карточке TypeSafe")
 	}
 	if policy.Mode == JevActive && e.approvedJevModel(policy) == "" {
-		return fmt.Errorf("активный режим доступен после пройденного теневого прогона с этими настройками")
+		return JevPolicyErrors{"mode": "активный режим доступен после пройденного теневого прогона с этими настройками"}
 	}
 	data, err := json.Marshal(policy)
 	if err != nil {

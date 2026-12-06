@@ -3026,14 +3026,60 @@ document.body.addEventListener('htmx:before:request', closePicker);
     else if (el.tagName === 'SELECT') Array.from(el.options).forEach((v) => { v.defaultSelected = v.selected; });
     else el.defaultValue = el.value;
   });
-  const trouble = (frm, errText) => {
+  const fieldErrorStates = new WeakMap();
+  const errorAttrs = ['aria-invalid', 'aria-errormessage', 'aria-describedby'];
+  let fieldErrorID = 0;
+  const clearFieldError = (field) => {
+    const state = fieldErrorStates.get(field);
+    if (!state) return;
+    state.note.remove();
+    field.classList.remove('has-error');
+    state.controls.forEach(({ control, attrs }) => {
+      errorAttrs.forEach((name, i) => {
+        if (attrs[i] === null) control.removeAttribute(name);
+        else control.setAttribute(name, attrs[i]);
+      });
+    });
+    fieldErrorStates.delete(field);
+  };
+  const showFieldErrors = (frm, errors = {}) => {
+    let count = 0;
+    frm.querySelectorAll('.field').forEach((field) => {
+      clearFieldError(field);
+      const invalid = controlsOf(field).filter((control) =>
+        Object.hasOwn(errors, control.name) && typeof errors[control.name] === 'string');
+      if (!invalid.length) return;
+      const note = document.createElement('p');
+      note.className = 'field-error';
+      note.id = 'form-field-error-' + (++fieldErrorID);
+      note.textContent = [...new Set(invalid.map((control) => errors[control.name]))].join(' · ');
+      field.append(note);
+      field.classList.add('has-error');
+      const controls = invalid.map((control) => {
+        const attrs = errorAttrs.map((name) => control.getAttribute(name));
+        control.setAttribute('aria-invalid', 'true');
+        control.setAttribute('aria-errormessage', note.id);
+        control.setAttribute('aria-describedby', [attrs[2], note.id].filter(Boolean).join(' '));
+        return { control, attrs };
+      });
+      fieldErrorStates.set(field, { note, controls });
+      for (let details = field.closest('details'); details; details = details.parentElement.closest('details')) {
+        details.open = true;
+      }
+      count += invalid.length;
+    });
+    return count;
+  };
+  const trouble = (frm, err) => {
+    const marked = showFieldErrors(frm, err?.fields ?? {});
     const place = frm.querySelector('.not-saved');
     if (!place) return;
     place.textContent = '';
-    if (!errText) { place.hidden = true; return; }
+    if (!err) { place.hidden = true; return; }
     const dotEl = document.createElement('span'); dotEl.className = 'dot';
     const body = document.createElement('div'); body.className = 'text';
     const head = document.createElement('b'); head.textContent = 'Не сохранилось';
+    const errText = marked ? 'Исправьте отмеченные поля.' : err.message;
     body.append(head, document.createTextNode(errText));
     const again = document.createElement('button');
     again.type = 'button'; again.className = 'action'; again.textContent = 'Повторить';
@@ -3055,17 +3101,20 @@ document.body.addEventListener('htmx:before:request', closePicker);
         method: 'POST', body: data, credentials: 'same-origin',
         headers: { 'HX-Request': 'true', 'HX-Current-Screen': encodeURIComponent(screenNow()), 'X-Sema-Save': '1' },
       });
-    } catch (e) { return 'Сёма не ответил: проверьте связь и нажмите «Повторить».'; }
+    } catch (e) { return { message: 'Сёма не ответил. Проверьте связь и нажмите «Повторить».' }; }
     if (resp.status === 401) {
       // снимок, черновики и очередь уходят вместе с сессией (offline-snapshot 4.4)
       goToLogin();
-      return 'Сессия кончилась — войдите заново.';
+      return { message: 'Сессия кончилась. Войдите заново.' };
     }
     let outcome = {};
     try { outcome = await resp.json(); } catch (e) {}
     reportSlowResponse(resp, 'POST', startedAt);
-    if (outcome['ок']) { acceptValues(frm); return ''; }
-    return outcome['ошибка'] || ('Сёма ответил ' + resp.status + ', а почему — не сказал.');
+    if (outcome['ок']) { acceptValues(frm); return null; }
+    return {
+      message: outcome['ошибка'] || ('Сёма ответил ' + resp.status + ', а почему — не сказал.'),
+      fields: outcome['поля'],
+    };
   };
   let saving = false;
   const save = async (which) => {
@@ -3093,7 +3142,7 @@ document.body.addEventListener('htmx:before:request', closePicker);
   };
 
   const revert = () => {
-    forms().forEach((frm) => { frm.reset(); trouble(frm, ''); });
+    forms().forEach((frm) => { frm.reset(); trouble(frm, null); });
     refresh();
   };
 
@@ -3153,7 +3202,7 @@ document.body.addEventListener('htmx:before:request', closePicker);
     // человек решил уйти: правки больше не наши, и тот же элемент
     // нажимается ещё раз — со всеми своими hx-атрибутами, какими бы они
     // ни были. Собирать запрос за него значило бы повторять htmx
-    forms().forEach((frm) => { frm.reset(); trouble(frm, ''); });
+    forms().forEach((frm) => { frm.reset(); trouble(frm, null); });
     const p = bar();
     if (p) p.hidden = true;
     hideLeave();
@@ -3175,12 +3224,14 @@ document.body.addEventListener('htmx:before:request', closePicker);
     evt.preventDefault();
     save(null);
   });
-  document.body.addEventListener('input', (evt) => {
-    if (evt.target.closest && evt.target.closest('form.deferred')) refresh();
-  });
-  document.body.addEventListener('change', (evt) => {
-    if (evt.target.closest && evt.target.closest('form.deferred')) refresh();
-  });
+  const onFormEdit = (evt) => {
+    if (!evt.target.closest?.('form.deferred')) return;
+    const field = evt.target.closest('.field.has-error');
+    if (field) clearFieldError(field);
+    refresh();
+  };
+  document.body.addEventListener('input', onFormEdit);
+  document.body.addEventListener('change', onFormEdit);
   document.body.addEventListener('htmx:after:swap', () => { hideLeave(); refresh(); });
 })();
 

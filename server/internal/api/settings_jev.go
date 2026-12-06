@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -8,7 +9,7 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
 
-var jevModes = []string{"Выключено", "Тень", "Активный"}
+var jevModes = []string{"Выключено", "Теневой режим", "Активный режим"}
 
 func (s *Server) providerJev(add func(Component)) {
 	p := s.eng.JevPolicy()
@@ -20,28 +21,35 @@ func (s *Server) providerJev(add func(Component)) {
 	case engine.JevActive:
 		mode = jevModes[2]
 	}
-	number := func(name, label string, n int64, hint string) Field {
-		return Field{Type: "text", Name: name, Label: label, Value: strconv.FormatInt(n, 10), Hint: hint}
+	const modelGroup = "Модель и тарифы"
+	const thresholdsGroup = "Пороги для сравнения"
+	number := func(group, name, label string, n int64, hint string) Field {
+		return Field{Type: "text", Name: name, Label: label, Value: strconv.FormatInt(n, 10), Hint: hint, Group: group}
 	}
-	decimal := func(name, label string, n float64) Field {
-		return Field{Type: "text", Name: name, Label: label, Value: strconv.FormatFloat(n, 'f', -1, 64)}
+	decimal := func(group, name, label string, n float64) Field {
+		return Field{Type: "text", Name: name, Label: label, Value: strconv.FormatFloat(n, 'f', -1, 64), Group: group}
 	}
-	add(Component{Type: "form", ID: "jev-mail-policy", Title: "Проверка спама через Jev", Style: formRows, Fields: []Field{
-		{Type: "picker", Name: "mode", Label: "Режим", Options: jevModes, Value: mode, key: engine.JevPolicyKey, Default: &defaultMode,
-			Hint: "Начните с тени. В ней письма размечает «Фильтр писем». Активный режим станет доступен после пройденного сравнения."},
-		{Type: "text", Name: "model", Label: "Модель TypeSafe", Value: p.Model},
-		number("timeout", "Тайм-аут, мс", int64(p.TimeoutMS), "От 50 до 5000 мс"),
-		number("parallel", "Вызовов одновременно", int64(p.Parallel), "От 1 до 16"),
-		number("confidence", "Минимальная уверенность, %", int64(p.ConfidencePercent), ""),
-		number("daily", "Бюджет на день, микро-USD", p.DailyMicros, "1000 микро-USD равно $0,001"),
-		number("attempt", "Максимум на попытку, микро-USD", p.AttemptMicros, "Задайте верхнюю оценку по своему тарифу. Этот резерв учитывается и при тайм-ауте."),
-		decimal("input", "Цена миллиона входных токенов, USD", p.InputUSDPerMillion),
-		decimal("output", "Цена миллиона выходных токенов, USD", p.OutputUSDPerMillion),
-		decimal("false_spam", "Допустимая доля обычных писем в спаме, %", p.MaxFalseSpamPercent),
-		decimal("missed", "Допустимая доля пропущенного спама, %", p.MaxMissedSpamPercent),
-		number("p95", "Допустимая полная задержка p95, мс", p.MaxP95MS, ""),
-		{Type: "toggle", Name: "agreed", Label: "Пороги согласованы до прогона", Value: strconv.FormatBool(p.ThresholdsAgreed)},
-	}, Submit: &Action{Action: "save_jev_policy", Label: "Сохранить", Style: "primary"}})
+	add(Component{Type: "form", ID: "jev-mail-policy", Title: "Проверка спама через Jev", Style: formRows,
+		Caption: "Теневой режим сравнивает решения Jev с текущим фильтром на письмах с разрешённой передачей. Для запуска укажите дневной бюджет и лимит на попытку.",
+		Fields: []Field{
+			{Type: "picker", Name: "mode", Label: "Режим", Options: jevModes, Value: mode, key: engine.JevPolicyKey, Default: &defaultMode,
+				Hint: "Активный режим станет доступен после пройденного сравнения."},
+			{Type: "text", Name: "daily_usd", Label: "Дневной бюджет, USD", Value: formatJevUSD(p.DailyMicros),
+				Hint: "Должен покрывать хотя бы одну попытку."},
+			{Type: "text", Name: "attempt_usd", Label: "Лимит на попытку, USD", Value: formatJevUSD(p.AttemptMicros),
+				Hint: "Верхняя стоимость запроса по вашему тарифу. Лимит резервируется и при тайм-ауте."},
+			{Type: "text", Group: modelGroup, Name: "model", Label: "Модель TypeSafe", Value: p.Model},
+			number(modelGroup, "timeout", "Тайм-аут, мс", int64(p.TimeoutMS), "От 50 до 5000 мс"),
+			number(modelGroup, "parallel", "Вызовов одновременно", int64(p.Parallel), "От 1 до 16"),
+			number(modelGroup, "confidence", "Минимальная уверенность, %", int64(p.ConfidencePercent), ""),
+			decimal(modelGroup, "input", "Цена миллиона входных токенов, USD", p.InputUSDPerMillion),
+			decimal(modelGroup, "output", "Цена миллиона выходных токенов, USD", p.OutputUSDPerMillion),
+			decimal(thresholdsGroup, "false_spam", "Допустимая доля обычных писем в спаме, %", p.MaxFalseSpamPercent),
+			decimal(thresholdsGroup, "missed", "Допустимая доля пропущенного спама, %", p.MaxMissedSpamPercent),
+			number(thresholdsGroup, "p95", "Допустимая полная задержка p95, мс", p.MaxP95MS, "95 из 100 проверок должны уложиться в этот срок."),
+			{Type: "toggle", Group: thresholdsGroup, Name: "agreed", Label: "Пороги согласованы до прогона", Value: strconv.FormatBool(p.ThresholdsAgreed)},
+		}, Submit: &Action{Action: "save_jev_policy", Label: "Сохранить", Style: "primary"}})
+
 	add(Component{Type: "text", Style: "secondary",
 		Text: "Для сравнения подготовьте отдельную русскоязычную выборку с ручными метками. Запустите semacheck jev-evaluate с JSON-файлом выборки."})
 	if report, ok := s.eng.JevReport(); ok {
@@ -68,33 +76,82 @@ func jevMetricLine(label string, metrics engine.JevMetrics) string {
 		label, metrics.FalseSpamPercent, metrics.MissedSpamPercent, metrics.P95MS, price)
 }
 
+func formatJevUSD(micros int64) string {
+	const perUSD = 1_000_000
+	whole, fraction := micros/perUSD, micros%perUSD
+	if fraction == 0 {
+		return strconv.FormatInt(whole, 10)
+	}
+	return strings.TrimRight(fmt.Sprintf("%d.%06d", whole, fraction), "0")
+}
+
+func parseJevUSD(raw string) (int64, error) {
+	raw = strings.ReplaceAll(strings.TrimSpace(raw), ",", ".")
+	whole, fraction, _ := strings.Cut(raw, ".")
+	if (whole == "" && fraction == "") || len(fraction) > 6 || strings.ContainsAny(raw, "+-") {
+		return 0, fmt.Errorf("укажите сумму в USD, до шести знаков после запятой")
+	}
+	value, err := strconv.ParseInt(whole+fraction+strings.Repeat("0", 6-len(fraction)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("укажите сумму в USD, до шести знаков после запятой")
+	}
+	return value, nil
+}
+
 func (s *Server) saveJevPolicy(params map[string]string) error {
 	p := engine.JevPolicy{Model: params["model"], ThresholdsAgreed: params["agreed"] == "true"}
+	invalid := formFieldErrors{}
 	switch params["mode"] {
 	case jevModes[0]:
 		p.Mode = engine.JevOff
-	case jevModes[1]:
+	case jevModes[1], "Тень":
 		p.Mode = engine.JevShadow
-	case jevModes[2]:
+	case jevModes[2], "Активный":
 		p.Mode = engine.JevActive
 	default:
-		return fmt.Errorf("выберите режим Jev")
+		invalid["mode"] = "выберите режим Jev"
 	}
+
 	var timeout, parallel, confidence int64
 	for _, f := range []struct {
 		name  string
 		value *int64
 	}{
-		{"timeout", &timeout}, {"parallel", &parallel}, {"confidence", &confidence},
-		{"daily", &p.DailyMicros}, {"attempt", &p.AttemptMicros}, {"p95", &p.MaxP95MS},
+		{"timeout", &timeout}, {"parallel", &parallel}, {"confidence", &confidence}, {"p95", &p.MaxP95MS},
 	} {
 		value, err := strconv.ParseInt(strings.TrimSpace(params[f.name]), 10, 64)
 		if err != nil {
-			return fmt.Errorf("проверьте целые числа в настройках Jev")
+			invalid[f.name] = "укажите целое число"
+			continue
 		}
 		*f.value = value
 	}
 	p.TimeoutMS, p.Parallel, p.ConfidencePercent = int(timeout), int(parallel), int(confidence)
+
+	budgetNames := map[string]string{}
+	for _, f := range []struct {
+		name  string
+		value *int64
+	}{{"daily", &p.DailyMicros}, {"attempt", &p.AttemptMicros}} {
+		inUSD := f.name + "_usd"
+		if raw, ok := params[inUSD]; ok {
+			budgetNames[f.name] = inUSD
+			value, err := parseJevUSD(raw)
+			if err != nil {
+				invalid[inUSD] = err.Error()
+				continue
+			}
+			*f.value = value
+			continue
+		}
+		// Вызовы прежнего API по-прежнему передают целые микро-USD.
+		value, err := strconv.ParseInt(strings.TrimSpace(params[f.name]), 10, 64)
+		if err != nil {
+			invalid[f.name] = "укажите целое число микро-USD"
+			continue
+		}
+		*f.value = value
+	}
 	for _, f := range []struct {
 		name  string
 		value *float64
@@ -104,9 +161,24 @@ func (s *Server) saveJevPolicy(params map[string]string) error {
 	} {
 		value, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(params[f.name]), ",", "."), 64)
 		if err != nil {
-			return fmt.Errorf("проверьте цены и пороги качества Jev")
+			invalid[f.name] = "укажите число"
+			continue
 		}
 		*f.value = value
 	}
-	return s.eng.SaveJevPolicy(p)
+	if len(invalid) > 0 {
+		return invalid
+	}
+	err := s.eng.SaveJevPolicy(p)
+	var invalidPolicy engine.JevPolicyErrors
+	if !errors.As(err, &invalidPolicy) {
+		return err
+	}
+	for name, message := range invalidPolicy {
+		if mapped := budgetNames[name]; mapped != "" {
+			name = mapped
+		}
+		invalid[name] = message
+	}
+	return invalid
 }

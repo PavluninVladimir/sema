@@ -288,6 +288,10 @@ func replyJSON(w http.ResponseWriter, err error) {
 	ответ := map[string]any{"ок": err == nil}
 	if err != nil {
 		ответ["ошибка"] = err.Error()
+		var invalid formFieldErrors
+		if errors.As(err, &invalid) {
+			ответ["поля"] = invalid
+		}
 	}
 	_ = json.NewEncoder(w).Encode(ответ)
 }
@@ -1317,7 +1321,7 @@ func toField(поле Field) web.Field {
 		Kind: поле.Type, Name: поле.Name, Label: поле.Label, Hint: поле.Hint,
 		Value: поле.Value, Options: поле.Options, Unit: поле.Unit,
 		Immediate: поле.Instant, Min: поле.Min, Max: поле.Max, Step: поле.Step,
-		Tones: поле.Tones, Disabled: поле.Disabled, More: поле.More,
+		Tones: поле.Tones, Disabled: поле.Disabled, More: поле.More, Group: поле.Group,
 	}
 	if поле.Default != nil {
 		п.Default, п.HasDefault = *поле.Default, true
