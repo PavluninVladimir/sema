@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/PavluninVladimir/sema/server/internal/decision"
 )
 
 type jevTransportFunc func(*http.Request) (*http.Response, error)
@@ -80,7 +82,7 @@ func FuzzTypeSafeSpamAnswer(f *testing.F) {
 		if !sent {
 			t.Fatal("подставной HTTP-запрос не был выполнен")
 		}
-		if err == nil && (result.Model == "" || !unit(result.Confidence) || !json.Valid([]byte(answer)) || len(answer) > 64<<10) {
+		if err == nil && (result.Model == "" || !decision.Probability(result.Confidence) || !json.Valid([]byte(answer)) || len(answer) > 64<<10) {
 			t.Fatalf("принят некорректный ответ: %+v", result)
 		}
 	})
