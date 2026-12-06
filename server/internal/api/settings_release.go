@@ -29,7 +29,7 @@ func (s *Server) buildReleaseSettings(doc *Document) {
 		Component{Type: "section", ID: "release-webhook", Title: "Webhook GitHub", Children: []Component{
 			endpoint, state,
 			{Type: "row", Layout: "wide", Subtitle: "Репозиторий", Caption: releaseRepository()},
-			{Type: "row", Layout: "wide", Subtitle: "Установленная сборка", Caption: version.String()},
+			{Type: "row", Layout: "wide", Subtitle: "Установленная версия", Caption: version.String()},
 		}},
 		Component{Type: "form", ID: "release-update", Style: formRows, Fields: []Field{
 			s.settingField(releaseImmediate.Key, "immediate", "Проверять обновление сразу по webhook",

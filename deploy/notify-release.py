@@ -30,8 +30,8 @@ def main():
     })
     with urllib.request.urlopen(request, timeout=15) as response:
         if response.status != 204:
-            raise SystemExit("Сёма не подтвердила извещение.")
-    print("Сёма подтвердила получение извещения.")
+            raise SystemExit("Сёма не подтвердил извещение.")
+    print("Сёма подтвердил получение извещения.")
 
 
 if __name__ == "__main__":

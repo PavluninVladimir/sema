@@ -288,9 +288,9 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 			Actions: []Action{{Action: "confirm_binding", Label: "Это его новое место", Style: "primary",
 				Confirm: "Оригинал остановлен, ящики, папки и адреса служб проверены? После подтверждения Сёма начнёт забирать почту и файлы.", ConfirmOK: "Подтвердить"}}})
 	}
-	// версия сборки — чтобы по присланному журналу или скриншоту было
-	// видно, что за Сёма стоит у человека
-	add(Component{Type: "text", Style: "secondary", Text: "Сборка " + version.String()})
+	// версия — чтобы по присланному журналу или скриншоту было видно, что
+	// за Сёма стоит у человека
+	add(Component{Type: "text", Style: "secondary", Text: "Версия " + version.String()})
 
 	// остаток на счёте: наш журнал знает, что потратило деньги, но про
 	// пополнения ему неоткуда узнать — это спрашивается у провайдера

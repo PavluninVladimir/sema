@@ -11,7 +11,9 @@ COPY . .
 # должно: оно побеждает, и образ с меткой arm64 уносит внутри бинарник
 # x86-64 — на маке это скрывает эмуляция, а на Pi «exec format error».
 ARG TARGETARCH
-ARG VERSION=dev
+# номер считает version.sh на хозяине (make docker): .git в образ не едет;
+# без него сборка покажет «1.0-dev»
+ARG VERSION=
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w -X github.com/PavluninVladimir/sema/server/internal/version.Version=${VERSION}" -o /out/sema ./cmd/sema
 

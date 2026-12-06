@@ -22,7 +22,9 @@ const (
 	releaseSignalDir   = ".release-webhook"
 )
 
-var githubBuildVersion = regexp.MustCompile(`^build-[0-9a-f]{40}$`)
+// releaseVersion — номер выпуска «1.0.3»; прежний вид «build-<коммит>»
+// принимается, чтобы выпуск до смены нумерации не считался подделкой
+var releaseVersion = regexp.MustCompile(`^(?:[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}|build-[0-9a-f]{40})$`)
 var releaseImmediate = store.Careful(store.DefFlag("release.webhook_immediate", true))
 
 type githubReleaseNotice struct {
@@ -52,13 +54,13 @@ func (s *Server) handleGitHubRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	var notice githubReleaseNotice
 	if json.Unmarshal(raw, &notice) != nil || !strings.EqualFold(releaseRepository(), notice.Repository) ||
-		!githubBuildVersion.MatchString(notice.Version) || time.Since(time.Unix(notice.Sent, 0)).Abs() > 10*time.Minute {
+		!releaseVersion.MatchString(notice.Version) || time.Since(time.Unix(notice.Sent, 0)).Abs() > 10*time.Minute {
 		http.Error(w, "неверное извещение о выпуске", http.StatusBadRequest)
 		return
 	}
 	if _, err := s.eng.Store().PutNotification(&store.Notification{
 		Key: "github-release:" + notice.Version, Source: "core", Level: "ok",
-		Title: "На GitHub опубликована сборка Сёмы", Summary: notice.Version, State: store.NotifyOpen,
+		Title: "Опубликована версия Сёмы " + notice.Version, Summary: "выпуск на GitHub", State: store.NotifyOpen,
 	}); err != nil {
 		http.Error(w, "не удалось сохранить извещение", http.StatusServiceUnavailable)
 		return

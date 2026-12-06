@@ -74,15 +74,25 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      VERSION: build-${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
+          # номер выпуска считается по истории main — нужна вся история
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      - name: Номер выпуска
+        run: |
+          VERSION=$(SEMA_RELEASE=1 server/version.sh)
+          if ! printf '%s\n' "$VERSION" | grep -Eqx '[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}'; then
+            echo "Номер выпуска не сложился: «$VERSION»"
+            exit 1
+          fi
+          echo "Выпуск $VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Пакеты Linux amd64 и arm64
         run: |
           make -C server linux pi VERSION="$VERSION"
@@ -116,7 +126,7 @@ jobs:
           fi
           if ! gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Сёма · ${GITHUB_SHA:0:12}" --generate-notes --latest \
+              --title "Сёма $VERSION" --generate-notes --latest \
               dist/sema-linux-amd64.tar.gz dist/sema-linux-arm64.tar.gz dist/sema-update.py dist/SHA256SUMS
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"

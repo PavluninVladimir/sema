@@ -154,7 +154,7 @@ func Make(conf *config.Config, dst string, noFiles bool) error {
 		return err
 	}
 	fmt.Println("копия без ключа неполна: ключ (или фраза восстановления) хранится отдельно от копии — без него секреты, пароли ящиков и ключи моделей не прочитаются")
-	fmt.Printf("копия снята: %s · сборка %s · база %d записей писем, %d файлов в копии, %d только в зеркале · sha256 %s\n",
+	fmt.Printf("копия снята: %s · версия %s · база %d записей писем, %d файлов в копии, %d только в зеркале · sha256 %s\n",
 		dst, inv.Version, inv.Counts["messages"], len(inv.Files), len(inv.MirrorOnly), sum[:12])
 	return nil
 }

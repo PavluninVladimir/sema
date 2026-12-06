@@ -43,6 +43,18 @@ class ReleaseTest(unittest.TestCase):
         asset["digest"] = None
         self.assertRaises(RuntimeError, update.asset_for, release, repository, "arm64")
 
+    def test_numbered_release_is_accepted_and_junk_is_not(self):
+        repository = "example/sema"
+        name = "sema-linux-amd64.tar.gz"
+        for version in ("1.0.3", "2.1.140", VERSION):
+            url = f"https://github.com/{repository}/releases/download/{version}/{name}"
+            asset = {"name": name, "browser_download_url": url, "digest": "sha256:" + "c" * 64}
+            release = {"tag_name": version, "assets": [asset]}
+            self.assertEqual(update.asset_for(release, repository, "amd64"), (url, "c" * 64))
+        for version in ("v1.0.3", "1.0", "1.0.3-dev", "1.0.3/../x", "build-abc"):
+            release = {"tag_name": version, "assets": []}
+            self.assertRaises(RuntimeError, update.asset_for, release, repository, "amd64")
+
     def test_failed_candidate_restores_previous_container(self):
         previous = {"Id": "abc123abc123"}
         states = {

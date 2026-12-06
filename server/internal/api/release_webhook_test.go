@@ -28,7 +28,7 @@ func TestGitHubReleaseWebhook(t *testing.T) {
 	}
 	marker := filepath.Join(signalDir, "request")
 	handler := s.Handler()
-	payload := githubReleaseNotice{"example/sema", "build-" + strings.Repeat("b", 40), time.Now().Unix()}
+	payload := githubReleaseNotice{"example/sema", "1.0.12", time.Now().Unix()}
 
 	post := func(key string, notice githubReleaseNotice, want int) {
 		t.Helper()
