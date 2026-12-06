@@ -147,7 +147,7 @@ func (e *Engine) removeProviderModels(group string, mode providerRemovalMode, se
 	}
 
 	index := slices.IndexFunc(catalog, func(p ProviderConf) bool { return p.Name == group })
-	if index < 0 && len(names) == 0 {
+	if index < 0 && len(names) == 0 && mode == removeMissingModels {
 		return 0, nil
 	}
 	modelsSetting := store.SettingChange{Key: modelsKey, Before: modelsRaw, After: modelsRaw}
@@ -230,7 +230,12 @@ func (e *Engine) removeProviderModels(group string, mode providerRemovalMode, se
 			}
 		}
 	}
-	if err := e.store.ApplyProviderRemoval(changes, secrets...); err != nil {
+	var priceNoticeKey string
+	if mode != removeMissingModels {
+		priceNoticeKey = priceNoticePrefix + group
+		changes = append(changes, e.clearPriceProposal(group)...)
+	}
+	if err := e.store.ApplyProviderRemoval(changes, priceNoticeKey, secrets...); err != nil {
 		return 0, err
 	}
 	for name := range names {

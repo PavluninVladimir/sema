@@ -89,6 +89,8 @@ type PriceCheck struct {
 	Same     int    `json:"same"`
 }
 
+const priceNoticePrefix = "price:"
+
 func priceProposalKey(provider string) string { return "price.proposal." + provider }
 func priceLastKey(provider string) string     { return "price.last." + provider }
 func priceOfferedKey(provider string) string  { return "price.offered." + provider }
@@ -420,7 +422,18 @@ func briefPrice(s string) string {
 // offerPrices — карточка в «Уведомлениях» или тишина: совпало — прежняя
 // карточка про этого провайдера закрывается, а новой нет.
 func (e *Engine) offerPrices(p ProviderConf, prop PriceProposal, res PriceCheck, manual bool) {
-	key := "price:" + p.Name
+	e.modelMu.Lock()
+	var notice *store.Notification
+	defer func() {
+		e.modelMu.Unlock()
+		if notice != nil && notice.ID != 0 {
+			e.deliver(notice)
+		}
+	}()
+	if e.ProviderDisconnected(p.Name) || len(e.providerModelConfs(p.Name)) == 0 {
+		return // проверка началась до удаления или отключения провайдера
+	}
+	key := priceNoticePrefix + p.Name
 	if len(prop.Items) == 0 {
 		_ = e.store.SetSetting(priceProposalKey(p.Name), "")
 		_ = e.store.SetSetting(priceOfferedKey(p.Name), "")
@@ -502,11 +515,38 @@ func (e *Engine) offerPrices(p ProviderConf, prop PriceProposal, res PriceCheck,
 	summary := fmt.Sprintf("Источник: %s · проверено %s. Цены встанут в формате Сёмы; по одной их можно поставить в строке модели. "+
 		"Цена, вписанная вами, пачкой не меняется: она помечена, и заменить её можно только отдельной кнопкой.",
 		prop.Source, whenShortTime(prop.At))
-	_, _ = e.Notify(&store.Notification{
+	notice = &store.Notification{
 		Key: key, Source: "core", Level: "info",
 		Title:   "Цены · " + p.Name + ": " + strings.Join(title, ", "),
 		Summary: summary, Fields: fields, Actions: actions,
-	})
+	}
+	_, _ = e.putNotification(notice)
+}
+
+func (e *Engine) clearPriceProposal(provider string) []store.SettingChange {
+	proposal, offered := priceProposalKey(provider), priceOfferedKey(provider)
+	return []store.SettingChange{
+		{Key: proposal, Before: e.store.Setting(proposal, "")},
+		{Key: offered, Before: e.store.Setting(offered, "")},
+	}
+}
+
+// reconcilePriceNotices закрывает карточки, оставшиеся открытыми в старых версиях.
+func (e *Engine) reconcilePriceNotices() {
+	keys, err := e.store.OpenPriceNotificationKeys()
+	if err != nil {
+		log.Printf("уведомления о ценах: %v", err)
+		return
+	}
+	for _, key := range keys {
+		provider := strings.TrimPrefix(key, priceNoticePrefix)
+		if !e.ProviderDisconnected(provider) && len(e.providerModelConfs(provider)) > 0 {
+			continue
+		}
+		if err := e.store.ApplyProviderRemoval(e.clearPriceProposal(provider), key); err != nil {
+			log.Printf("уведомление о ценах %s: %v", provider, err)
+		}
+	}
 }
 
 // whenShortTime — «30.09 19:20» из RFC3339.
@@ -537,6 +577,8 @@ func (e *Engine) LoadPriceProposal(provider string) (PriceProposal, bool) {
 // пропускается: предложение считалось от старой. Возвращает, сколько цен
 // встало и сколько пропущено.
 func (e *Engine) AcceptPrices(provider, mode string) (applied, skipped int, err error) {
+	e.modelMu.Lock()
+	defer e.modelMu.Unlock()
 	prop, ok := e.LoadPriceProposal(provider)
 	if !ok {
 		return 0, 0, fmt.Errorf("предложения цен по «%s» больше нет — проверьте цены заново", provider)

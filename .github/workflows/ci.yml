@@ -68,9 +68,41 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  e2e-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Собрать образ Playwright со стендом Сёмы
+        run: docker build --file server/tools/ui-audit/Dockerfile --tag sema-e2e server
+      - name: E2E и бюджет задержки в Firefox
+        run: |
+          mkdir -p "$RUNNER_TEMP/sema-e2e"
+          docker run --rm --init --network none \
+            --mount "type=bind,source=$RUNNER_TEMP/sema-e2e,target=/reports" sema-e2e
+      - name: Google Lighthouse на мобильном и настольном профилях
+        run: |
+          docker run --rm --init --network none \
+            --mount "type=bind,source=$RUNNER_TEMP/sema-e2e,target=/reports" sema-e2e lighthouse
+      - name: Передать файлы отчёта пользователю раннера
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/sema-e2e" ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/sema-e2e"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sema-playwright-e2e
+          path: ${{ runner.temp }}/sema-e2e
+          if-no-files-found: ignore
+          retention-days: 7
+
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [server, browser, secrets]
+    needs: [server, browser, secrets, e2e-container]
     runs-on: ubuntu-latest
     concurrency:
       group: publish-sema

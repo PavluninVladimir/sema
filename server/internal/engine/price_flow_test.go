@@ -640,6 +640,84 @@ func TestPriceAPIOpenRouter(t *testing.T) {
 	}
 }
 
+func TestPriceNoticeAfterOpenRouterRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		remove func(*Engine) error
+	}{
+		{"удалить провайдера", func(e *Engine) error { return e.RemoveProviderConnection("OpenRouter") }},
+		{"отключить модели", func(e *Engine) error { _, err := e.RemoveProviderModels("OpenRouter"); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, st := newTestEngine(t, "", nil)
+			p, _ := e.Provider("OpenRouter")
+			if err := e.AddModel(ModelConf{Name: "cheap", Type: "openai", BaseURL: p.BaseURL, Model: "vendor/cheap"}); err != nil {
+				t.Fatal(err)
+			}
+			prop := PriceProposal{Provider: p.Name, Items: []PriceItem{{Model: "cheap", Kind: priceNew, Price: "$0.15 / $0.6 / 1M"}}}
+			res := PriceCheck{New: 1}
+			e.offerPrices(p, prop, res, true)
+			n, ok := st.OpenNotificationByKey("price:OpenRouter")
+			if !ok {
+				t.Fatal("у подключённого OpenRouter нет уведомления")
+			}
+			if err := st.SnoozeNotification(n.ID, time.Now().Add(time.Hour).Format(time.RFC3339)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.Notify(&store.Notification{Key: "price:OpenAI", Title: "Цены OpenAI"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.remove(e); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := st.OpenNotificationByKey(n.Key); ok {
+				t.Error("отложенное уведомление осталось после удаления")
+			}
+			if _, ok := e.LoadPriceProposal(p.Name); ok {
+				t.Error("предложение цен осталось после удаления")
+			}
+			if _, ok := st.OpenNotificationByKey("price:OpenAI"); !ok {
+				t.Error("удалено уведомление другого провайдера")
+			}
+			e.offerPrices(p, prop, res, true) // ответ от проверки, начавшейся до удаления
+			if _, ok := st.OpenNotificationByKey(n.Key); ok {
+				t.Error("запоздавшая проверка вернула уведомление")
+			}
+		})
+	}
+}
+
+func TestPriceNoticeFromAlreadyRemovedProvider(t *testing.T) {
+	e, st := newTestEngine(t, "", nil)
+	p, _ := e.Provider("OpenRouter")
+	// Состояние базы предыдущей версии: провайдер уже отсутствует, карточка ещё открыта.
+	if _, err := e.Notify(&store.Notification{Key: "price:OpenRouter", Title: "Цены OpenRouter"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(priceProposalKey(p.Name), `{"provider":"OpenRouter","items":[{"kind":"new","model":"cheap"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddModel(ModelConf{Name: "kept", Type: "openai", BaseURL: "https://api.openai.com/v1", Model: "kept"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Notify(&store.Notification{Key: "price:OpenAI", Title: "Цены OpenAI"}); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := New(e.conf, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.OpenNotificationByKey("price:OpenRouter"); ok {
+		t.Error("устаревшее уведомление пережило обновление")
+	}
+	if _, ok := restarted.LoadPriceProposal(p.Name); ok {
+		t.Error("устаревшее предложение пережило обновление")
+	}
+	if _, ok := st.OpenNotificationByKey("price:OpenAI"); !ok {
+		t.Error("закрыто уведомление подключённого провайдера")
+	}
+}
+
 func shortName(id string) string {
 	if i := strings.LastIndex(id, "/"); i >= 0 {
 		return id[i+1:]
