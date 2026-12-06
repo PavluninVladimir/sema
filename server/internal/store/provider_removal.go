@@ -1,10 +1,14 @@
 package store
 
-import "fmt"
+import (
+	"database/sql"
+	"fmt"
+	"time"
+)
 
 // ApplyProviderRemoval сохраняет изменение подключения и удаляет его ключи
 // вместе. Before берётся из настроек, по которым движок построил изменения.
-func (s *Store) ApplyProviderRemoval(changes []SettingChange, secrets ...string) error {
+func (s *Store) ApplyProviderRemoval(changes []SettingChange, priceNoticeKey string, secrets ...string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -34,6 +38,14 @@ func (s *Store) ApplyProviderRemoval(changes []SettingChange, secrets ...string)
 			return err
 		}
 	}
+	var closed sql.Result
+	if priceNoticeKey != "" {
+		now := time.Now().Format(time.RFC3339)
+		closed, err = tx.Exec(closeNotificationSQL, NotifyDone, "провайдер отключён", now, now, priceNoticeKey)
+		if err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -41,6 +53,11 @@ func (s *Store) ApplyProviderRemoval(changes []SettingChange, secrets ...string)
 		if change.Before != change.After {
 			s.bumpSetting(change.Key)
 			s.logSettingChange(change)
+		}
+	}
+	if closed != nil {
+		if n, _ := closed.RowsAffected(); n > 0 {
+			s.touch(ScreenNotifications)
 		}
 	}
 	return nil

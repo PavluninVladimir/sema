@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
+	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 // TestBrowserUIAuditStand starts a fresh, loopback-only server for Playwright.
@@ -35,6 +36,13 @@ func TestBrowserUIAuditStand(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.eng.Store().HoldRef(engine.WorkSessionFold, "1", "Тестовая ошибка свёртки"); err != nil {
+		t.Fatal(err)
+	}
+	modelsFixAdd(t, s, engine.ModelConf{Name: "OpenRouter fixture", Type: "openai", BaseURL: "https://openrouter.ai/api/v1", Model: "fixture"})
+	if err := s.eng.SetProviderKey("OpenRouter", "ключ-для-тестового-openrouter"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.eng.Notify(&store.Notification{Key: "price:OpenRouter", Title: "Цены · OpenRouter: новых 1", Level: "info"}); err != nil {
 		t.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", addr)

@@ -12,7 +12,7 @@ func TestProviderRemovalRollsBackOnChangedSettings(t *testing.T) {
 		{Key: "models.json", After: "[]"},
 		{Key: "models_removed", Before: "устарело", After: "[]"},
 	}
-	if err := st.ApplyProviderRemoval(changes, key); err == nil {
+	if err := st.ApplyProviderRemoval(changes, "", key); err == nil {
 		t.Fatal("удаление прошло с устаревшими настройками")
 	}
 	if got := st.Setting("models.json", ""); got != "" {
