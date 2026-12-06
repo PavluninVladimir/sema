@@ -968,7 +968,7 @@ const markupTemplate = `
 {{end}}
 
 {{define "field"}}
-    <div class="field {{if eq .Kind "toggle"}}field-switch{{end}}{{if or (eq .Kind "code") (eq .Kind "chips") (eq .Kind "checks")}} wide-field{{end}}"{{if .AnchorID}} data-hl="f:{{.AnchorID}}"{{end}}>
+    <div class="field {{if eq .Kind "toggle"}}field-switch{{end}}{{if or (eq .Kind "code") (eq .Kind "textarea") (eq .Kind "chips") (eq .Kind "checks")}} wide-field{{end}}"{{if .AnchorID}} data-hl="f:{{.AnchorID}}"{{end}}>
       <label for="fld-{{.AnchorID}}">{{.Label}}{{if .Unit}}, {{.Unit}}{{end}}</label>
       {{template "field-control" .}}
       {{if .Hint}}<div class="hint">{{.Hint}}</div>{{end}}
@@ -1069,6 +1069,8 @@ const markupTemplate = `
         </span>
       {{else if eq .Kind "code"}}
         <textarea id="fld-{{.AnchorID}}" class="code" name="{{.Name}}" rows="16">{{.Value}}</textarea>
+      {{else if eq .Kind "textarea"}}
+        <textarea id="fld-{{.AnchorID}}" class="prose" name="{{.Name}}" rows="8">{{.Value}}</textarea>
       {{else if eq .Kind "secure"}}
         {{/* «показать» — не украшение: в поле пароля macOS не даёт включить
              русскую раскладку, и логин кириллицей не набрать. Пометка

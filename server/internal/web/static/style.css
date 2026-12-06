@@ -1729,6 +1729,8 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
 .heading { min-width: 0; }
 
 .code { font: var(--fs-meta)/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 240px; }
+/* текст для людей — письмо, описание события: шрифт строки, а не кода */
+.prose { font: var(--fs-body)/1.5 var(--font-sans); min-height: 160px; resize: vertical; }
 
 @media (max-width: 720px) {
   button.action.burger, .burger { display: inline-flex; width: 36px; padding: 0; }

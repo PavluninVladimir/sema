@@ -17,6 +17,14 @@ func mailClientLink(page, label string) Action {
 	return Action{Action: "$goto", Target: mailClientScreen + page, Label: label}
 }
 
+// backCrumb — обратный путь строкой над содержимым: «‹ Родитель / здесь».
+// Кнопка «‹ …» в шапке спорила с главным действием экрана за ряд кнопок и
+// на телефоне уезжала под заголовок.
+func backCrumb(target, parent, here string) Component {
+	return Component{Type: "crumb", Title: here,
+		Actions: []Action{{Action: "$goto", Target: target, Label: parent}}}
+}
+
 func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 	doc.Active, doc.Layout = "inbox", "read"
 	doc.Tabs = []Filter{{ID: "inbox", Title: "Письма"}, {ID: mailClientScreen + "folders", Title: "Папки"},
@@ -40,7 +48,12 @@ func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 			return err
 		}
 		if len(list) == 0 {
-			doc.Components = append(doc.Components, emptyState("Здесь пока нет писем", "", "envelope"))
+			// пустое место объясняет себя: что здесь бывает и что сделать
+			why := "Черновик появляется, когда письмо сохранено, но не отправлено. Новое письмо — «Написать» в шапке."
+			if sent {
+				why = "Здесь письма, отправленные из Сёмы. Отправленное из почтовой программы лежит в папке ящика — «Папки»."
+			}
+			doc.Components = append(doc.Components, emptyState("Здесь пока нет писем", why, "envelope"))
 		}
 		for _, draft := range list {
 			doc.Components = append(doc.Components, Component{Type: "row", Subtitle: subjectOr(draft.Subject),
@@ -117,12 +130,14 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft) error 
 		doc.Heading = subjectOr(draft.Subject)
 		doc.Subheading = status
 	} else if status != "" {
-		doc.Components = append(doc.Components, Component{Type: "text", Style: "error", Text: status})
+		// беда отправки — своим блоком над письмом, а не строкой текста
+		doc.Components = append(doc.Components, Component{Type: "alarm", Subtitle: status,
+			Caption: "Письмо могло уйти, а могло и нет: перед повтором сверьте с папкой «Отправленные» ящика"})
 	}
 	if draft.State != "" && draft.State != store.MailDraftEditing {
 		addMailDraftPreview(doc, draft)
 		if draft.CopyState == "saved" {
-			doc.Components = append(doc.Components, Component{Type: "text", Text: "Копия есть в папке ящика"})
+			doc.Components = append(doc.Components, Component{Type: "text", Style: "secondary", Text: "Копия есть в папке ящика"})
 		} else {
 			actions := []Action{{Action: "mail_sent_verify", Target: draft.ID, Label: "Сверить с ящиком"}}
 			if draft.State == store.MailDraftSent && draft.CopyState == "" && !s.eng.MailboxReadOnly(draft.Account) {
@@ -144,7 +159,9 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft) error 
 		if draft.Revision > 0 {
 			addMailDraftPreview(doc, draft)
 		}
-		doc.Components = append(doc.Components, emptyState("Нет ящика для отправки", "Подключите ящик с правом записи.", "envelope"))
+		empty := emptyState("Нет ящика для отправки", "Все ящики только читают или ещё не подключены. Подключите ящик с правом записи.", "envelope")
+		empty.Actions = []Action{{Action: "$goto", Target: mailScreen, Label: "Ящики", Style: "primary"}}
+		doc.Components = append(doc.Components, empty)
 		return nil
 	}
 	account := draft.Account
@@ -156,10 +173,12 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft) error 
 	fields := []Field{
 		{Type: "picker", Name: "account", Label: "От кого", Value: account, Options: accounts},
 		{Type: "text", Name: "to", Label: "Кому", Value: content.To, Hint: "Адреса через запятую"},
-		{Type: "text", Name: "cc", Label: "Копия", Value: content.Cc},
-		{Type: "text", Name: "bcc", Label: "Скрытая копия", Value: content.Bcc},
+		// копия и скрытая копия нужны редко — под «Ещё 2 поля», пока пусты
+		{Type: "text", Name: "cc", Label: "Копия", Value: content.Cc, More: content.Cc == ""},
+		{Type: "text", Name: "bcc", Label: "Скрытая копия", Value: content.Bcc, More: content.Bcc == ""},
 		{Type: "text", Name: "subject", Label: "Тема", Value: draft.Subject},
-		{Type: "code", Name: "body", Label: "Текст", Value: content.Text},
+		// письмо пишут люди: обычный шрифт, а не моноширинный редактор кода
+		{Type: "textarea", Name: "body", Label: "Текст", Value: content.Text},
 	}
 	for i, file := range content.Files {
 		fields = append(fields, Field{Type: "toggle", Name: fmt.Sprintf("keep_%d", i),
@@ -169,11 +188,11 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft) error 
 	doc.Components = append(doc.Components, Component{Type: "form", ID: "mail-editor", Style: "mail-compose", Fields: fields,
 		Submit:  &Action{Action: "mail_draft_save", Target: target, Label: "Сохранить черновик"},
 		Actions: []Action{{Action: "mail_draft_send", Target: target, Label: "Отправить", Style: "primary"}}})
+	// разрушительное — в «···» шапки, а не кнопкой под формой (ux-audit-fixes 8.2)
 	if draft.Revision > 0 {
-		doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
-			{Action: "mail_draft_delete", Target: target, Label: "Удалить черновик",
-				Confirm: "Удалить этот черновик?", Style: "destructive"},
-		}})
+		doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "mail_draft_delete", Target: target,
+			Label: "Удалить черновик…", Confirm: "Удалить этот черновик? Письмо не отправлено, вернуть его будет нельзя.",
+			ConfirmOK: "Удалить", Style: "destructive"})
 	}
 	return nil
 }

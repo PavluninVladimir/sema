@@ -26,10 +26,11 @@ func (s *Server) buildReleaseSettings(doc *Document) {
 		state.Caption, state.Level = "Ожидает настройки службы обновления на хосте", LevelWarn
 	}
 	doc.Components = append(doc.Components,
+		// сначала то, ради чего сюда приходят, — какая версия стоит
+		Component{Type: "row", Layout: "wide", ID: "release-version", Subtitle: "Установленная версия", Caption: version.String()},
 		Component{Type: "section", ID: "release-webhook", Title: "Webhook GitHub", Children: []Component{
 			endpoint, state,
 			{Type: "row", Layout: "wide", Subtitle: "Репозиторий", Caption: releaseRepository()},
-			{Type: "row", Layout: "wide", Subtitle: "Установленная версия", Caption: version.String()},
 		}},
 		Component{Type: "form", ID: "release-update", Style: formRows, Fields: []Field{
 			s.settingField(releaseImmediate.Key, "immediate", "Проверять обновление сразу по webhook",
