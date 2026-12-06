@@ -45,13 +45,17 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      - name: Календарь в Chrome
+        env:
+          SEMA_BROWSER: '1'
+        run: go test ./internal/api -run '^TestBrowserCalendarLocalEvent$' -count=1 -timeout 2m
       - name: Настройки, Telegram и чаты в Chrome
         env:
           SEMA_BROWSER: '1'
         run: |
           command -v google-chrome
           go test ./internal/api -p 1 -count=1 -timeout 8m \
-            -run '^(TestBrowserKarkas(Desktop|Phone|Resize)|TestBrowserTelegramBotWebhookForm|TestBrowserPlusCreatesNewChat|TestBrowserWorkAndSentPhone|TestBrowserTypeSafeProviderWorkflow)$'
+            -run '^(TestBrowserKarkas(Desktop|Phone|Resize)|TestBrowserTelegramBotWebhookForm|TestBrowserPlusCreatesNewChat|TestBrowserWorkAndSentPhone|TestBrowserTypeSafeProviderWorkflow|TestBrowserMailClientDraft)$'
 
   secrets:
     runs-on: ubuntu-latest
@@ -118,7 +122,6 @@ jobs:
           fi
           jq -e --arg version "$VERSION" '.ok and .version == $version' "$smoke_data/health.json"
       - name: Публикация выпуска
-        id: publish
         run: |
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]; then
             echo "Основная ветка уже обновилась, этот запуск пропущен."
@@ -129,10 +132,3 @@ jobs:
               --title "Сёма $VERSION" --generate-notes --latest \
               dist/sema-linux-amd64.tar.gz dist/sema-linux-arm64.tar.gz dist/sema-update.py dist/SHA256SUMS
           fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-      - name: Извещение Сёмы
-        if: steps.publish.outputs.ready == 'true'
-        env:
-          SEMA_RELEASE_WEBHOOK_URL: ${{ vars.SEMA_RELEASE_WEBHOOK_URL }}
-          SEMA_RELEASE_WEBHOOK_SECRET: ${{ secrets.SEMA_RELEASE_WEBHOOK_SECRET }}
-        run: python3 deploy/notify-release.py

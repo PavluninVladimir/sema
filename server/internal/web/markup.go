@@ -794,7 +794,7 @@ const markupTemplate = `
     <div class="not-saved" hidden></div>
   </form>
   {{else}}
-  <form class="form{{if eq .Style "rows"}} rows{{end}}" hx-post="/do" hx-target="#window" hx-swap="innerHTML">
+  <form class="form{{if eq .Style "rows"}} rows{{end}}" {{if eq .Style "mail-compose"}}data-mail-compose hx-post="/do?mail-compose=1" hx-encoding="multipart/form-data"{{else}}hx-post="/do"{{end}} hx-target="#window" hx-swap="innerHTML">
     {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
     {{template "form-fields" .}}
     {{/* снятый флажок браузер не шлёт вовсе: список тумблеров формы
@@ -802,6 +802,7 @@ const markupTemplate = `
     {{with toggleNames .Fields}}<input type="hidden" name="toggles" value="{{.}}">{{end}}
     {{/* ряд кнопок — свой класс, а не right-side строки списка: у того нет
          отступа сверху, и кнопка липла к последнему полю */}}
+    {{if eq .Style "mail-compose"}}<p class="not-saved" role="alert" hidden></p>{{end}}
     <div class="form-actions">
       {{range .Buttons}}<button class="action {{.Kind}}" type="submit" name="_кнопка" value="{{.Action}}|{{.Target}}">{{.Name}}</button>{{end}}
     </div>
@@ -1046,6 +1047,8 @@ const markupTemplate = `
           </label>
           {{end}}
         </div>
+      {{else if eq .Kind "file"}}
+        <input id="fld-{{.AnchorID}}" type="file" name="{{.Name}}" multiple>
       {{else if eq .Kind "picker"}}
         <select id="fld-{{.AnchorID}}" name="{{.Name}}" {{if .Immediate}}hx-post="/do" hx-target="#window" hx-swap="innerHTML" hx-include="closest form"{{end}}>
           {{$val := .Value}}{{range .Options}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}
@@ -1053,6 +1056,8 @@ const markupTemplate = `
       {{else if eq .Kind "toggle"}}
         <input id="fld-{{.AnchorID}}" class="hidden-checkbox" type="checkbox" name="{{.Name}}" value="true" {{if or (eq .Value "on") (eq .Value "true")}}checked{{end}}>
         <label class="field-toggle" for="fld-{{.AnchorID}}" aria-hidden="true"></label>
+      {{else if or (eq .Kind "date") (eq .Kind "time")}}
+        <input id="fld-{{.AnchorID}}" type="{{.Kind}}" name="{{.Name}}" value="{{.Value}}">
       {{else if eq .Kind "timespan"}}
         {{/* окно «с … до …»: два браузерных поля времени. Пусто в обоих —
              «круглые сутки». Приходят двумя параметрами, name_from и

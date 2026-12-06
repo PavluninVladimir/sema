@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/PavluninVladimir/sema/server/internal/secret"
 )
@@ -104,12 +105,28 @@ func (s *Store) SetSecretSetting(key, value string) error {
 	return s.setSetting(key, s.seal(value), true)
 }
 
+func (s *Store) integrationSecretSettings() []struct{ key, label string } {
+	keys := []struct{ key, label string }{{"google.refresh_token", "токен доступа к почте"}}
+	values, _ := s.settingsWithPrefix(calendarAccountPrefix)
+	for key := range values {
+		switch {
+		case strings.HasSuffix(key, ".refresh_token"):
+			keys = append(keys, struct{ key, label string }{key, "токен Google Календаря"})
+		case strings.HasSuffix(key, ".client_secret"):
+			keys = append(keys, struct{ key, label string }{key, "секрет OAuth календаря"})
+		}
+	}
+	return keys
+}
+
 // OpenSecrets — какие секреты лежат открытым текстом. Нужен настройкам,
 // чтобы не обещать защиту, которой нет.
 func (s *Store) OpenSecrets() []string {
 	var out []string
-	if v := s.Setting("google.refresh_token", ""); v != "" && !secret.Encrypted(v) {
-		out = append(out, "токен доступа к почте")
+	for _, setting := range s.integrationSecretSettings() {
+		if v := s.Setting(setting.key, ""); v != "" && !secret.Encrypted(v) {
+			out = append(out, setting.label)
+		}
 	}
 	for _, c := range s.mailConfs() {
 		if c == nil {
@@ -135,7 +152,10 @@ func (s *Store) OpenSecrets() []string {
 
 // SecretCounts — сколько секретов хранится и сколько из них закрыто.
 func (s *Store) SecretCounts() (total, sealed int) {
-	values := []string{s.Setting("google.refresh_token", "")}
+	var values []string
+	for _, setting := range s.integrationSecretSettings() {
+		values = append(values, s.Setting(setting.key, ""))
+	}
 	for _, c := range s.mailConfs() {
 		if c != nil {
 			values = append(values, c.Password, c.Secret)
@@ -164,11 +184,13 @@ func (s *Store) EncryptExistingSecrets() (int, error) {
 		return 0, nil
 	}
 	n := 0
-	if v := s.Setting("google.refresh_token", ""); v != "" && !secret.Encrypted(v) {
-		if err := s.SetSecretSetting("google.refresh_token", v); err != nil {
-			return n, err
+	for _, setting := range s.integrationSecretSettings() {
+		if v := s.Setting(setting.key, ""); v != "" && !secret.Encrypted(v) {
+			if err := s.SetSecretSetting(setting.key, v); err != nil {
+				return n, err
+			}
+			n++
 		}
-		n++
 	}
 	for account, c := range s.mailConfs() {
 		if c == nil {
@@ -238,12 +260,14 @@ func (s *Store) RotateKey(fresh *secret.Box) error {
 	}
 	type item struct{ key, plain string }
 	var plains []item
-	if v := s.Setting("google.refresh_token", ""); v != "" {
-		out := s.open(v)
-		if out == "" && secret.Encrypted(v) {
-			return fmt.Errorf("текущие секреты не читаются — проверьте ключ, с которым запущен сервер")
+	for _, setting := range s.integrationSecretSettings() {
+		if v := s.Setting(setting.key, ""); v != "" {
+			out := s.open(v)
+			if out == "" && secret.Encrypted(v) {
+				return fmt.Errorf("текущие секреты не читаются — проверьте ключ, с которым запущен сервер")
+			}
+			plains = append(plains, item{setting.key, out})
 		}
-		plains = append(plains, item{"google.refresh_token", out})
 	}
 	confs := map[string]*MailConf{}
 	for account := range s.mailConfs() {

@@ -2170,6 +2170,23 @@ document.body.addEventListener('htmx:after:swap', () => {
   if (field) sema.field(field);
 });
 
+// При ошибке сохранения календаря введённые поля остаются в редакторе.
+document.body.addEventListener('htmx:before:swap', (event) => {
+  const request = event.detail?.ctx;
+  const form = request?.sourceElement?.closest?.('form');
+  const save = form?.querySelector('button[value^="calendar_save|"]');
+  if (!save || request.response?.status !== 422) return;
+  event.preventDefault();
+  let status = form.querySelector('[role="alert"]');
+  if (!status) {
+    status = document.createElement('p');
+    status.className = 'not-saved';
+    status.setAttribute('role', 'alert');
+    save.closest('.form-actions').before(status);
+  }
+  status.textContent = request.text.trim();
+});
+
 // текущий экран уходит с каждым запросом заголовком: htmx 4 не шлёт ничего
 // про экран сам, а без него сервер после действия не знает, куда вернуть,
 // и падал на «Почту»
@@ -2208,6 +2225,17 @@ document.body.addEventListener('htmx:response:error', (evt) => {
   // чужого браузера, у которого сессию отозвали, дотянуться больше нечем
   // (offline-snapshot 4.4)
   goToLogin();
+});
+
+// Сообщение об ошибке сохраняет поля редактора и выбранные файлы.
+document.body.addEventListener('htmx:before:swap', (event) => {
+  const request = event.detail?.ctx;
+  const form = request?.sourceElement?.closest?.('[data-mail-compose]');
+  if (!form || request.response?.status !== 422) return;
+  event.preventDefault();
+  const status = form.querySelector('[role="alert"]');
+  status.textContent = request.text.trim();
+  status.hidden = false;
 });
 
 // Версия сборки оболочки: подставляется сервером при отдаче файла. Ответ

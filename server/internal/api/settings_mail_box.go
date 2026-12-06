@@ -55,6 +55,10 @@ func (s *Server) buildMailBox(doc *Document, accounts []config.Mail, name, tab s
 		s.mailSend(add, acc.Name, conf)
 	case mailTabFolders:
 		s.mailFoldersTab(add, acc.Name, conf)
+	case mailTabSync:
+		if err := s.buildMailSync(doc, acc, conf); err != nil {
+			return err
+		}
 	case mailTabKeep:
 		s.mailKeep(add, acc.Name, conf)
 	default:
@@ -76,6 +80,7 @@ func (s *Server) mailBoxTabs(name string, c *store.MailConf) []innerTab {
 		{ID: mailTabSend, Name: "Отправка"},
 		{ID: mailTabFolders, Name: "Папки"},
 		{ID: mailTabKeep, Name: "Хранение"},
+		{ID: mailTabSync, Name: "Синхронизация"},
 	}
 	// на «Папках» смотреть есть что, когда Сёма разбирает ярлыки Gmail зря или
 	// архив указывает на ярлык: перенос туда ничего не делает

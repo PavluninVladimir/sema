@@ -1,8 +1,10 @@
 package mail
 
 import (
+	"encoding/base64"
 	"io"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net/mail"
 	"strings"
@@ -137,5 +139,53 @@ func TestTrailingSpaceIsEncoded(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "строка с хвостом   \r\n") {
 		t.Errorf("хвостовой пробел потерян: %q", body)
+	}
+}
+
+func TestOutgoingMIMEAndBlindCopy(t *testing.T) {
+	m := Message{From: "from@example.test", To: []string{"to@example.test"},
+		Cc: []string{"cc@example.test"}, Bcc: []string{"hidden@example.test"},
+		Subject: strings.Repeat("Привет ", 70), Text: "Письмо с файлом",
+		Files: []OutgoingFile{{Name: "счёт.txt", Data: []byte("содержимое файла")}}}
+	data, err := Build(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := mail.ReadMessage(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), m.Bcc[0]) || len(m.Recipients()) != 3 {
+		t.Fatalf("скрытая копия попала не туда: %s, %v", data, m.Recipients())
+	}
+	for _, line := range strings.Split(string(data), "\r\n") {
+		if len(line) > 998 {
+			t.Fatalf("строка MIME длиннее 998 байт: %d", len(line))
+		}
+	}
+	kind, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || kind != "multipart/mixed" {
+		t.Fatalf("неверный MIME: %q, %v", kind, err)
+	}
+	reader := multipart.NewReader(msg.Body, params["boundary"])
+	part, err := reader.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(part)
+	if err != nil || string(body) != m.Text {
+		t.Fatalf("текст: %q, %v", body, err)
+	}
+	part, err = reader.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = io.ReadAll(base64.NewDecoder(base64.StdEncoding, part))
+	if err != nil || part.FileName() != m.Files[0].Name || string(data) != string(m.Files[0].Data) {
+		t.Fatalf("вложение: %q, %q, %v", part.FileName(), data, err)
+	}
+	m.Subject = "Письмо\r\nBcc: extra@example.test"
+	if _, err := Build(m); err == nil {
+		t.Fatal("перевод строки в заголовке принят")
 	}
 }

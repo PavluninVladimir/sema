@@ -1653,6 +1653,7 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
    когда проверяла почту, кем думает, что разбирает прямо сейчас */
 .footer { font-size: var(--fs-meta); color: var(--text-muted); padding: 12px 9px 0; margin-top: auto; }
 .footer .line { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.footer .line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .footer .bar { height: 3px; border-radius: 2px; background: var(--border); margin-top: 6px; }
 .footer .bar .fill { height: 100%; border-radius: 2px; background: var(--accent); }
 

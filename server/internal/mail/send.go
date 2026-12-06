@@ -13,9 +13,11 @@ package mail
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
 
@@ -32,6 +34,9 @@ type SMTPConf struct {
 	// первого байта. Порт сам по себе не приказ: бывают и другие.
 	StartTLS bool
 }
+
+// ErrSMTPUnknown означает, что сервер мог принять письмо.
+var ErrSMTPUnknown = errors.New("SMTP не подтвердил результат отправки")
 
 // Send — письмо в SMTP. Сроки жёсткие: висящее соединение к почтовому
 // серверу задерживает очередь Сёмы целиком.
@@ -63,6 +68,10 @@ func Send(conf SMTPConf, from string, to []string, msg []byte) error {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Minute))
 	defer conn.Close()
 
+	return sendSMTP(conn, conf, from, to, msg)
+}
+
+func sendSMTP(conn net.Conn, conf SMTPConf, from string, to []string, msg []byte) error {
 	c, err := smtp.NewClient(conn, conf.Host)
 	if err != nil {
 		return fmt.Errorf("SMTP: %w", err)
@@ -94,13 +103,21 @@ func Send(conf SMTPConf, from string, to []string, msg []byte) error {
 		return fmt.Errorf("DATA: %w", err)
 	}
 	if _, err := w.Write(msg); err != nil {
-		_ = w.Close()
+		// Закрытие DATA отправляет серверу точку. При обрыве записи
+		// закрываем соединение без подтверждения неполного письма.
 		return fmt.Errorf("передача письма: %w", err)
 	}
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("конец письма: %w", err)
+		var reply *textproto.Error
+		if errors.As(err, &reply) && reply.Code >= 400 && reply.Code < 600 {
+			return fmt.Errorf("сервер отклонил письмо: %w", err)
+		}
+		return fmt.Errorf("%w: %v", ErrSMTPUnknown, err)
 	}
-	return c.Quit()
+	// Ответ на DATA подтверждает приём. Ошибка QUIT уже не меняет его.
+	_ = conn.SetDeadline(time.Now().Add(time.Second))
+	_ = c.Quit()
+	return nil
 }
 
 // ToDrafts — положить письмо в папку черновиков ящика по IMAP. Ничего не
@@ -147,4 +164,49 @@ func (s *Session) DraftsFolder() string {
 		}
 	}
 	return ""
+}
+
+// SentCopy ищет уже сохранённое письмо по точному Message-ID в реальной папке.
+func (s *Session) SentCopy(id string) (folder string, found bool, err error) {
+	boxes, err := s.Mailboxes()
+	if err != nil {
+		return "", false, err
+	}
+	folder = SpecialFolder(boxes, imap.MailboxAttrSent, "Sent", "Sent Items", "Отправленные", "Исходящие")
+	if folder == "" {
+		return "", false, fmt.Errorf("папка отправленных не найдена")
+	}
+	if _, err := s.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+		return folder, false, err
+	}
+	foundUIDs, err := s.c.UIDSearch(&imap.SearchCriteria{
+		Header: []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: strings.Trim(id, "<>")}},
+	}, nil).Wait()
+	if err != nil {
+		return folder, false, err
+	}
+	for _, uid := range foundUIDs.AllUIDs() {
+		entry, ok, err := s.selectedFolderEntry(uint32(uid))
+		if err != nil {
+			return folder, false, err
+		}
+		if ok && strings.Trim(entry.MessageID, "<>") == strings.Trim(id, "<>") {
+			return folder, true, nil
+		}
+	}
+	return folder, false, nil
+}
+
+// AppendSentCopy сохраняет подтверждённое SMTP-письмо в папке ящика.
+func (s *Session) AppendSentCopy(folder string, raw []byte) error {
+	cmd := s.c.Append(folder, int64(len(raw)), &imap.AppendOptions{Flags: []imap.Flag{imap.FlagSeen}})
+	if _, err := cmd.Write(raw); err != nil {
+		_ = cmd.Close()
+		return err
+	}
+	if err := cmd.Close(); err != nil {
+		return err
+	}
+	_, err := cmd.Wait()
+	return err
 }

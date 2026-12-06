@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,14 +19,17 @@ import (
 )
 
 const (
-	releaseWebhookPath = "/api/webhooks/github-release"
-	releaseSignalDir   = ".release-webhook"
+	releaseWebhookPath  = "/api/webhooks/github-release"
+	releaseSignalDir    = ".release-webhook"
+	releaseScheduleFile = ".release-schedule-minutes"
 )
 
 // releaseVersion — номер выпуска «1.0.3»; прежний вид «build-<коммит>»
 // принимается, чтобы выпуск до смены нумерации не считался подделкой
 var releaseVersion = regexp.MustCompile(`^(?:[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}|build-[0-9a-f]{40})$`)
 var releaseImmediate = store.Careful(store.DefFlag("release.webhook_immediate", true))
+var releaseSchedule = store.Careful(store.DefFlag("release.schedule", true))
+var releaseInterval = store.Careful(store.DefPositive("release.schedule_minutes", 15, 1, 1440))
 
 type githubReleaseNotice struct {
 	Repository string `json:"repository"`
@@ -40,7 +44,7 @@ func (s *Server) handleGitHubRelease(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 128<<10))
 	if err != nil {
 		http.Error(w, "неверное извещение о выпуске", http.StatusBadRequest)
 		return
@@ -52,10 +56,13 @@ func (s *Server) handleGitHubRelease(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	var notice githubReleaseNotice
-	if json.Unmarshal(raw, &notice) != nil || !strings.EqualFold(releaseRepository(), notice.Repository) ||
-		!releaseVersion.MatchString(notice.Version) || time.Since(time.Unix(notice.Sent, 0)).Abs() > 10*time.Minute {
+	notice, err := decodeGitHubRelease(r.Header.Get("X-GitHub-Event"), raw)
+	if err != nil {
 		http.Error(w, "неверное извещение о выпуске", http.StatusBadRequest)
+		return
+	}
+	if notice.Version == "" {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if _, err := s.eng.Store().PutNotification(&store.Notification{
@@ -72,6 +79,103 @@ func (s *Server) handleGitHubRelease(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func decodeGitHubRelease(event string, raw []byte) (githubReleaseNotice, error) {
+	var notice githubReleaseNotice
+	if event == "" {
+		// Временная совместимость с отправителями из старых выпусков.
+		if json.Unmarshal(raw, &notice) != nil || !strings.EqualFold(releaseRepository(), notice.Repository) ||
+			!releaseVersion.MatchString(notice.Version) || time.Since(time.Unix(notice.Sent, 0)).Abs() > 10*time.Minute {
+			return githubReleaseNotice{}, errors.New("неверный формат предыдущего отправителя")
+		}
+		return notice, nil
+	}
+	var payload struct {
+		Action     string
+		Repository struct {
+			FullName string `json:"full_name"`
+		}
+		Release struct {
+			TagName           string    `json:"tag_name"`
+			PublishedAt       time.Time `json:"published_at"`
+			Draft, Prerelease bool
+		}
+	}
+	if json.Unmarshal(raw, &payload) != nil ||
+		!strings.EqualFold(payload.Repository.FullName, releaseRepository()) {
+		return notice, errors.New("неверный репозиторий")
+	}
+	if event == "ping" || event == "release" && payload.Action != "published" {
+		return notice, nil
+	}
+	if event != "release" || payload.Release.Draft || payload.Release.Prerelease ||
+		!releaseVersion.MatchString(payload.Release.TagName) ||
+		time.Since(payload.Release.PublishedAt).Abs() > 10*time.Minute {
+		return notice, errors.New("неподходящий выпуск")
+	}
+	return githubReleaseNotice{Repository: payload.Repository.FullName, Version: payload.Release.TagName,
+		Sent: payload.Release.PublishedAt.Unix()}, nil
+}
+
+func (s *Server) writeReleaseSchedule(enabled bool, minutes int) error {
+	if !enabled {
+		minutes = 0
+	}
+	dir := s.eng.DataDir()
+	file, err := os.CreateTemp(dir, ".release-schedule-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.WriteString(strconv.Itoa(minutes) + "\n")
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), filepath.Join(dir, releaseScheduleFile))
+}
+
+func (s *Server) saveReleaseSettings(req actionRequest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	params := []settingParam{
+		{"immediate", releaseImmediate.Key, "немедленная проверка обновления"},
+		{"scheduled", releaseSchedule.Key, "проверка обновлений по расписанию"},
+		{"interval", releaseInterval.Key, "интервал проверки обновлений"},
+	}
+	scheduled, hasScheduled := req.Params["scheduled"]
+	interval, hasInterval := req.Params["interval"]
+	if !hasScheduled && !hasInterval {
+		return s.saveSettings(req, params...)
+	}
+	st := s.eng.Store()
+	enabled, minutes := st.SettingFlag(releaseSchedule), st.SettingInt(releaseInterval)
+	if hasScheduled {
+		value, err := releaseSchedule.Check(scheduled)
+		if err != nil {
+			return err
+		}
+		enabled = value == "1"
+	}
+	if hasInterval {
+		value, err := releaseInterval.Check(interval)
+		if err != nil {
+			return err
+		}
+		minutes, _ = strconv.Atoi(value)
+	}
+	if immediate, ok := req.Params["immediate"]; ok {
+		if _, err := releaseImmediate.Check(immediate); err != nil {
+			return err
+		}
+	}
+	if err := s.writeReleaseSchedule(enabled, minutes); err != nil {
+		return err
+	}
+	if err := s.saveSettings(req, params...); err != nil {
+		return errors.Join(err, s.writeReleaseSchedule(st.SettingFlag(releaseSchedule), st.SettingInt(releaseInterval)))
+	}
+	return nil
 }
 
 func releaseRepository() string {

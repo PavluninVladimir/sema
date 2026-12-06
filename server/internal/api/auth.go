@@ -1607,12 +1607,12 @@ var limitedActions = map[string]bool{
 
 func adminSettingsScreen(screen string) bool {
 	screen, _ = splitHighlight(screen)
-	return strings.HasPrefix(screen, accessScreen) || strings.HasPrefix(screen, wechatScreen) ||
+	return strings.HasPrefix(screen, mailClientScreen) || strings.HasPrefix(screen, accessScreen) || strings.HasPrefix(screen, wechatScreen) ||
 		strings.HasPrefix(screen, maxScreen) || strings.HasPrefix(screen, botsScreen) || screen == watchScreen+"~"+workTabUpdates
 }
 
 func (s *Server) allowScreen(w http.ResponseWriter, r *http.Request, screen string) bool {
-	if adminSettingsScreen(screen) && !s.mayAdmin(r) {
+	if (isCalendarScreen(screen) || strings.HasPrefix(screen, "account-sync:") || isMailSyncScreen(screen) || adminSettingsScreen(screen)) && !s.mayAdmin(r) {
 		http.Error(w, "экран доступа открыт только хозяину", http.StatusForbidden)
 		return false
 	}

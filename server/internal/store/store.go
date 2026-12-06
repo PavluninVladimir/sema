@@ -120,7 +120,13 @@ func OpenReadOnly(path string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) migrate() error {
+	if _, err := s.db.Exec(mailDraftSchema); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(mailJevSchema); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(calendarSchema); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`
@@ -1157,6 +1163,10 @@ ORDER BY date DESC LIMIT ?`, StatusArchived, limit)
 
 func (s *Store) Message(id int64) (*Message, error) {
 	return scanOne(s.db.QueryRow(selectMsg+` WHERE id = ?`, id))
+}
+
+func (s *Store) MailboxMessage(account, messageID string) (*Message, error) {
+	return scanOne(s.db.QueryRow(selectMsg+` WHERE account = ? AND message_id = ?`, account, messageID))
 }
 
 // ByStatus — письма статуса из всех ящиков. о — отсев этой сборки; nil — не

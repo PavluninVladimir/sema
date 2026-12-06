@@ -76,7 +76,8 @@ const (
 	mailTabConn    = "conn"    // ящик: Подключение — вход по IMAP
 	mailTabSend    = "send"    // ящик: Отправка — SMTP: другое полномочие, другая вкладка
 	mailTabFolders = "folders" // ящик: Папки — куда складывает и в какие заходит
-	mailTabKeep    = "keep"    // ящик: Хранение — когда стирает с почтового сервера
+	mailTabSync    = "sync"
+	mailTabKeep    = "keep" // ящик: Хранение — когда стирает с почтового сервера
 )
 
 // mailBoxTab — вкладка ящика по хвосту адреса: каноническая («» у первой) и
@@ -85,7 +86,7 @@ func mailBoxTab(tab string) (string, bool) {
 	switch tab {
 	case "", mailTabWork:
 		return "", true
-	case mailTabConn, mailTabSend, mailTabFolders, mailTabKeep:
+	case mailTabConn, mailTabSend, mailTabFolders, mailTabKeep, mailTabSync:
 		return tab, true
 	}
 	return "", false

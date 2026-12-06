@@ -900,7 +900,8 @@ func (s *Server) buildMessage(doc *Document, msgID int64, want map[int64]bool) e
 	doc.Layout = "read"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 	id := strconv.FormatInt(m.ID, 10)
-	actions := []Action{{Action: "$goto", Target: "inbox", Label: "‹ Разбор"}}
+	actions := []Action{{Action: "$goto", Target: "inbox", Label: "‹ Разбор"},
+		calendarLink("calendar:from-mail~"+id, "Создать событие")}
 	// «Разобраться» — вопрос про это письмо, не пересказывая его своими
 	// словами в общем чате. Разговор один на письмо: заведён — открываем
 	if чат := s.eng.MessageChatID(m.ID); чат > 0 {
@@ -972,7 +973,14 @@ func (s *Server) buildMessage(doc *Document, msgID int64, want map[int64]bool) e
 
 	// ответ. По умолчанию Сёма кладёт его в «Черновики» ящика и ничего не
 	// отправляет: черновик отменяем, отправленное письмо — нет
-	add(s.messageReply(m))
+	if !s.eng.MailboxReadOnly(m.Account) {
+		add(Component{Type: "button", ID: "mail-reply-actions", Actions: []Action{
+			mailClientLink("reply~"+id, "Ответить"),
+			mailClientLink("all~"+id, "Ответить всем"),
+			mailClientLink("forward~"+id, "Переслать"),
+		}})
+		add(s.messageReply(m))
+	}
 
 	if len(thread) > 1 {
 		add(s.messageThread(m, thread, bodies, want))
