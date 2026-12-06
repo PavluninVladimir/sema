@@ -104,6 +104,17 @@ func (e *Engine) GatewayUpstream() string {
 	return net.JoinHostPort(host, port)
 }
 
+// GatewayH2C — можно ли шлюзу держать постоянное соединение и пускать по
+// нему все запросы разом (HTTP/2 без своего шифрования внутри TLS потока).
+// Решение 10 изменения agent-gateway: на каждый запрос шлюз просил новый
+// поток, Сёма звонил заново, и пустой ответ шёл через шлюз 0,44–2,9 с
+// против 15–40 мс в домашней сети. h2c понимает свой HTTP-порт Сёмы
+// (api.Serve); адрес внутри, переопределённый настройкой, может вести к
+// тому, кто HTTP/2 не понимает, — тогда шлюз работает по-старому.
+func (e *Engine) GatewayH2C() bool {
+	return strings.TrimSpace(e.store.SettingText(gatewayUpDef)) == ""
+}
+
 // GatewayMaxStreams — потолок одновременных потоков. Браузер открывает их
 // пачкой, а каждый — своё соединение до шлюза: без потолка страница с
 // десятком картинок выедала бы дескрипторы.
@@ -297,8 +308,12 @@ func (e *Engine) dialGatewayOnce(ctx context.Context, addr string) error {
 // gatewayAsk — что шлюз вправе попросить у Сёмы. Список закрытый:
 // открыть поток и ничего больше.
 func (e *Engine) gatewayAsk(ctx context.Context, agent, what string, params json.RawMessage) (any, error) {
-	if what != "поток" {
-		return nil, fmt.Errorf("Сёма не отвечает на «%s.%s»: шлюзу доступен только поток", CanGateway, what)
+	switch what {
+	case "умения":
+		return map[string]any{"h2c": e.GatewayH2C()}, nil
+	case "поток":
+	default:
+		return nil, fmt.Errorf("Сёма не отвечает на «%s.%s»: шлюзу доступны поток и умения", CanGateway, what)
 	}
 	var p struct {
 		Stream string `json:"поток"`
