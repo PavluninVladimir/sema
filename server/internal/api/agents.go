@@ -22,6 +22,9 @@ func stayOnAgents(req actionRequest, def string) string {
 }
 
 func (s *Server) agentsActions(req actionRequest) (string, error) {
+	if to, err := s.agentUpdateActions(req); err != errUnhandled {
+		return to, err
+	}
 	st := s.eng.Store()
 	switch req.Action {
 	case "copy_root_fp":
@@ -43,7 +46,9 @@ func (s *Server) agentsActions(req actionRequest) (string, error) {
 				role = engine.AgentRole(a)
 			}
 		}
-		code, err := s.eng.NewInvite(name, role)
+		// режим обновления — из формы приглашения; «Новое приглашение» из
+		// строки агента его не передаёт, и прежний режим агента остаётся
+		code, err := s.eng.NewInviteMode(name, role, req.Params["update"])
 		if err != nil {
 			return "", err
 		}

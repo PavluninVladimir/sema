@@ -338,6 +338,10 @@ func (l *link) read(parent context.Context, e *Engine, name string) {
 					return
 				}
 				e.noteCapabilities(name, p.Can)
+				e.noteAgentVersion(name, p.Version)
+				// об обновлении — сразу после знакомства и своей горутиной:
+				// ответ придёт по этому же проводу, а читает его этот цикл
+				go e.agentUpdateOnHello(ctx, name)
 			}
 			e.store.TouchAgent(name)
 		case msg.Method == "ping":

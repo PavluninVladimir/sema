@@ -28,11 +28,23 @@ type fakeAgent struct {
 	silent  atomic.Bool  // принимает вызовы и молчит: так проверяется обрыв
 	reply   atomic.Value // что отвечать на «код.место»: map[string]any
 	replies chan []byte  // ответы Сёмы на вопросы самого агента
+	// update — ответ на «обновление.*»: func(method, params) any;
+	// fakeRPCError в ответе уходит ошибкой, как у настоящего агента
+	update atomic.Value
 }
+
+// fakeRPCError — ответить ошибкой JSON-RPC.
+type fakeRPCError string
 
 // dialAgent поднимает приёмник Сёмы на свободном порту, входит по
 // приглашению и соединяется с выданным сертификатом.
 func dialAgent(t *testing.T, e *Engine, name string, can []string) *fakeAgent {
+	t.Helper()
+	return dialAgentWith(t, e, name, can, "")
+}
+
+// dialAgentWith — то же с режимом обновления в приглашении.
+func dialAgentWith(t *testing.T, e *Engine, name string, can []string, updateMode string) *fakeAgent {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -47,7 +59,7 @@ func dialAgent(t *testing.T, e *Engine, name string, can []string) *fakeAgent {
 	t.Cleanup(cancel)
 	go func() { _ = e.ServeAgents(ctx) }()
 
-	code, err := e.NewInvite(name, RoleResident)
+	code, err := e.NewInviteMode(name, RoleResident, updateMode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +131,15 @@ func (a *fakeAgent) serve() {
 		}
 		if v := a.reply.Load(); v != nil && msg.Method == "код.место" {
 			result = v
+		}
+		if f, ok := a.update.Load().(func(string, json.RawMessage) any); ok && strings.HasPrefix(msg.Method, "обновление.") {
+			result = f(msg.Method, msg.Params)
+		}
+		if why, ok := result.(fakeRPCError); ok {
+			out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID,
+				"error": map[string]any{"code": -32601, "message": string(why)}})
+			fmt.Fprintf(a.conn, "Content-Length: %d\r\n\r\n%s", len(out), out)
+			continue
 		}
 		out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
 		fmt.Fprintf(a.conn, "Content-Length: %d\r\n\r\n%s", len(out), out)

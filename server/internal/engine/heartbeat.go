@@ -111,6 +111,11 @@ var builtinTasks = []store.Task{
 	{Title: "Ждут ответа в Telegram", System: WorkerTGWait, Enabled: true, Sort: 77,
 		Schedule: "каждые 5 мин",
 		Prompt:   "Смотрит, где собеседник написал, а ответа нет: поднимает уведомление и повышает уровень, пока молчание тянется. Сама за человека не отвечает"},
+	{Title: "Обновления агентов", System: WorkerAgentUpdates, Enabled: true, Sort: 75,
+		Schedule: "каждый час",
+		Prompt: "Спрашивает агентов на связи, какой выпуск они нашли на GitHub (проверяют они сами, раз в шесть часов). " +
+			"Новый выпуск — карточка с кнопкой «Обновить» или, если у агента режим «сам», установка сразу. " +
+			"Ставит агент: только последний выпуск, со сверкой суммы и возвратом прежней версии, если новая не поднялась"},
 	{Title: "Сведение памяти", System: WorkerMemory, Enabled: true, Sort: 70,
 		Schedule: "каждый час",
 		Prompt:   "Закрывает замолчавшие сессии, делает кристаллы, извлекает граф, сливает дубли и удаляет истёкшее — ролью «Память»"},
@@ -335,6 +340,8 @@ func (e *Engine) runTask(ctx context.Context, t *store.Task) {
 		result = e.updatePass(ctx)
 	case WorkerNightShift:
 		result = e.nightShiftPass(ctx)
+	case WorkerAgentUpdates:
+		result = e.agentUpdatesPass(ctx)
 	case WorkerModuleEvents:
 		result = e.moduleEventsPass(ctx)
 	case WorkerPulse:

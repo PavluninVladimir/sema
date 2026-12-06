@@ -232,6 +232,7 @@ func (s *Server) agentOverview(add func(Component), a *store.Agent, links map[st
 			Actions: []Action{{Action: "$goto", Target: "memory~areas", Label: "Области памяти"}}})
 	}
 	add(Component{Type: "section", ID: "agent-facts", Children: rows})
+	s.agentUpdateSection(add, a, live)
 
 	// ---- опасное: внизу своей карточкой, с вопросом ----
 	var danger []Component
