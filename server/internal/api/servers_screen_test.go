@@ -152,7 +152,8 @@ func TestServersListRowsAreThin(t *testing.T) {
 	doc := serverDoc(t, s, serversScreen)
 	var machines *Component
 	for i := range doc.Components {
-		if doc.Components[i].Type == "section" && strings.HasPrefix(doc.Components[i].Title, "Машины") {
+		// раздел без заголовка: «Машины N» говорит вкладка (ux-audit-fixes 8.3)
+		if doc.Components[i].Type == "section" && doc.Components[i].ID == "servers-hosts" {
 			machines = &doc.Components[i]
 		}
 	}

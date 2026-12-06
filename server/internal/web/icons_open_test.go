@@ -122,8 +122,10 @@ func TestIconsServedLikeShell(t *testing.T) {
 		if !strings.Contains(etag, Build()) {
 			t.Errorf("%s: отпечаток не привязан к сборке: %q", c.path, etag)
 		}
-		if w.Header().Get("Cache-Control") != "no-cache" {
-			t.Errorf("%s: правила кэша не как у оболочки: %q", c.path, w.Header().Get("Cache-Control"))
+		// значки хранятся неделю, как шрифты (ux-audit-fixes 9.5): ETag
+		// сборки остаётся, и после недели браузер переспрашивает по нему
+		if w.Header().Get("Cache-Control") != "public, max-age=604800" {
+			t.Errorf("%s: значок не кэшируется неделю: %q", c.path, w.Header().Get("Cache-Control"))
 		}
 		if c.width > 0 {
 			if w.Header().Get("Content-Encoding") != "" {

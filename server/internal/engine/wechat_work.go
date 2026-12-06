@@ -71,7 +71,7 @@ func (e *Engine) runWeChatWork(ctx context.Context, w store.WeChatWork) string {
 	if err != nil {
 		_, _ = e.store.PutNotification(&store.Notification{
 			Key: "wechat-automation:" + w.Mode, Source: "core", Level: "warn",
-			Title:   "Не удалось ответить через WeChat",
+			Title:   "WeChat: ответ не ушёл",
 			Summary: "Проверьте доверенную модель и состояние WeChat. Сёма не повторяет отправку с неопределённым результатом.",
 			Actions: []store.NotifyAction{{Label: "Открыть WeChat", Kind: "goto", Ref: "settings:wechat"}},
 		})

@@ -136,6 +136,10 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	}
 	// «$selected» — групповое действие над отмеченными строками: браузер
 	// присылает их поле «выбрано» столько раз, сколько отмечено
+	if rest, ok := strings.CutPrefix(req.Target, "$except"); ok {
+		req.Target = strings.TrimPrefix(rest, ":")
+		req.Params["except"] = strings.Join(r.Form["выбрано"], ",")
+	}
 	if req.Target == "$selected" {
 		req.Target = strings.Join(r.Form["выбрано"], ",")
 		if req.Target == "" {
@@ -354,6 +358,15 @@ func clearFragmentSearch(cs []Component) {
 	}
 }
 
+// toStatus — капсула состояния у заголовка; без уровня капсулы нет: цвет
+// без слова и слово без цвета одинаково непонятны.
+func toStatus(b *Badge) *web.Pill {
+	if b == nil || b.Text == "" || b.Level == "" {
+		return nil
+	}
+	return &web.Pill{Text: b.Text, Level: b.Level}
+}
+
 func toScreen(d *Document) web.Screen {
 	if d.Searchable {
 		clearFragmentSearch(d.Components)
@@ -361,6 +374,7 @@ func toScreen(d *Document) web.Screen {
 	э := web.Screen{
 		Title:      d.Heading,
 		Subheading: d.Subheading,
+		Status:     toStatus(d.Status),
 		Width:      d.Layout,
 		Addr:       d.Screen,
 		Active:     d.ActivePanel,
@@ -485,11 +499,15 @@ func hasDeferred(блоки []web.Block) bool {
 }
 
 func toButton(д Action) web.Button {
-	return web.Button{
+	b := web.Button{
 		Action: д.Action, Target: д.Target, Name: д.Label, Kind: д.Style,
 		Prompt: д.Prompt, Confirm: д.Confirm, Masked: д.Secure, Value: д.Value, ConfirmOK: д.ConfirmOK,
-		Deferrable: д.Deferrable,
+		Deferrable: д.Deferrable, Swipe: д.Swipe,
 	}
+	for _, o := range д.Options {
+		b.Options = append(b.Options, toButton(o))
+	}
+	return b
 }
 
 func toList(с Select) web.Select {
@@ -595,6 +613,15 @@ func toMenuItem(э Screen, screen, активный string) web.Item {
 			break
 		}
 	}
+	// имя узла ведёт на его экран, шеврон раскрывает (ux-audit-fixes 6.2).
+	// Узел без своей строки с единственным пунктом («Почта» с одним
+	// ящиком) ведёт в этот пункт: «Все ящики» у одного ящика не рисуется
+	if п.IsNode && э.ID != "" && !strings.HasPrefix(э.ID, "чаты:") {
+		п.Go = э.ID
+		if э.NoSelf && len(э.Children) == 1 && !strings.HasPrefix(э.Children[0].ID, "чаты:") {
+			п.Go = э.Children[0].ID
+		}
+	}
 	if п.IsNode {
 		// у группы без адреса ID пустой: с пустым активным она раскрывалась бы вся
 		п.Open = э.Open || insidePath(э, screen) || (активный != "" && э.ID == активный)
@@ -643,21 +670,21 @@ func insidePath(э Screen, screen string) bool {
 	return false
 }
 
-// childSummary — счётчик суммой и худший уровень: свёрнутый узел обязан
-// сказать, что внутри что-то ждёт.
+// childSummary — счётчик и худший уровень свёрнутого узла: свёрнутый узел
+// обязан сказать, что внутри что-то ждёт.
+//
+// Число не складывается вслепую (ux-audit-fixes 6.3): своё число узла — уже
+// итог по всем детям (у «Почты» это все ждущие письма), а среди детей
+// бывает сводный («Все ящики» рядом с каждым ящиком). Прежняя сумма
+// «своё + сводный + каждый ящик» показывала «Почта 480» при 160 ждущих.
+// Порядок: своё число узла; иначе — число сводного ребёнка (адрес `X`
+// при братьях `X@…`); иначе — сумма детей.
 func childSummary(э Screen, счётчик, level string) (string, string) {
-	сумма, свой := 0, false
-	if n, err := strconv.Atoi(счётчик); err == nil {
-		сумма, свой = n, true
-	}
 	вес := map[string]int{"": 0, LevelOK: 1, LevelInfo: 2, LevelWarn: 3, LevelAlert: 4}
 	худший := level
 	var walk func(Screen)
 	walk = func(s Screen) {
 		for _, д := range s.Children {
-			if n, err := strconv.Atoi(д.Badge); err == nil {
-				сумма, свой = сумма+n, true
-			}
 			if вес[д.Level] > вес[худший] {
 				худший = д.Level
 			}
@@ -665,10 +692,41 @@ func childSummary(э Screen, счётчик, level string) (string, string) {
 		}
 	}
 	walk(э)
-	if !свой || сумма == 0 {
+	if n, err := strconv.Atoi(счётчик); err == nil && n > 0 {
 		return счётчик, худший
 	}
-	return strconv.Itoa(сумма), худший
+	if сумма := childCount(э); сумма > 0 {
+		return strconv.Itoa(сумма), худший
+	}
+	return счётчик, худший
+}
+
+// childCount — сколько ждёт внутри узла без двойного счёта.
+func childCount(э Screen) int {
+	for _, д := range э.Children {
+		if д.ID == "" || strings.Contains(д.ID, "@") {
+			continue
+		}
+		сводный := false
+		for _, брат := range э.Children {
+			if strings.HasPrefix(брат.ID, д.ID+"@") {
+				сводный = true
+				break
+			}
+		}
+		if n, err := strconv.Atoi(д.Badge); err == nil && сводный {
+			return n
+		}
+	}
+	сумма := 0
+	for _, д := range э.Children {
+		if n, err := strconv.Atoi(д.Badge); err == nil {
+			сумма += n
+			continue
+		}
+		сумма += childCount(д)
+	}
+	return сумма
 }
 
 func toBlock(к Component) web.Block {
@@ -896,7 +954,7 @@ func toBlock(к Component) web.Block {
 			// замечания нет: человек должен видеть команду, а не
 			// догадываться, что строка куда-то ведёт. Кликается при этом
 			// по-прежнему и вся строка — кнопка её не отменяет
-			if д.Style == "primary" {
+			if д.Style == "primary" || д.Style == "plain" {
 				б.Buttons = append(б.Buttons, toButton(д))
 				if б.GoTo == "" {
 					б.GoTo = д.Target

@@ -432,11 +432,11 @@ func TestPushOfferOnNotifications(t *testing.T) {
 	if offer.Style != "offer" {
 		t.Errorf("строка не помечена скрытой по умолчанию (класс offer): %q", offer.Style)
 	}
-	if len(offer.Actions) != 1 || offer.Actions[0].Action != "$push" || offer.Actions[0].Style != "primary" || offer.Actions[0].Label != "Получать пуши" {
-		t.Errorf("основная кнопка предложения: %+v", offer.Actions)
-	}
-	if len(offer.Menu) != 1 || offer.Menu[0].Action != "$push_later" || offer.Menu[0].Label != "Не предлагать на этом устройстве" {
-		t.Errorf("«Не предлагать» должно лежать в меню строки: %+v", offer.Menu)
+	// оба решения видны: «Включить» и «Не сейчас» (ux-audit-fixes 7.11) —
+	// «Не сейчас» в «···» держало плашку вечно
+	if len(offer.Actions) != 2 || offer.Actions[0].Action != "$push" || offer.Actions[0].Style != "primary" || offer.Actions[0].Label != "Включить" ||
+		offer.Actions[1].Action != "$push_later" || offer.Actions[1].Label != "Не сейчас" {
+		t.Errorf("кнопки предложения: %+v", offer.Actions)
 	}
 	// наверху списка: раньше первой группы записей
 	if len(doc.Components) == 0 || doc.Components[0].ID != "push-offer" {
@@ -449,7 +449,7 @@ func TestPushOfferOnNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := string(html)
-	for _, want := range []string{`class="row offer`, `data-action="$push"`, `data-action="$push_later"`, `class="row-menu"`} {
+	for _, want := range []string{`class="row offer`, `data-action="$push"`, `data-action="$push_later"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("в разметке нет %q", want)
 		}

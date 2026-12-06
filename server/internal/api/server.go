@@ -69,6 +69,8 @@ type Server struct {
 	// индекс настроек для поиска, журнала и «Под рукой»: под своим замком, без
 	// данных запроса (settings_index.go)
 	index indexCache
+	// счётчики меню между переходами (menu_cache.go)
+	menu menuCache
 }
 
 // scriptRun — результат запуска скрипта для показа в интерфейсе.
@@ -117,10 +119,13 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, map[string]any{"ok": true, "version": version.String()})
 	})
 	// пуши в браузер: ключ для подписки и сама подписка. Всё под входом
+	mux.HandleFunc("POST "+cspReportPath, s.handleCSPReport)
+	mux.HandleFunc("POST "+vitalsPath, s.handleVitals)
 	mux.HandleFunc("GET /api/push/key", s.handlePushKey)
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
 	mux.HandleFunc("GET /api/ui", s.handleUI)
+	mux.HandleFunc("GET "+jumpPath, s.handleJump)
 	mux.HandleFunc("POST "+releaseWebhookPath, s.handleGitHubRelease)
 	mux.HandleFunc("POST "+telegramWebhookPath+"{id}", s.handleTelegramBotUpdate)
 	mux.HandleFunc("GET /api/bots/{id}/telegram", s.handleTelegramBotSettings)
@@ -307,6 +312,9 @@ func (s *Server) executeSigned(r *http.Request, req actionRequest) (string, erro
 	req.origin, req.who = s.requestOrigin(r), s.auth.Identify(r).Who
 	req.ctx = r.Context()
 	redirect, err := s.execute(req)
+	// счётчики меню устарели: действие могло поменять ящики, полосу
+	// телефона, подключения — у этого сигналов хранилища нет
+	s.dropMenu()
 	st.SignChanges(метка, whoActs(s.auth.Identify(r)), editOrigin(req))
 	// после действия человека индекс настроек мог устареть: завели сервер,
 	// переименовали ящик, поменяли значение, которое поиск показывает
@@ -455,26 +463,31 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// счётчик узла «Почта» — по всем ящикам всегда: на «inbox@ящик» он
 	// показывал число одного ящика, на «Отправителях» — общее, и цифра в
 	// меню прыгала 16 → 48 от одного нажатия вкладки (13 сентября 2026)
-	badge := ""
-	if n, err := s.eng.Store().CountByStatus(store.StatusPending); err == nil && n > 0 {
-		badge = strconv.Itoa(n)
+	// счётчики меню — из кэша, пока ничего не изменилось (menu_cache.go);
+	// экраны чатов читают список заново
+	chatScreen := screenName == "ask" || screenName == allChatsScreen || strings.HasPrefix(screenName, "chat:")
+	md := s.menuDataFor(chatScreen || snapshot)
+	if chatScreen {
+		// разговор, открытый этим запросом, станет прочитанным — следующему
+		// экрану счётчик непрочитанных нужен свежий
+		defer s.dropMenu()
 	}
-	accounts := s.eng.Accounts()
+	badge := ""
+	if md.pending > 0 {
+		badge = strconv.Itoa(md.pending)
+	}
 	var boxes []Screen
-	if len(accounts) > 1 { // «Все ящики» имеет смысл, только когда их несколько
-		all := Screen{ID: "inbox", Title: "Все ящики", Icon: "tray.full", Tint: "grey"}
-		if n, err := s.eng.Store().CountByStatus(store.StatusPending); err == nil && n > 0 {
-			all.Badge = strconv.Itoa(n)
-		}
+	if len(md.boxes) > 1 { // «Все ящики» имеет смысл, только когда их несколько
+		all := Screen{ID: "inbox", Title: "Все ящики", Icon: "tray.full", Tint: "grey", Badge: badge}
 		boxes = append(boxes, all)
 	}
 	dots := mailboxDots
-	for i, a := range accounts {
-		буква, оттенок := accountTile(s.eng.MailConf(a.Name).Host)
-		b := Screen{ID: "inbox@" + a.Name, Title: a.Name, Dot: dots[i%len(dots)],
+	for i, a := range md.boxes {
+		буква, оттенок := accountTile(a.host)
+		b := Screen{ID: "inbox@" + a.name, Title: a.name, Dot: dots[i%len(dots)],
 			Tile: true, Initials: буква, Tint: оттенок}
-		if n, err := s.eng.Store().CountByStatusAccount(store.StatusPending, a.Name, nil); err == nil && n > 0 {
-			b.Badge = strconv.Itoa(n)
+		if a.pending > 0 {
+			b.Badge = strconv.Itoa(a.pending)
 		}
 		boxes = append(boxes, b)
 	}
@@ -490,20 +503,20 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		}
 		footer += " · " + s.eng.ActiveProvider()
 	}
-	if missing, total := s.eng.ArchiveProgress(); missing > 0 {
+	if missing, total := md.archMissing, md.archTotal; missing > 0 {
 		footer += fmt.Sprintf("\nАрхив писем · %d из %d", total-missing, total)
 	}
 	if done, total := s.eng.BackfillProgress(); total > 0 && done < total {
 		footer += fmt.Sprintf("\nГлубокий разбор ящика · %d из %d", done, total)
 	}
-	footer += "\nСборка Сёмы · " + version.String()
+	footer += "\nСёма " + version.String()
 
 	// уровень и счётчик уведомлений стоят в меню дважды (у «Чатов» и у
 	// «Уведомлений») и ещё раз значком приложения — считаются один раз
-	notifyLvl, notifyCnt := s.notifyLevel(), s.notifyBadge()
+	notifyLvl, notifyCnt := md.notifyLvl, md.notifyCnt
 	// список чатов — тоже один раз: он нужен и счётчику, и дереву разговоров
 	st := s.eng.Store()
-	allChats, chatsErr := st.Chats()
+	allChats, chatsErr := md.chats, md.chatsErr
 	if screenName == "ask" {
 		if chatsErr != nil {
 			return nil, chatsErr
@@ -533,12 +546,15 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			// отдельный список. Поэтому пункта «Ждут вас» в меню нет —
 			// он был вторым местом для того же самого; сам экран жив и
 			// открывается из шапки разговора
+			// В меню под «Чатами» — пять последних разговоров и всё, где ждут
+			// (ux-audit-fixes 6.1): восемнадцать чатов уводили «Настройки» ниже
+			// первого экрана. Остальные — по «Все чаты · N».
 			{ID: "ask", Title: "Чаты", Icon: "bubble.left", Group: "Переписка", Tint: "blue", GroupIcon: "bubble.left",
 				// счётчик в списке чатов человек читает как непрочитанное —
 				// значит это и должно быть число непрочитанных разговоров.
 				// Сколько ждёт решения, говорит точка уровня и подпись
 				// самого разговора с Сёмой
-				Badge: s.unreadConversations(allChats), Level: notifyLvl, Children: s.chatScreens(screen, allChats, notifyLvl, !viewer.guest && !snapshot), Open: true,
+				Badge: s.unreadConversations(allChats), Level: notifyLvl, Children: s.chatScreens(screen, allChats, notifyLvl, !viewer.guest && !snapshot, md), Open: true,
 				// Адрес «ask» на широком экране открывает разговор из «Моих чатов».
 				NoSelf: true,
 				// новый чат — прямо из строки «Чатов»: кнопка жила над панелью
@@ -556,7 +572,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			// ящик один — «Все ящики» не рисуется, и строка «Обзор» стала бы
 			// двойником этого единственного ящика
 			{ID: "inbox", Title: "Почта", Icon: "envelope", Tint: "blue", Badge: badge, Children: boxes,
-				NoSelf: len(accounts) <= 1,
+				NoSelf: len(md.boxes) <= 1,
 				Words:  "почта письма ящик спам архив разбор"},
 			{ID: calendarScreen, Title: "Календарь", Icon: "calendar", Tint: "blue", Words: "расписание встречи события календарь"},
 			{ID: "files", Title: "Файлы", Icon: "doc", Tint: "grey", Divider: true, Words: "файлы вложения документы сканы чеки pdf"},
@@ -586,10 +602,8 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 
 	// нижняя полоса телефона и чей это Сёма — в шапку меню
-	doc.PhoneTabs = barTabs(doc.Screens, s.eng.PhoneTabs(), screen)
-	if len(accounts) > 0 {
-		doc.Owner = accounts[0].Username
-	}
+	doc.PhoneTabs = barTabs(doc.Screens, md.phoneTabs, screen)
+	doc.Owner = md.owner
 	// число ждущих уведомлений для значка приложения: то же, что на пункте меню
 	doc.Wait = notifyCnt
 
@@ -640,6 +654,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	case screenName == purgedScreen:
 		doc.Active = "inbox"
 		err = s.buildPurged(doc, filter, search, limit)
+	case screenName == allChatsScreen:
+		// «Все чаты · N» из меню: в меню стоят последние пять
+		doc.Active = "ask"
+		err = s.buildChatsList(doc, allChats, filter, search)
 	case screenName == "ask":
 		if phone {
 			// на телефоне «Чаты» — это список, а не последний разговор:
@@ -655,6 +673,13 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			sid, _ = strconv.ParseInt(v, 10, 64)
 		}
 		err = s.buildScripts(doc, sid)
+		if err == nil && phone {
+			if sid == 0 {
+				panelAsList(doc)
+			} else {
+				backToList(doc, "scripts", "Скрипты")
+			}
+		}
 	case screenName == "modules":
 		err = s.buildModules(doc)
 	case strings.HasPrefix(screenName, "modules@"):
@@ -1009,6 +1034,47 @@ func tidyRows(cs []Component) {
 			tidyRow(&cs[i])
 		}
 		tidyRows(cs[i].Children)
+		if cs[i].Type == "section" || cs[i].Type == "shelf" {
+			onePrimary(cs[i].Children)
+		}
+	}
+}
+
+// onePrimary — одна главная кнопка на список (ux-audit-fixes 8.1): заливку
+// сохраняет одна строка раздела — самая срочная по уровню, при равных
+// первая; у остальных та же кнопка становится обычной и остаётся на месте.
+// Десять залитых «Открыть» подряд не говорят, с чего начать; одна — говорит.
+// Переход теряет заливку, но не кнопку (Style «plain»): у замечания человек
+// должен видеть команду, а не догадываться, что строка куда-то ведёт.
+func onePrimary(rows []Component) {
+	rank := map[string]int{LevelAlert: 3, LevelWarn: 2}
+	keep, best := -1, -1
+	isRow := func(c Component) bool { return c.Type == "row" || c.Type == "" }
+	for i := range rows {
+		if !isRow(rows[i]) {
+			continue
+		}
+		for _, a := range rows[i].Actions {
+			if a.Style == "primary" && rank[rows[i].Level] > best {
+				keep, best = i, rank[rows[i].Level]
+				break
+			}
+		}
+	}
+	for i := range rows {
+		if i == keep || !isRow(rows[i]) {
+			continue
+		}
+		for j := range rows[i].Actions {
+			a := &rows[i].Actions[j]
+			if a.Style != "primary" {
+				continue
+			}
+			a.Style = ""
+			if a.Action == "$goto" {
+				a.Style = "plain"
+			}
+		}
 	}
 }
 
@@ -1075,7 +1141,9 @@ func plural2(n int, one, few, many string) string {
 var monthNames = [...]string{"января", "февраля", "марта", "апреля", "мая", "июня",
 	"июля", "августа", "сентября", "октября", "ноября", "декабря"}
 
-var avatarPalette = []string{"#C7532F", "#E0B100", "#7952B3", "#2E7DD1", "#4E9A51", "#B33A72", "#5A6ACF", "#3A8FA3"}
+// буква на этих подложках белая, и каждая даёт не меньше 4,5 : 1
+// (ux-audit-fixes 4.4): жёлтый #E0B100 давал 2 : 1, бирюзовый 3,7
+var avatarPalette = []string{"#B5482A", "#8A6A00", "#7952B3", "#2569B8", "#3D7D40", "#B33A72", "#5A6ACF", "#2D7586"}
 
 // ServeTLS — тот же сервер по защищённому соединению, рядом с обычным.
 // Без него телефон остаётся зрителем: браузер разрешает passkey, установку

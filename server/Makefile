@@ -1,8 +1,8 @@
 # Сборка Сёмы под разные машины. Везде CGO_ENABLED=0 — один бинарник,
 # никаких зависимостей в системе, кроме pdftotext для PDF-чеков.
 BIN := sema-server
-# версия сборки: метка git, иначе коммит; видна на «Здоровье» и в -doctor
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# версия сборки — номер «1.0.N» (version.sh); видна на «Здоровье» и в -doctor
+VERSION ?= $(shell ./version.sh 2>/dev/null)
 LDFLAGS := -trimpath -ldflags=-s\ -w\ -X\ github.com/PavluninVladimir/sema/server/internal/version.Version=$(VERSION)
 
 .PHONY: build mac linux pi docker run clean icons

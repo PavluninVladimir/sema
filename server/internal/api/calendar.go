@@ -33,9 +33,15 @@ func (s *Server) buildCalendar(doc *Document, screen string) error {
 	switch part {
 	case "calendar:google":
 		doc.Heading = "Подключённые календари"
+		doc.Components = append(doc.Components, backCrumb(calendarScreen, "Календарь", "Подключённые календари"))
 		for _, account := range s.eng.Accounts() {
 			doc.Components = append(doc.Components, Component{Type: "row", Subtitle: account.Username,
 				Actions: []Action{calendarLink(entityAddr(mailScreen, account.Name, mailTabSync), "Синхронизация")}})
+		}
+		if len(s.eng.Accounts()) == 0 {
+			empty := emptyState("Календарей нет", "Календарь приходит вместе с ящиком: Google — через вход OAuth на экране ящика.", "calendar")
+			empty.Actions = []Action{{Action: "$goto", Target: mailScreen, Label: "Ящики", Style: "primary"}}
+			doc.Components = append(doc.Components, empty)
 		}
 		return nil
 	case "calendar:new", "calendar:from-mail", "calendar:event":
@@ -72,24 +78,31 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 		from = from.AddDate(0, 0, -(int(from.Weekday())+6)%7)
 		previous, to = from.AddDate(0, 0, -7), from.AddDate(0, 0, 7)
 	}
-	doc.Subheading = from.Format("02.01.2006") + " — " + to.AddDate(0, 0, -1).Format("02.01.2006")
+	doc.Subheading = periodText(from, to.AddDate(0, 0, -1))
+	// в шапке одно действие; второстепенное — в «···» (ux-audit-fixes 8.3:
+	// на телефоне три кнопки шапки съедали первый экран)
 	doc.ToolbarActions = []Action{calendarLink("calendar:new~"+from.Format(time.DateOnly), "Создать событие")}
 	doc.ToolbarActions[0].Style = "primary"
-	doc.ToolbarActions = append(doc.ToolbarActions, calendarLink("calendar:google", "Подключённые календари"))
+	doc.ToolbarMenu = append(doc.ToolbarMenu, calendarLink("calendar:google", "Подключённые календари"))
 	if collections, err := s.googleCalendarCollections(); err == nil && len(collections) > 0 {
-		doc.ToolbarActions = append(doc.ToolbarActions, Action{Action: "calendar_google_refresh", Label: "Обновить события Google"})
+		doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "calendar_google_refresh", Label: "Обновить события Google"})
+	}
+	span := "Неделя"
+	if part == "calendar:month" {
+		span = "Месяц"
 	}
 	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
-		calendarLink(part+"~"+previous.Format(time.DateOnly), "‹ Предыдущий период"),
+		calendarLink(part+"~"+previous.Format(time.DateOnly), "‹ "+span+" назад"),
 		calendarLink(part, "Сегодня"),
-		calendarLink(part+"~"+to.Format(time.DateOnly), "Следующий период ›"),
+		calendarLink(part+"~"+to.Format(time.DateOnly), span+" вперёд ›"),
 	}})
 	items, err := s.eng.Store().CalendarEvents(from, to)
 	if err != nil {
 		return err
 	}
 	if len(items) == 0 {
-		doc.Components = append(doc.Components, emptyState("В этом периоде нет событий", "", "calendar"))
+		doc.Components = append(doc.Components, emptyState("В этом периоде нет событий",
+			"Здесь события, созданные в Сёме, и события подключённых календарей. Новое — «Создать событие» в шапке.", "calendar"))
 	}
 	selected := map[string]bool{"local": true}
 	if calendars, err := s.googleCalendarCollections(); err == nil {
@@ -97,15 +110,20 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 			selected[col.Key()] = true
 		}
 	}
+	// события по дням: строка «понедельник, 7 декабря», под ней время —
+	// сплошной список с датой в каждой строке читался как журнал, а не
+	// календарь
+	day := ""
 	for _, event := range items {
 		if !selected[event.Calendar] {
 			continue
 		}
-		when := event.Start.In(time.Local).Format("02.01 · 15:04") + " — " + event.End.In(time.Local).Format("02.01 · 15:04")
-		if event.AllDay {
-			end, _ := time.Parse(time.DateOnly, event.EndDate)
-			when = event.StartDate + " — " + end.AddDate(0, 0, -1).Format(time.DateOnly) + " · Весь день"
+		start := eventDay(event)
+		if d := start.Format(time.DateOnly); d != day {
+			day = d
+			doc.Components = append(doc.Components, Component{Type: "text", Style: "day", Text: dayTitle(start)})
 		}
+		when := eventSpan(event)
 		place := event.Place
 		if event.RemoteID != "" {
 			place = strings.TrimSpace(place + " · Google")
@@ -151,10 +169,11 @@ func (s *Server) initialCalendarEvent(part, value string) (calendar.Event, error
 
 func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 	doc.Heading = "Новое событие"
-	doc.ToolbarActions = []Action{calendarLink(calendarScreen, "Календарь")}
+	doc.ToolbarActions = nil
 	if event.Revision > 0 {
 		doc.Heading = event.Title
 	}
+	doc.Components = append(doc.Components, backCrumb(calendarScreen, "Календарь", doc.Heading))
 	if event.SourceMessage > 0 {
 		doc.ToolbarActions = append(doc.ToolbarActions,
 			calendarLink("msg:"+strconv.FormatInt(event.SourceMessage, 10), "Исходное письмо"))
@@ -183,15 +202,17 @@ func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 	if event.RemoteID != "" {
 		col, err := s.googleCalendarCollection(event.Calendar)
 		if err != nil || !col.Writable {
-			doc.Components = append(doc.Components, Component{Type: "text", Text: "Календарь доступен только для чтения"},
+			doc.Components = append(doc.Components, Component{Type: "text", Style: "callout", Title: "Только чтение.",
+				Text: "Этот календарь Google не даёт Сёме менять события: правится он в самом Google."},
 				Component{Type: "row", Subtitle: event.Title, Detail: event.Notes,
-					Caption: startDate + " " + startTime + " — " + endDate + " " + endTime, Expanded: true, Expandable: true})
+					Caption: dayTitle(eventDay(event)) + " · " + eventSpan(event), Expanded: true, Expandable: true})
 			return
 		}
 		doc.Subheading = col.Title
 	}
 	if event.RecurringID != "" {
-		doc.Components = append(doc.Components, Component{Type: "text", Text: "Правки относятся к этому повторяющемуся событию"})
+		doc.Components = append(doc.Components, Component{Type: "text", Style: "callout", Title: "Повторяющееся событие.",
+			Text: "Правки относятся только к этому повторению, остальные не меняются."})
 	}
 	fields := []Field{}
 	if event.Revision == 0 {
@@ -204,23 +225,31 @@ func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 			Field{Type: "time", Name: "start_time", Label: "Время начала", Value: startTime},
 			Field{Type: "date", Name: "end_date", Label: "Последний день", Value: endDate},
 			Field{Type: "time", Name: "end_time", Label: "Время окончания", Value: endTime},
-			Field{Type: "text", Name: "zone", Label: "Часовой пояс", Value: event.Zone, Hint: "Например, Europe/Samara"},
 			Field{Type: "toggle", Name: "all_day", Label: "Весь день", Value: strconv.FormatBool(event.AllDay)},
 			Field{Type: "text", Name: "place", Label: "Место или ссылка", Value: event.Place},
-			Field{Type: "number", Name: "reminder", Label: "Напомнить за, минут", Value: reminder,
-				Hint: "Пустое значение использует обычные настройки календаря", Min: 0, Max: 40320},
-			Field{Type: "code", Name: "notes", Label: "Описание", Value: event.Notes},
-			Field{Type: "text", Name: "attendees", Label: "Участники", Value: strings.Join(event.Attendees, ", "), Hint: "Адреса через запятую"},
-			Field{Type: "toggle", Name: "notify", Label: "Отправить уведомления участникам"}),
+			// описание пишут люди — обычным шрифтом, а не редактором кода
+			Field{Type: "textarea", Name: "notes", Label: "Описание", Value: event.Notes},
+			// редкое — под «Ещё N полей», пока не заполнено
+			Field{Type: "text", Name: "attendees", Label: "Участники", Value: strings.Join(event.Attendees, ", "),
+				Hint: "Адреса через запятую", More: len(event.Attendees) == 0},
+			Field{Type: "toggle", Name: "notify", Label: "Отправить уведомления участникам", More: len(event.Attendees) == 0},
+			Field{Type: "number", Name: "reminder", Label: "Напомнить за", Unit: "мин", Value: reminder,
+				Hint: "Пусто — как в настройках календаря", Min: 0, Max: 40320, More: reminder == ""},
+			Field{Type: "text", Name: "zone", Label: "Часовой пояс", Value: event.Zone,
+				// прятать можно только настоящий пояс: безымянный «Local» форма не
+				// примет, и человек должен видеть поле, которое ей не понравилось
+				Hint: "Имя пояса, например Europe/Moscow", More: event.Zone != "" && event.Zone != "Local" && event.Zone == time.Local.String()}),
 		Submit: &Action{Action: "calendar_save", Target: target, Label: "Сохранить", Style: "primary"}})
 	if event.Revision > 0 {
 		confirm := "Удалить это событие из календаря?"
 		if len(event.Attendees) > 0 && event.RemoteID != "" {
 			confirm = "Удалить событие и отправить отмену участникам?"
 		}
-		doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{{
-			Action: "calendar_delete", Target: target, Label: "Удалить", Style: "destructive", Confirm: confirm,
-		}}})
+		// разрушительное — в «···» шапки (ux-audit-fixes 8.2)
+		doc.ToolbarMenu = append(doc.ToolbarMenu, Action{
+			Action: "calendar_delete", Target: target, Label: "Удалить событие…", Style: "destructive",
+			Confirm: confirm, ConfirmOK: "Удалить",
+		})
 	}
 }
 
@@ -408,4 +437,47 @@ func (s *Server) calendarChoice(label string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("календарь недоступен для записи")
+}
+
+var ruWeekdayName = [...]string{"воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"}
+
+// dayTitle — «понедельник, 7 декабря» (год — только не текущий).
+func dayTitle(t time.Time) string {
+	return ruWeekdayName[t.Weekday()] + ", " + ruDateShort(t)
+}
+
+// periodText — «1 — 7 декабря», «28 ноября — 4 декабря», «1 — 31 декабря 2027».
+func periodText(from, last time.Time) string {
+	if from.Month() == last.Month() && from.Year() == last.Year() {
+		return fmt.Sprintf("%d — %s", from.Day(), ruDateShort(last))
+	}
+	return ruDateShort(from) + " — " + ruDateShort(last)
+}
+
+// eventSpan — время события внутри его дня: «10:00 — 11:30», «весь день»;
+// событие на несколько дней называет и день конца.
+func eventSpan(event calendar.Event) string {
+	if event.AllDay {
+		end, err := time.Parse(time.DateOnly, event.EndDate)
+		if err == nil && end.AddDate(0, 0, -1).Format(time.DateOnly) != event.StartDate {
+			return "весь день · до " + ruDateShort(end.AddDate(0, 0, -1))
+		}
+		return "весь день"
+	}
+	start, end := event.Start.In(time.Local), event.End.In(time.Local)
+	out := start.Format("15:04") + " — " + end.Format("15:04")
+	if start.Format(time.DateOnly) != end.Format(time.DateOnly) {
+		out = start.Format("15:04") + " — " + ruDateShort(end) + " " + end.Format("15:04")
+	}
+	return out
+}
+
+// eventDay — день начала события в местном времени; у события на весь день
+// времени нет, есть только дата.
+func eventDay(event calendar.Event) time.Time {
+	if event.AllDay {
+		day, _ := time.ParseInLocation(time.DateOnly, event.StartDate, time.Local)
+		return day
+	}
+	return event.Start.In(time.Local)
 }

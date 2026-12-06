@@ -514,8 +514,8 @@ func ScopeFor(path string) string {
 		return "actions"
 	case strings.HasPrefix(path, "/api/files"):
 		return "files"
-	case strings.HasPrefix(path, "/api/push"), strings.HasPrefix(path, "/api/ws"):
-		return "ui" // подписка на пуши и провод живого обновления — часть интерфейса, не отдельное право
+	case strings.HasPrefix(path, "/api/push"), strings.HasPrefix(path, "/api/ws"), path == "/api/vitals":
+		return "ui" // подписка на пуши, провод живого обновления и замеры скорости — часть интерфейса, не отдельное право
 	}
 	// маршрутов памяти по сети больше нет: и `/mcp`, и `/api/memory/*`
 	// сняты, память ходит проводом к жителю машины. Право «память» в

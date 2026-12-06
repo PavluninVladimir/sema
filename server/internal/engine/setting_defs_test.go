@@ -72,6 +72,7 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 
 		// почта, «Тонкая настройка» вкладки «Спам»
 		"spam.server_votes": func() string { return strconv.Itoa(e.ServerSpamVotes()) },
+		"spam.auto_above":   func() string { return strconv.Itoa(e.store.SettingInt(spamAutoAboveDef)) },
 		"mail.money_words":  func() string { return strings.Join(e.MoneyWords(), ", ") },
 		JevPolicyKey: func() string {
 			data, err := json.Marshal(e.JevPolicy())
@@ -157,6 +158,11 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		// пустая настройка — первичное заполнение
 		"settings_log.marks": func() string { return strings.Join(st.SettingMarks(), ", ") },
 		"auth.origin":        func() string { return e.WebAddress() },
+		// срок HSTS читает охрана страницы в api (page_guard.go) тем же
+		// реестром: движку он не нужен
+		store.WebHSTSDays.Key: func() string { return strconv.Itoa(int(st.SettingInt(store.WebHSTSDays))) },
+		NotifyCounterAllKey:   func() string { return flagString(e.NotifyCounterAll()) },
+		OwnAliasesKey:         func() string { return st.SettingText(ownAliasesDef) },
 	}
 	seen := map[string]bool{}
 	for _, def := range store.SettingDefs() {

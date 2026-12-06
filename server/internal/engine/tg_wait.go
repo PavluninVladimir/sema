@@ -62,7 +62,7 @@ func (e *Engine) tgWaitPass() error {
 		semaChat := e.tgConvExisting(c)
 		note := &store.Notification{
 			Key: key, Source: "core", Level: level,
-			Title:   "Ждёт ответа · " + tgWho(c),
+			Title:   tgWho(c) + " ждёт ответа в Telegram",
 			Summary: clip(last, 200),
 			Fields: []store.NotifyField{
 				{Label: "Сообщений без ответа", Value: strconv.Itoa(count)},
@@ -79,7 +79,7 @@ func (e *Engine) tgWaitPass() error {
 		// разбираться не обязательно: «не нужно» закрывает до следующего
 		// сообщения, «не напоминать» — навсегда в этом чате
 		note.Actions = append(note.Actions,
-			store.NotifyAction{Label: "Не нужно", Kind: "core", Op: "tg_wait_skip", Ref: id},
+			store.NotifyAction{Label: "Не отвечать", Kind: "core", Op: "tg_wait_skip", Ref: id},
 			store.NotifyAction{Label: "Не напоминать в этом чате", Kind: "core", Op: "tg_wait_off", Ref: id})
 		_, _ = e.Notify(note)
 	}

@@ -278,7 +278,7 @@ func TestNotificationsSettingsNotLost(t *testing.T) {
 		"subject", "ttl_min", "ttl_alert_min", "sticky_alert", "urgency_alert", "urgency_warn", "urgency_info", "!set_push_settings",
 		// что показывать: провод, опрос, чаты команд и пояс отсюда переехали на
 		// «Работу Сёмы» (TestWorkSettingsNotLost, TestMovedSettingsLiveInOnePlace)
-		"counter", "keep", "snooze", "!set_notify_settings",
+		"counter_all", "keep", "snooze", "!set_notify_settings",
 		// правила почты
 		"cond", "days", "!add_notify_rule", "!toggle_notify_rule", "!notify_rule_days", "!delete_notify_rule",
 	})

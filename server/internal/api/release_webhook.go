@@ -24,7 +24,9 @@ const (
 	releaseScheduleFile = ".release-schedule-minutes"
 )
 
-var githubBuildVersion = regexp.MustCompile(`^build-[0-9a-f]{40}$`)
+// releaseVersion — номер выпуска «1.0.3»; прежний вид «build-<коммит>»
+// принимается, чтобы выпуск до смены нумерации не считался подделкой
+var releaseVersion = regexp.MustCompile(`^(?:[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}|build-[0-9a-f]{40})$`)
 var releaseImmediate = store.Careful(store.DefFlag("release.webhook_immediate", true))
 var releaseSchedule = store.Careful(store.DefFlag("release.schedule", true))
 var releaseInterval = store.Careful(store.DefPositive("release.schedule_minutes", 15, 1, 1440))
@@ -65,7 +67,7 @@ func (s *Server) handleGitHubRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.eng.Store().PutNotification(&store.Notification{
 		Key: "github-release:" + notice.Version, Source: "core", Level: "ok",
-		Title: "На GitHub опубликована сборка Сёмы", Summary: notice.Version, State: store.NotifyOpen,
+		Title: "Опубликована версия Сёмы " + notice.Version, Summary: "выпуск на GitHub", State: store.NotifyOpen,
 	}); err != nil {
 		http.Error(w, "не удалось сохранить извещение", http.StatusServiceUnavailable)
 		return
@@ -84,7 +86,7 @@ func decodeGitHubRelease(event string, raw []byte) (githubReleaseNotice, error) 
 	if event == "" {
 		// Временная совместимость с отправителями из старых выпусков.
 		if json.Unmarshal(raw, &notice) != nil || !strings.EqualFold(releaseRepository(), notice.Repository) ||
-			!githubBuildVersion.MatchString(notice.Version) || time.Since(time.Unix(notice.Sent, 0)).Abs() > 10*time.Minute {
+			!releaseVersion.MatchString(notice.Version) || time.Since(time.Unix(notice.Sent, 0)).Abs() > 10*time.Minute {
 			return githubReleaseNotice{}, errors.New("неверный формат предыдущего отправителя")
 		}
 		return notice, nil
@@ -108,7 +110,7 @@ func decodeGitHubRelease(event string, raw []byte) (githubReleaseNotice, error) 
 		return notice, nil
 	}
 	if event != "release" || payload.Release.Draft || payload.Release.Prerelease ||
-		!githubBuildVersion.MatchString(payload.Release.TagName) ||
+		!releaseVersion.MatchString(payload.Release.TagName) ||
 		time.Since(payload.Release.PublishedAt).Abs() > 10*time.Minute {
 		return notice, errors.New("неподходящий выпуск")
 	}

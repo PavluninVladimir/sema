@@ -129,13 +129,20 @@ func TestIOSIconIsPNG(t *testing.T) {
 
 	metas := []string{
 		`<meta name="apple-mobile-web-app-capable" content="yes">`,
-		`<meta name="apple-mobile-web-app-status-bar-style" content="default">`,
+		// прозрачная строка состояния: в тёмной теме «default» давал белую
+		// полосу над тёмной Сёмой; страница сдвигается на вырез сама
+		// (style.css, #window — env(safe-area-inset-top))
+		`<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`,
 		`<meta name="apple-mobile-web-app-title" content="Сёма">`,
 	}
 	for _, meta := range metas {
 		if !strings.Contains(html, meta) {
 			t.Errorf("не найден мета-тег: %s", meta)
 		}
+	}
+	css, _ := files.ReadFile("static/style.css")
+	if !strings.Contains(string(css), "#window { padding-top: env(safe-area-inset-top") {
+		t.Error("строка состояния прозрачная, а отступа на вырез нет — шапка уедет под часы")
 	}
 }
 

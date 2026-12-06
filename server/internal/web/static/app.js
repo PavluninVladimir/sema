@@ -10,9 +10,21 @@ window.sema = {
     let node = document.getElementById('link-banner');
     if (!node) {
       node = document.createElement('div'); node.id = 'link-banner'; node.className = 'link-banner';
+      node.setAttribute('role', 'status');
       document.body.appendChild(node);
     }
+    const was = node.hidden ? '' : node.textContent;
     node.textContent = text; node.hidden = false;
+    if (was !== text) sema.announce(text);
+  },
+  // одна живая область на всё приложение (ux-audit-fixes 5.2): диктор
+  // слышит фразу, а не голое число. Текст сначала стирается — иначе
+  // одинаковая фраза второй раз не прозвучит
+  announce(text) {
+    const node = document.getElementById('announce');
+    if (!node || !text) return;
+    node.textContent = '';
+    setTimeout(() => { node.textContent = text; }, 60);
   },
   hideBanner() {
     const node = document.getElementById('link-banner');
@@ -26,8 +38,11 @@ window.sema = {
     sema.recipient(nodeEl.value);
   },
 
-  // Enter отправляет, Shift+Enter переносит строку
+  // Enter отправляет, Shift+Enter переносит строку. Пока слово набирается
+  // через IME (иероглифы, кана), Enter подтверждает слово, а не сообщение:
+  // без этой проверки уходило недописанное (ux-audit-fixes 5.6)
   input(evt, nodeEl) {
+    if (evt.isComposing || evt.keyCode === 229) return;
     if (evt.key === 'Enter' && !evt.shiftKey) {
       evt.preventDefault();
       nodeEl.form.requestSubmit();
@@ -204,7 +219,9 @@ window.sema = {
   //
   // Мигания нет: состояние помнится между перерисовками экрана и лежит
   // классом на body (см. offerApply).
-  offerWants(code) { return code === 'off' || code === 'resub' || code === 'ios-tab' || code === 'denied'; },
+  // «denied» — устройство уже решило (отказало): плашка не возвращается, а
+  // подписка остаётся строкой в «Настройки → Уведомления» (ux-audit-fixes 7.11)
+  offerWants(code) { return code === 'off' || code === 'resub' || code === 'ios-tab'; },
 
   // «Не предлагать на этом устройстве» — решение этого браузера, на сервер не ходит
   offerDismissed() {
@@ -225,6 +242,10 @@ window.sema = {
   // рисуется уже открытой — без всякого обработчика (так и пропало мигание)
   offerApply(open) {
     document.body.classList.toggle('push-offer', !!open);
+    // помним решение до следующего запуска: плашка рисуется сразу в своём
+    // месте, а не въезжает после проверки подписки и не двигает список
+    // (сдвиг раскладки на «Уведомлениях», ux-audit-fixes 7.15)
+    try { localStorage.setItem('sema.push.offer.open', open ? '1' : '0'); } catch (e) { /* приватное окно */ }
   },
 
   // нарисовать состояние во всех строках пушей: в «Настройки → Уведомления» и
@@ -406,7 +427,7 @@ document.body.addEventListener('click', (evt) => {
     // «открыть в новой вкладке», а обычный переход делает клиент
     if (target.closest('a.row-link')) evt.preventDefault();
     if (row.dataset.goto) { openScreen(row.dataset.goto, 0, row); return; }
-    if (row.dataset.file) { window.open('/api/files/' + row.dataset.file, '_blank'); return; }
+    if (row.dataset.file) { sema.openFile('/api/files/' + row.dataset.file); return; }
   }
   const button = target.closest('[data-action]');
   if (!button) return;
@@ -423,7 +444,7 @@ document.body.addEventListener('click', (evt) => {
       openScreen(screenNow(), was * 2, button, true);
       break;
     }
-    case '$file': window.open('/api/files/' + where, '_blank'); break;
+    case '$file': sema.openFile('/api/files/' + where); break;
     case '$open':
       if (/^https?:\/\//.test(where) || where.startsWith('/api/wechat/file?')) {
         window.open(where, '_blank', 'noopener');
@@ -1451,7 +1472,7 @@ document.body.addEventListener('htmx:after:swap', () => { if (document.getElemen
 })();
 window.addEventListener('popstate', () => {
   const wanted = screenFromHash();
-  if (wanted && wanted !== screenNow()) openScreen(wanted);
+  if (wanted && wanted !== screenNow()) { sema.navBack = true; openScreen(wanted); }
 });
 
 // Боковые панели на телефоне: одна точка входа, она же ставит замок
@@ -1646,7 +1667,9 @@ document.body.addEventListener('click', (evt) => {
       return;
     }
     if (Math.abs(dx) < threshold || Math.abs(dx) < Math.abs(dy) * slope) return;
-    if (was === 'edge' && dx > 0) sema.panel('panel', true);
+    // от края вправо — «назад», как в iOS; некуда — панель, как раньше
+    // (ux-audit-fixes 2.5, решение владельца 5 декабря 2026)
+    if (was === 'edge' && dx > 0) { if (!sema.back()) sema.panel('panel', true); }
     else if (was === 'panel' && dx < 0) sema.panel('panel', false);
   }, { passive: true });
 })();
@@ -2172,7 +2195,12 @@ document.body.addEventListener('htmx:after:swap', selectBar);
 document.body.addEventListener('htmx:after:swap', () => {
   // экран сменился — кладём его адрес в хэш, не трогая историю лишний раз
   const currentScreen = screenNow();
-  if (currentScreen && currentScreen !== screenFromHash()) history.pushState(null, '', '#screen=' + encodeURIComponent(currentScreen));
+  // в состоянии истории — глубина переходов внутри Сёмы: по ней свайп от
+  // края знает, есть ли куда возвращаться (ux-audit-fixes 2.5)
+  if (currentScreen && currentScreen !== screenFromHash()) {
+    const depth = ((history.state && history.state.semaDepth) || 0) + 1;
+    history.pushState({ semaDepth: depth }, '', '#screen=' + encodeURIComponent(currentScreen));
+  }
   // экран без переписки сбрасывает память о последнем разговоре: иначе
   // возврат в тот же разговор не считался бы новым показом
   if (document.getElementById('input')) sema.bottom(); else sema._screen = '';
@@ -3595,15 +3623,539 @@ document.addEventListener('click', (evt) => {
   input.focus();
 });
 
-// Масштаб на телефоне запрещён: Сёма — приложение, а не страница. Строку
-// viewport с user-scalable=no Safari на iOS ради доступности не слушает, и
-// щипок двумя пальцами приближал экран, после чего меню и поле ввода
-// уезжали за край. Щипок гасится здесь; двойное касание — CSS
-// touch-action, приближение у полей ввода — maximum-scale в viewport
-['gesturestart', 'gesturechange', 'gestureend'].forEach((name) => {
-  document.addEventListener(name, (evt) => evt.preventDefault(), { passive: false });
-});
-document.addEventListener('touchmove', (evt) => {
-  if (evt.touches && evt.touches.length > 1) evt.preventDefault();
-}, { passive: false });
+// Масштаб на телефоне разрешён (ux-audit-fixes 4.2, решение владельца
+// 5 декабря 2026): человеку с плохим зрением щипок нужнее, чем приложению
+// неподвижность. Приближение у полей ввода iOS делает само, только когда
+// шрифт поля мельче 16px, — поэтому поля на телефоне 16px
+// (TestPhoneZoomAllowed); двойное касание по-прежнему гасит CSS
+// touch-action, иначе каждое быстрое второе нажатие приближало бы экран.
 
+// Обработчики разметки живут здесь, а не в атрибутах on…=: политика
+// страницы (CSP) пускает только свои скрипты, и встроенный обработчик в
+// атрибуте браузер не выполнит (ux-audit-fixes 1.3). Разметка называет
+// действие словом в data-act; обработчик один на документ, поэтому он
+// переживает подмену экрана htmx.
+document.addEventListener('click', (evt) => {
+  const el = evt.target.closest && evt.target.closest('[data-act]');
+  if (!el) return;
+  switch (el.getAttribute('data-act')) {
+    case 'menu-search-clear': sema.searchMenu(''); break;
+    case 'menu-section': sema.menuSection(el); break;
+    case 'panel-group': sema.panelGroup(el); break;
+    case 'container': sema.container(el.getAttribute('data-addr')); break;
+    case 'panel': sema.panel(el.getAttribute('data-panel')); break;
+    // кнопка внутри summary: узел не переключать (старые WebKit)
+    case 'no-toggle': evt.preventDefault(); break;
+    case 'skip': {
+      // «К содержимому»: фокус на заголовок экрана, адрес не трогаем
+      evt.preventDefault();
+      const h = document.querySelector('#screen h1') || document.getElementById('screen');
+      if (h) { if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1'); h.focus(); }
+      break;
+    }
+  }
+});
+document.addEventListener('input', (evt) => {
+  const t = evt.target;
+  if (t.id === 'menu-search') sema.searchMenu(t.value);
+  else if (t.hasAttribute && t.hasAttribute('data-composer')) sema.field(t);
+});
+document.addEventListener('keydown', (evt) => {
+  const t = evt.target;
+  if (t.hasAttribute && t.hasAttribute('data-composer')) sema.input(evt, t);
+});
+
+
+// ---- Касание как у приложения (ux-audit-fixes 2.2, 2.4, 2.5, 2.6, 2.9) ----
+
+// «Назад» одной дорогой для жеста от края: сначала «‹ Раздел» в шапке (у
+// сущности он ведёт в её список, а не туда, откуда пришли), потом история
+// переходов внутри Сёмы. Некуда — false, и жест открывает панель.
+sema.back = () => {
+  const crumbs = document.querySelectorAll('#screen .header .crumbs button.crumb');
+  const up = crumbs.length ? crumbs[crumbs.length - 1] : null;
+  if (up) { sema.navBack = true; up.click(); return true; }
+  if (history.state && history.state.semaDepth > 0) { history.back(); return true; }
+  return false;
+};
+
+// Нажатое сразу говорит «идёт»: строка, пункт меню, вкладка получают
+// подложку нажатия на время запроса, а не через 200 мс полосой ожидания.
+// Контейнеры (экран, лента, окно) — нет: их запросы — живое обновление.
+(() => {
+  const container = (node) => !node || node === document.body || !node.matches ||
+    node.matches('#window, #screen, #feed, #menu, section, details.fragment, form.composer');
+  document.body.addEventListener('htmx:before:request', (evt) => {
+    const node = evt.detail && evt.detail.ctx && evt.detail.ctx.sourceElement;
+    if (!container(node)) node.classList.add('pressed-busy');
+  });
+  const clear = (evt) => {
+    const node = evt.detail && evt.detail.ctx && evt.detail.ctx.sourceElement;
+    if (node && node.classList) node.classList.remove('pressed-busy');
+  };
+  document.body.addEventListener('htmx:finally:request', clear);
+  document.body.addEventListener('htmx:error', clear);
+})();
+
+// Долгое нажатие на строке (500 мс без сдвига) открывает её «···», как
+// контекстное меню в iOS; следующий за ним click не уводит на экран строки.
+(() => {
+  let timer = 0, sx = 0, sy = 0, fired = false;
+  const cancel = () => { clearTimeout(timer); timer = 0; };
+  document.addEventListener('touchstart', (ev) => {
+    fired = false;
+    if (ev.touches.length !== 1) { cancel(); return; }
+    const row = ev.target.closest && ev.target.closest('.row');
+    const menu = row && row.querySelector(':scope details.row-menu, :scope > .row-actions details.row-menu, details.row-menu');
+    if (!menu || (ev.target.closest && ev.target.closest('details.row-menu, input, textarea, select'))) return;
+    sx = ev.touches[0].clientX; sy = ev.touches[0].clientY;
+    cancel();
+    timer = setTimeout(() => {
+      timer = 0; fired = true;
+      document.querySelectorAll('details.row-menu[open]').forEach((d) => { if (d !== menu) d.open = false; });
+      menu.open = true;
+      if (navigator.vibrate) navigator.vibrate(8);
+    }, 500);
+  }, { passive: true });
+  document.addEventListener('touchmove', (ev) => {
+    if (!timer) return;
+    const t = ev.touches[0];
+    if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) cancel();
+  }, { passive: true });
+  document.addEventListener('touchend', cancel, { passive: true });
+  document.addEventListener('touchcancel', cancel, { passive: true });
+  document.addEventListener('click', (ev) => {
+    if (!fired) return;
+    fired = false;
+    if (ev.target.closest && ev.target.closest('details.row-menu')) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+  }, true);
+  document.addEventListener('contextmenu', (ev) => {
+    if (fired || timer) ev.preventDefault();
+  });
+})();
+
+// Переход экрана на телефоне въезжает по направлению: вперёд — справа,
+// назад — слева. Направление запоминается до запроса, класс ставится
+// новому экрану после подмены; при «уменьшить движение» экран меняется
+// мгновенно, как раньше. Только смена экрана: живое обновление того же
+// экрана и части экрана не едут.
+(() => {
+  const phone = window.matchMedia('(max-width: 720px)');
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let pending = '';
+  document.body.addEventListener('htmx:config:request', (evt) => {
+    const ctx = evt.detail && evt.detail.ctx;
+    const back = !!sema.navBack;
+    sema.navBack = false;
+    if (!ctx || !ctx.request) return;
+    const url = String(ctx.request.action || '');
+    const m = url.match(/^\/ui\?screen=([^&]*)/);
+    const target = ctx.target && ctx.target.id;
+    if (!m || target !== 'window' || !phone.matches || still.matches) return;
+    if (decodeURIComponent(m[1]) === screenNow()) return;
+    pending = back ? 'back' : 'forward';
+  });
+  document.body.addEventListener('htmx:after:swap', (evt) => {
+    const ctx = evt.detail && evt.detail.ctx;
+    if (!pending || !ctx || !ctx.target || ctx.target.id !== 'window') return;
+    const dir = pending;
+    pending = '';
+    const sc = document.getElementById('screen');
+    if (!sc) return;
+    sc.classList.add('enter-' + dir);
+    sc.addEventListener('animationend', () => sc.classList.remove('enter-' + dir), { once: true });
+  });
+})();
+
+// Файл с экрана «Домой»: target=_blank в приложении iOS уводит в Safari, и
+// назад человек попадает не в тот экран, а в начало Сёмы. В приложении
+// картинка открывается поверх экрана, остальное — системным просмотром
+// загрузки, который остаётся в окне приложения.
+const standalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+sema.openFile = (url, image) => {
+  if (!standalone()) { window.open(url, '_blank', 'noopener'); return; }
+  if (!image) {
+    const a = document.createElement('a');
+    a.href = url; a.download = '';
+    document.body.appendChild(a); a.click(); a.remove();
+    return;
+  }
+  let dlg = document.getElementById('file-view');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'file-view';
+    dlg.className = 'file-view';
+    dlg.setAttribute('aria-label', 'Файл');
+    dlg.innerHTML = '<div class="file-view-bar"><a class="action" download>Сохранить</a>' +
+      '<button class="action primary" type="button" data-act="file-view-close">Готово</button></div><img alt="">';
+    dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close(); });
+    document.body.appendChild(dlg);
+  }
+  dlg.querySelector('img').src = url;
+  dlg.querySelector('a[download]').href = url;
+  if (!dlg.open) dlg.showModal();
+};
+document.addEventListener('click', (evt) => {
+  const close = evt.target.closest && evt.target.closest('[data-act="file-view-close"]');
+  if (close) { const d = document.getElementById('file-view'); if (d) d.close(); return; }
+  const a = evt.target.closest && evt.target.closest('a[target="_blank"]');
+  if (!a || !standalone()) return;
+  let u;
+  try { u = new URL(a.href, location.href); } catch (e) { return; }
+  if (u.origin !== location.origin || !u.pathname.startsWith('/api/files/')) return;
+  evt.preventDefault();
+  sema.openFile(u.pathname + u.search, !!a.querySelector('img') || a.classList.contains('row-image'));
+});
+
+// Скрепка в чате — кнопка и для клавиатуры: Enter и пробел открывают
+// выбор файла (ux-audit-fixes 5.5). Подпись-label сама открывает выбор
+// только мышью и касанием.
+document.addEventListener('keydown', (evt) => {
+  if (evt.key !== 'Enter' && evt.key !== ' ') return;
+  const clip = evt.target.closest && evt.target.closest('[data-clip]');
+  if (!clip || clip !== evt.target) return;
+  evt.preventDefault();
+  const file = clip.querySelector('input[type="file"]');
+  if (file) file.click();
+});
+
+// Счётчик «ждут вас» — фразой в живую область, когда он вырос: диктор
+// не замечает, что в меню поменялась цифра (ux-audit-fixes 5.2, 7.14).
+(() => {
+  let was = null;
+  const check = () => {
+    const menu = document.getElementById('menu');
+    if (!menu) return;
+    const n = parseInt(menu.getAttribute('data-waiting') || '0', 10) || 0;
+    if (was !== null && n > was) {
+      const word = (k) => (k % 10 === 1 && k % 100 !== 11) ? 'запись' : ([2, 3, 4].includes(k % 10) && ![12, 13, 14].includes(k % 100)) ? 'записи' : 'записей';
+      sema.announce('Ждут вас: ' + n + ' ' + word(n) + ', новых ' + (n - was));
+    }
+    was = n;
+  };
+  document.body.addEventListener('htmx:after:swap', check);
+  document.addEventListener('DOMContentLoaded', check);
+})();
+
+// Общий поиск: ⌘K / Ctrl+K и «/» вне поля ввода (ux-audit-fixes 6.7).
+// Окно с полем и списком: разделы меню, все чаты и настройки из индекса —
+// сервер сводит их одной ручкой. Стрелки ходят по списку, Enter открывает
+// (настройка — с подсветкой строки), Escape закрывает и возвращает фокус
+// туда, где он был.
+(() => {
+  let dlg = null, input = null, list = null, back = null, hits = [], cur = -1, ctl = null, timer = 0;
+  const kindWord = { 'раздел': 'Раздел', 'настройка': 'Настройка', 'чат': 'Чат' };
+  const build = () => {
+    dlg = document.createElement('dialog');
+    dlg.id = 'jump';
+    dlg.className = 'jump';
+    dlg.setAttribute('aria-label', 'Поиск по Сёме');
+    dlg.innerHTML = '<div class="jump-box"><input type="search" class="jump-input" autocomplete="off" spellcheck="false"' +
+      ' role="combobox" aria-expanded="false" aria-controls="jump-list" aria-autocomplete="list"' +
+      ' aria-label="Раздел, настройка или чат" placeholder="Раздел, настройка или чат">' +
+      '<ul id="jump-list" class="jump-list" role="listbox" aria-label="Нашлось"></ul>' +
+      '<div class="jump-hint" aria-hidden="true">↑↓ выбрать · Enter открыть · Esc закрыть</div></div>';
+    document.body.appendChild(dlg);
+    input = dlg.querySelector('.jump-input');
+    list = dlg.querySelector('.jump-list');
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(ask, 120); });
+    input.addEventListener('keydown', key);
+    list.addEventListener('click', (evt) => {
+      const li = evt.target.closest('li[data-i]');
+      if (li) go(+li.getAttribute('data-i'));
+    });
+    dlg.addEventListener('click', (evt) => { if (evt.target === dlg) shut(); });
+    dlg.addEventListener('cancel', (evt) => { evt.preventDefault(); shut(); });
+  };
+  const draw = () => {
+    list.textContent = '';
+    hits.forEach((h, i) => {
+      const li = document.createElement('li');
+      li.id = 'jump-' + i;
+      li.setAttribute('role', 'option');
+      li.setAttribute('data-i', i);
+      li.setAttribute('aria-selected', i === cur ? 'true' : 'false');
+      const t = document.createElement('span'); t.className = 'jump-title'; t.textContent = h.title;
+      const w = document.createElement('span'); w.className = 'jump-where';
+      w.textContent = (kindWord[h.kind] || '') + (h.where ? ' · ' + h.where : '');
+      li.append(t, w);
+      list.appendChild(li);
+    });
+    if (!hits.length && input.value.trim()) {
+      const li = document.createElement('li'); li.className = 'jump-empty'; li.textContent = 'Ничего не нашлось';
+      list.appendChild(li);
+    }
+    input.setAttribute('aria-expanded', hits.length ? 'true' : 'false');
+    if (cur >= 0) {
+      input.setAttribute('aria-activedescendant', 'jump-' + cur);
+      const sel = list.children[cur];
+      if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+    } else input.removeAttribute('aria-activedescendant');
+  };
+  const ask = () => {
+    const q = input.value.trim();
+    if (ctl) ctl.abort();
+    if (!q) { hits = []; cur = -1; draw(); return; }
+    ctl = new AbortController();
+    fetch('/api/ui/jump?q=' + encodeURIComponent(q), { credentials: 'same-origin', signal: ctl.signal })
+      .then((r) => r.ok ? r.json() : [])
+      .then((list) => { hits = Array.isArray(list) ? list : []; cur = hits.length ? 0 : -1; draw(); })
+      .catch(() => {});
+  };
+  const go = (i) => {
+    const h = hits[i];
+    if (!h) return;
+    back = null; // фокус уйдёт на новый экран, а не туда, где был
+    shut();
+    openScreen(h.addr);
+  };
+  const key = (evt) => {
+    if (evt.isComposing || evt.keyCode === 229) return;
+    if (evt.key === 'ArrowDown' || evt.key === 'ArrowUp') {
+      evt.preventDefault();
+      if (!hits.length) return;
+      cur = (cur + (evt.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length;
+      draw();
+    } else if (evt.key === 'Enter') {
+      evt.preventDefault();
+      go(cur < 0 ? 0 : cur);
+    } else if (evt.key === 'Escape') {
+      evt.preventDefault();
+      shut();
+    }
+  };
+  const open = () => {
+    if (!dlg) build();
+    if (dlg.open) { input.select(); return; }
+    back = document.activeElement;
+    input.value = ''; hits = []; cur = -1; draw();
+    dlg.showModal();
+    input.focus();
+  };
+  const shut = () => {
+    if (!dlg || !dlg.open) return;
+    if (ctl) ctl.abort();
+    dlg.close();
+    if (back && document.contains(back) && back.focus) back.focus();
+    back = null;
+  };
+  const typing = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  document.addEventListener('keydown', (evt) => {
+    if (evt.isComposing) return;
+    const cmdK = (evt.metaKey || evt.ctrlKey) && !evt.altKey && (evt.key === 'k' || evt.key === 'K' || evt.code === 'KeyK');
+    const slash = evt.key === '/' && !evt.metaKey && !evt.ctrlKey && !evt.altKey && !typing(evt.target);
+    if (!cmdK && !slash) return;
+    if (document.querySelector('dialog[open]:not(#jump)')) return; // поверх другого окна не открываемся
+    evt.preventDefault();
+    open();
+  });
+  sema.jump = open;
+})();
+
+// Уведомления на ощупь (ux-audit-fixes 2.8, 7.5, 7.12).
+//
+// «Закрыто · Вернуть» живёт пять секунд и уходит само; смахивание строки
+// влево — «Готово», вправо — «Позже» (первый срок из меню); на телефоне
+// строка короткая, а касание открывает шторку с полным текстом и всеми
+// действиями записи.
+(() => {
+  const phone = window.matchMedia('(max-width: 720px)');
+  const undo = () => {
+    document.querySelectorAll('#feed .section.undo:not([data-timed])').forEach((sec) => {
+      sec.setAttribute('data-timed', '1');
+      sema.announce('Запись закрыта. «Вернуть» — пять секунд');
+      setTimeout(() => {
+        sec.classList.add('gone');
+        setTimeout(() => sec.remove(), 220);
+      }, 5000);
+    });
+  };
+  document.body.addEventListener('htmx:after:swap', undo);
+  document.addEventListener('DOMContentLoaded', undo);
+
+  // ---- смахивание ----
+  let sx = 0, sy = 0, row = null, dx = 0, swiped = null, locked = '';
+  const reset = () => {
+    if (row) { row.style.transform = ''; row.classList.remove('swiping', 'swipe-left', 'swipe-right'); }
+    row = null; dx = 0; locked = '';
+  };
+  document.addEventListener('touchstart', (ev) => {
+    swiped = null;
+    if (ev.touches.length !== 1) { reset(); return; }
+    const r = ev.target.closest && ev.target.closest('#feed .row.notify');
+    if (!r || (ev.target.closest && ev.target.closest('details, button, a.action, input, textarea, select'))) return;
+    // у самого края палец — это «назад» (свайп от края), не строка
+    if (ev.touches[0].clientX < 24) return;
+    row = r; sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; dx = 0; locked = '';
+  }, { passive: true });
+  document.addEventListener('touchmove', (ev) => {
+    if (!row) return;
+    const t = ev.touches[0];
+    const mx = t.clientX - sx, my = t.clientY - sy;
+    if (!locked) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      locked = Math.abs(mx) > Math.abs(my) * 1.5 ? 'x' : 'y';
+    }
+    if (locked !== 'x') { reset(); return; }
+    const wrap = row.closest('.row-wrap') || row;
+    const side = mx < 0 ? 'left' : 'right';
+    if (!wrap.querySelector('[data-swipe="' + side + '"]')) { dx = 0; row.style.transform = ''; return; }
+    dx = mx;
+    row.classList.add('swiping');
+    row.classList.toggle('swipe-left', mx < 0);
+    row.classList.toggle('swipe-right', mx > 0);
+    row.style.transform = 'translateX(' + Math.max(-120, Math.min(120, mx)) + 'px)';
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!row) return;
+    const r = row, d = dx;
+    reset();
+    if (Math.abs(d) < 72) return;
+    const wrap = r.closest('.row-wrap') || r;
+    const btn = wrap.querySelector('[data-swipe="' + (d < 0 ? 'left' : 'right') + '"]');
+    if (!btn) return;
+    // щелчок от того же касания приходит сразу и по той же строке; позже
+    // или по другому месту — уже новое нажатие
+    swiped = r;
+    setTimeout(() => { if (swiped === r) swiped = null; }, 400);
+    if (navigator.vibrate) navigator.vibrate(8);
+    btn.click();
+  }, { passive: true });
+  document.addEventListener('touchcancel', reset, { passive: true });
+  // щелчок, родившийся из смахивания, не уводит на экран строки
+  document.addEventListener('click', (ev) => {
+    if (!swiped) return;
+    if (ev.target.closest && ev.target.closest('[data-swipe]')) return;
+    const inside = swiped.contains(ev.target);
+    swiped = null;
+    if (!inside) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+  }, true);
+
+  // ---- шторка на телефоне ----
+  let sheet = null;
+  const close = () => { if (sheet && sheet.open) sheet.close(); };
+  const open = (wrap) => {
+    if (!sheet) {
+      sheet = document.createElement('dialog');
+      sheet.className = 'sheet notify-sheet';
+      sheet.setAttribute('aria-label', 'Уведомление');
+      document.body.appendChild(sheet);
+      sheet.addEventListener('click', (ev) => { if (ev.target === sheet) close(); });
+      // действие из шторки перерисует экран — шторка своё отслужила
+      sheet.addEventListener('htmx:before:request', () => setTimeout(close, 0));
+    }
+    const back = document.activeElement;
+    sheet.textContent = '';
+    const grip = document.createElement('div');
+    grip.className = 'sheet-grip';
+    grip.setAttribute('aria-hidden', 'true');
+    const copy = wrap.cloneNode(true);
+    copy.removeAttribute('data-hl');
+    copy.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    copy.querySelectorAll('details').forEach((d) => { d.open = !d.classList.contains('row-menu'); });
+    const goto = wrap.querySelector('.row[data-goto]');
+    const bar = document.createElement('div');
+    bar.className = 'sheet-actions';
+    if (goto) {
+      const a = document.createElement('a');
+      a.className = 'action primary';
+      a.href = '#screen=' + encodeURIComponent(goto.getAttribute('data-goto'));
+      a.textContent = 'Открыть';
+      a.addEventListener('click', () => setTimeout(close, 0));
+      bar.appendChild(a);
+    }
+    const shut = document.createElement('button');
+    shut.type = 'button';
+    shut.className = 'action';
+    shut.textContent = 'Закрыть';
+    shut.addEventListener('click', close);
+    bar.appendChild(shut);
+    sheet.append(grip, copy, bar);
+    if (window.htmx) htmx.process(sheet, true);
+    sheet.showModal();
+    sheet.addEventListener('close', () => { if (back && back.focus) back.focus(); }, { once: true });
+  };
+  document.addEventListener('click', (ev) => {
+    if (!phone.matches) return;
+    const r = ev.target.closest && ev.target.closest('#feed .row.notify');
+    if (!r || (ev.target.closest && ev.target.closest('button, details, input, textarea, select, .row-check'))) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    open(r.closest('.row-wrap') || r);
+  }, true);
+  document.body.addEventListener('htmx:after:swap', (evt) => {
+    const ctx = evt.detail && evt.detail.ctx;
+    if (ctx && ctx.target && ctx.target.id === 'window') close();
+  });
+  sema.notifySheet = open;
+})();
+
+// Плашка о пушах встаёт на своё место с первого кадра: решение прошлого
+// запуска лежит в браузере, проверка подписки только подтверждает его.
+try {
+  if (localStorage.getItem('sema.push.offer.open') === '1' && !sema.offerDismissed()) document.body.classList.add('push-offer');
+} catch (e) { /* приватное окно */ }
+
+// Скорость экрана с живых заходов (ux-audit-fixes 9.6). Браузер сам меряет
+// первый экран (LCP), сдвиг раскладки (CLS), отклик на нажатие (INP) и
+// «касание → экран» — от последнего нажатия до кадра с новым экраном — и
+// шлёт пачкой на /api/vitals: при смене экрана и когда вкладку прячут. В
+// пачке только имя экрана, вид устройства и числа; группу экрана без
+// сущности и номера сервер выделяет сам.
+(() => {
+  if (!('PerformanceObserver' in window) || !navigator.sendBeacon) return;
+  const phone = window.matchMedia('(max-width: 720px)').matches;
+  const queue = [];
+  let screen = screenNow(), lastInput = 0, cls = 0, inp = 0, lcp = 0, lcpSent = false, lcpScreen = '';
+  const push = (metric, value, where) => {
+    if (!where || !(value >= 0) || !isFinite(value)) return;
+    queue.push({ screen: where, metric, value: Math.round(metric === 'cls' ? value * 1000 : value) / (metric === 'cls' ? 1000 : 1) });
+  };
+  const flush = () => {
+    if (!queue.length) return;
+    const items = queue.splice(0, 40);
+    try { navigator.sendBeacon('/api/vitals', JSON.stringify({ device: phone ? 'phone' : 'desk', items })); } catch (e) { /* нет сети */ }
+  };
+  const sendLCP = () => {
+    if (lcpSent || !lcp) return;
+    lcpSent = true;
+    push('lcp', lcp, lcpScreen || screen);
+  };
+  const observe = (type, fn, extra) => {
+    try { new PerformanceObserver((list) => list.getEntries().forEach(fn)).observe(Object.assign({ type, buffered: true }, extra || {})); } catch (e) { /* браузер не умеет */ }
+  };
+  observe('largest-contentful-paint', (e) => { if (!lcpSent) { lcp = e.startTime; lcpScreen = lcpScreen || screenNow(); } });
+  observe('layout-shift', (e) => { if (!e.hadRecentInput) cls += e.value; });
+  observe('event', (e) => { if (e.interactionId && e.duration > inp) inp = e.duration; }, { durationThreshold: 16 });
+  const input = () => { lastInput = performance.now(); sendLCP(); };
+  addEventListener('pointerdown', input, true);
+  addEventListener('keydown', input, true);
+  // экран сменился: замеры прежнего уходят пачкой, «касание → экран» — у
+  // нового, если перед этим было нажатие (живое обновление — не касание)
+  document.body.addEventListener('htmx:after:swap', () => {
+    const now = screenNow();
+    if (!now || now === screen) return;
+    const touchedAt = lastInput;
+    if (inp) push('inp', inp, screen);
+    push('cls', cls, screen);
+    sendLCP();
+    screen = now; cls = 0; inp = 0;
+    // кадр с новым экраном нарисован — тогда и счёт, и пачка
+    requestAnimationFrame(() => setTimeout(() => {
+      if (touchedAt && performance.now() - touchedAt < 10000) push('tap', performance.now() - touchedAt, now);
+      lastInput = 0;
+      flush();
+    }, 0));
+  });
+  const leave = () => {
+    sendLCP();
+    if (inp) push('inp', inp, screen);
+    if (cls) push('cls', cls, screen);
+    cls = 0; inp = 0;
+    flush();
+  };
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
+  addEventListener('pagehide', leave);
+  sema.vitalsFlush = leave;
+})();

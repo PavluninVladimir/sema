@@ -4,6 +4,7 @@ package store
 // отметок, ничего не удаляется, список отметок — настройка.
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +174,50 @@ func TestChangedKeysSince(t *testing.T) {
 	_ = st.SetSetting("tg.post_days", "9")
 	if got := strings.Join(st.ChangedKeysSince(mark), ","); !(got == "ui.poll_s,tg.post_days" || got == "tg.post_days,ui.poll_s") {
 		t.Errorf("изменённые ключи без повторов: %s", got)
+	}
+}
+
+// TopEditedKeys одним проходом даёт ровно то же, что прежний запрос с
+// вложенным запросом на каждый ключ, и в плане нет такого подзапроса
+// (ux-audit-fixes 9.3).
+func TestTopEditedKeysOnePass(t *testing.T) {
+	st := testStore(t)
+	for i := 0; i < 40; i++ {
+		human(t, st, fmt.Sprintf("ui.key_%d", i%7), strings.Repeat("1", i+1))
+	}
+	// источник последней правки — и у правки вне счёта (служебная)
+	if _, err := st.db.Exec(`INSERT INTO settings_log (at, key, old_val, new_val, who, source, svc)
+		VALUES (?, 'ui.key_3', '1', '2', 'вы', 'служебный проход', 1)`, time.Now().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().AddDate(0, 0, -30).Format(time.RFC3339)
+	const old = `SELECT key, COUNT(*) AS n, MAX(id) AS last,
+			COALESCE((SELECT source FROM settings_log l2 WHERE l2.key = l.key AND l2.who <> '' ORDER BY l2.id DESC LIMIT 1), '')
+		FROM settings_log l
+		WHERE who <> '' AND svc = 0 AND at >= ? AND removed = 0 AND hidden = 0
+		GROUP BY key ORDER BY n DESC, last DESC`
+	read := func(q string) string {
+		rows, err := st.db.Query(q, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var k KeyEdits
+			if err := rows.Scan(&k.Key, &k.Count, &k.LastID, &k.Source); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, fmt.Sprintf("%s:%d:%d:%s", k.Key, k.Count, k.LastID, k.Source))
+		}
+		return strings.Join(out, " | ")
+	}
+	if a, b := read(old), read(sqlTopEditedKeys); a != b || a == "" {
+		t.Fatalf("результат разошёлся:\nбыло  %s\nстало %s", a, b)
+	}
+	for _, line := range queryPlan(t, st, sqlTopEditedKeys, since) {
+		if strings.Contains(line, "CORRELATED") {
+			t.Errorf("в плане вложенный запрос на каждый ключ: %s", line)
+		}
 	}
 }

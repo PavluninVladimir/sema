@@ -341,7 +341,7 @@ func TestBrowserRowsOtherScreens(t *testing.T) {
 	rowsPoll(t, ctx, "«Тонкая настройка» «Доступа»", `!!document.getElementById('fold-rare')`)
 	var beforeDanger bool
 	if err := chromedp.Run(ctx, chromedp.Evaluate(
-		`(() => { const fold = document.getElementById('fold-rare'); const danger = Array.from(document.querySelectorAll('#feed form h3'))
+		`(() => { const fold = document.getElementById('fold-rare'); const danger = Array.from(document.querySelectorAll('#feed form .form-title'))
 		  .find((h) => h.textContent.startsWith('Опасное'));
 		  return !!danger && !!(fold.compareDocumentPosition(danger.closest('form')) & Node.DOCUMENT_POSITION_FOLLOWING); })()`, &beforeDanger)); err != nil || !beforeDanger {
 		t.Errorf("«Тонкая настройка» должна стоять перед «Опасным» (%v)", err)

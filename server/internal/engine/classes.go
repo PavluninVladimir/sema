@@ -156,7 +156,7 @@ func (e *Engine) notifyConsent(sender string) {
 	}
 	_, _ = e.Notify(&store.Notification{
 		Key: "consent:" + sender, Source: "core", Level: "info",
-		Title:   "Отдавать облачной модели письма от " + sender + "?",
+		Title:   "Письма от " + sender + ": отдавать облачной модели?",
 		Summary: "в них есть чувствительное: суммы, счета, личные данные. Сейчас они вырезаются из контекста",
 		Fields:  []store.NotifyField{{Label: "Отправитель", Value: sender}},
 		Actions: []store.NotifyAction{

@@ -78,8 +78,11 @@ func pushOffer() Component {
 	return Component{Type: "row", Layout: "wide", ID: "push-offer", Style: "offer", Icon: "bell",
 		Subtitle: "Пуши на этом устройстве",
 		Caption:  "Подпишите это устройство, и уведомления будут приходить, даже когда Сёма закрыт.",
-		Actions:  []Action{{Action: "$push", Label: "Получать пуши", Style: "primary"}},
-		Menu:     []Action{{Action: "$push_later", Label: "Не предлагать на этом устройстве"}}}
+		// два решения видны оба: плашка живёт, пока устройство не решило, и
+		// «Не сейчас» прятать в «···» значит держать её вечно (7.11). Дальше
+		// подписка — строкой в «Настройки → Уведомления»
+		Actions: []Action{{Action: "$push", Label: "Включить", Style: "primary"},
+			{Action: "$push_later", Label: "Не сейчас"}}}
 }
 
 // pushDevicesSection — подписка этого устройства и список всех устройств.

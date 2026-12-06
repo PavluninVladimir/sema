@@ -25,6 +25,7 @@ import (
 type Screen struct {
 	Title      string
 	Subheading string
+	Status     *Pill    // состояние капсулой у заголовка
 	Width      string   // read — узкая колонка для чтения
 	Addr       string   // текущий адрес экрана
 	Breadcrumb []Button // обратный путь над заголовком: «‹ Настройки · Почта»
@@ -141,6 +142,10 @@ type Item struct {
 	// независимых кода и перетирали друг другу
 	InGroup string
 	IsNode  bool // строка с детьми: у неё шеврон и она раскрывается
+	// Go — куда ведёт имя узла (ux-audit-fixes 6.2): «Почта» открывается
+	// одним нажатием, а шеврон по-прежнему раскрывает ящики. Пусто — имя
+	// раскрывает узел, как раньше (группы чатов)
+	Go string
 	// Ключ — постоянное имя узла для id и памяти раскрытия. Адрес узла
 	// гасится, когда первый ребёнок ведёт туда же («Все ящики», «Все
 	// разговоры»), и id из адреса выходил пустым у двух узлов сразу:
@@ -198,6 +203,10 @@ type Button struct {
 	// сообщения в чат и прикрепление файла; всё остальное без связи не
 	// откладывается и в снимке не показывается вовсе.
 	Deferrable bool
+	// Options — варианты действия: кнопка открывает меню из них
+	Options []Button
+	// Swipe — смахивание строки выполняет действие: left | right
+	Swipe string
 }
 
 type Select struct {
@@ -635,6 +644,9 @@ func attrs(btn Button) template.HTMLAttr {
 		return template.HTMLAttr(b.String())
 	}
 	fmt.Fprintf(&b, ` hx-post="/do" hx-target="#window" hx-swap="innerHTML"`)
+	if btn.Swipe == "left" || btn.Swipe == "right" {
+		fmt.Fprintf(&b, ` data-swipe="%s"`, btn.Swipe)
+	}
 	// откладываемое действие клиент узнаёт по признаку от сервера, а не по
 	// имени действия и не по виду элемента разметки: имя — предметная
 	// область, которой клиент не знает, а вид элемента разошёлся бы с
@@ -644,6 +656,11 @@ func attrs(btn Button) template.HTMLAttr {
 	}
 	// групповое действие: цель «$selected» сервер заменяет на номера
 	// отмеченных строк, а отметки приходят полем «выбрано»
+	// «все, кроме отмеченных» берёт те же отметки, но видна всегда: ничего
+	// не отмечено — значит все
+	if strings.HasPrefix(btn.Target, "$except") {
+		b.WriteString(` hx-include=".row-check input:checked"`)
+	}
 	if btn.Target == "$selected" {
 		b.WriteString(` hx-include=".row-check input:checked"`)
 		// признак для клиента: такую кнопку он переносит в полосу выбора,

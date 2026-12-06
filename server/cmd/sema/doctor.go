@@ -44,7 +44,7 @@ func inspect(conf *config.Config) int {
 	results := selfcheck.Collect(selfcheck.AtStartup, env)
 
 	troubles := 0
-	fmt.Printf("Самоосмотр Сёмы · сборка %s · %s\n\n", version.String(), time.Now().Format("2006-01-02 15:04"))
+	fmt.Printf("Самоосмотр Сёмы %s · %s\n\n", version.String(), time.Now().Format("2006-01-02 15:04"))
 	for _, r := range results {
 		mark := "  ок  "
 		switch {

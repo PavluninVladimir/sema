@@ -552,7 +552,7 @@ func (e *Engine) balanceNotify(p ProviderConf, b Balance) {
 		Key: key, Source: "core", Level: level, Title: title, Summary: summary,
 		Actions: []store.NotifyAction{
 			{Kind: "goto", Label: "Открыть остаток " + p.Name, Screen: ProviderScreen(p.Name, "balance"), Style: "primary"},
-			{Kind: "dismiss", Label: "Понятно"},
+			{Kind: "dismiss", Label: "Скрыть"},
 		},
 	}); err != nil {
 		log.Printf("остаток %s: уведомление не легло: %v", p.Name, err)

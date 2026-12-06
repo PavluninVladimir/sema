@@ -391,6 +391,10 @@ CREATE TABLE IF NOT EXISTS tasks (
 	if err := s.migrateSlowRequests(); err != nil {
 		return err
 	}
+	// скорость экрана с живых заходов (ux-audit-fixes 9.6)
+	if err := s.migrateVitals(); err != nil {
+		return err
+	}
 	if err := s.migrateBudgets(); err != nil {
 		return err
 	}

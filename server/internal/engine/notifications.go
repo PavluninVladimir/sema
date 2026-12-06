@@ -48,7 +48,7 @@ func (e *Engine) PhoneTabs() []string {
 // notifySnoozeDefault — на сколько предлагается отложить запись. Список,
 // а не код: у кого-то «до вечера» это шесть, у кого-то девять, и слова
 // разбирает тот же разборщик сроков, что и напоминания из чата.
-const notifySnoozeDefault = "через час, сегодня вечером, завтра, через неделю"
+const notifySnoozeDefault = "через час, завтра в 9, в понедельник"
 
 // SnoozeOptions — на сколько можно отложить: подписи для кнопок.
 func (e *Engine) SnoozeOptions() []string {
@@ -104,6 +104,11 @@ func (e *Engine) Notify(n *store.Notification) (int64, error) {
 		n.Source = "core"
 	}
 	n.Level = levelWithDue(n.Level, n.Due)
+	// «Не показывать такие»: заглушённый ключ записи не заводит. Прежняя
+	// открытая запись с тем же ключом уже закрыта нажатием
+	if e.mutedKey(n) {
+		return 0, nil
+	}
 	id, err := e.store.PutNotification(n)
 	if err != nil {
 		return 0, err
@@ -115,14 +120,6 @@ func (e *Engine) Notify(n *store.Notification) (int64, error) {
 // CloseNotification — решение пришло из старого места: закрываем по ключу.
 func (e *Engine) CloseNotification(key, state, by string) {
 	e.store.CloseNotificationByKey(key, state, by)
-}
-
-// NotifyCounter — сколько записей ждёт человека. Считаем всё открытое
-// кроме «в норме»: раньше порог отсекал часть записей из счётчика, и в
-// меню стояло «2», когда экран показывал больше — человек считал, что
-// остальные потерялись. Порогом управляем цветом, а не наличием числа.
-func (e *Engine) NotifyCounter() int {
-	return e.store.CountOpenNotifications("info")
 }
 
 func (e *Engine) NotifyKeepDays() int {
@@ -649,7 +646,7 @@ func (e *Engine) notifySSHPending(p *store.SSHPending, why string) {
 func (e *Engine) notifyFingerprint(h *store.Host) {
 	_, _ = e.Notify(&store.Notification{
 		Key: "fp:" + h.Name, Source: "core", Level: "alert",
-		Title:   h.Name + " · отпечаток сервера сменился",
+		Title:   h.Name + ": сменился ключ сервера",
 		Summary: "сервер переустанавливали? команды не выполняются, пока не примете новый",
 		Fields:  []store.NotifyField{{Label: "Было", Value: h.Fingerprint}, {Label: "Стало", Value: h.NewFP, Level: "alert"}},
 		Actions: []store.NotifyAction{
@@ -701,7 +698,7 @@ func (e *Engine) notifyBudget(consumer, what string, paused bool) {
 	_, _ = e.Notify(&store.Notification{
 		Key: "budget:" + consumer, Source: "core", Level: level,
 		Title: what, Summary: summary,
-		Actions: []store.NotifyAction{{Label: "Открыть «Здоровье»", Kind: "goto", Screen: "health", Style: "primary"}, {Label: "Понял", Kind: "core", Op: "reset_budget"}},
+		Actions: []store.NotifyAction{{Label: "Открыть «Здоровье»", Kind: "goto", Screen: "health", Style: "primary"}, {Label: "Готово", Kind: "core", Op: "reset_budget"}},
 	})
 }
 
@@ -841,7 +838,7 @@ func (e *Engine) toolRemind(source, text, when, ref string) (any, error) {
 	n := &store.Notification{
 		Key: fmt.Sprintf("reminder:%d", time.Now().UnixNano()), Source: source, Level: "warn",
 		Title: text, Summary: "срок " + humanWhen(due), Due: due.Format(time.RFC3339), RemindAt: due.Format(time.RFC3339),
-		Actions: []store.NotifyAction{{Label: "Сделано", Kind: "done", Style: "primary"}, {Label: "Отклонить", Kind: "dismiss"}},
+		Actions: []store.NotifyAction{{Label: "Готово", Kind: "done", Style: "primary"}, {Label: "Скрыть", Kind: "dismiss"}},
 	}
 	if ref != "" {
 		if id, err := strconv.ParseInt(ref, 10, 64); err == nil && id > 0 {
@@ -1030,6 +1027,11 @@ func (e *Engine) applyMailRules(ctx context.Context, msgID int64) {
 		return
 	}
 	from0 := strOf(p["from"])
+	// отправитель заглушён «Не показывать такие» — его письма записей не
+	// заводят (ux-audit-fixes 7.4)
+	if e.store.NotifyMuted("sender:" + strings.ToLower(strings.TrimSpace(from0))) {
+		return
+	}
 	// письмо об оплате закрывает дела того же отправителя: человек
 	// заплатил, и напоминанию больше нечего ждать
 	if n := e.closeSenderMatters(from0, strOf(p["subject"]), strOf(p["text"])); n > 0 {
@@ -1063,8 +1065,8 @@ func (e *Engine) applyMailRules(ctx context.Context, msgID int64) {
 	}
 	subject := strOf(p["subject"])
 	open := store.NotifyAction{Label: "Открыть письмо", Kind: "goto", Screen: fmt.Sprintf("msg:%d", msgID), Style: "primary"}
-	done := store.NotifyAction{Label: "Сделано", Kind: "done"}
-	drop := store.NotifyAction{Label: "Не нужно", Kind: "dismiss"}
+	done := store.NotifyAction{Label: "Готово", Kind: "done"}
+	drop := store.NotifyAction{Label: "Скрыть", Kind: "dismiss"}
 	// письмо со сроком — «внимание», а не «к сведению»: срок оплаты и час
 	// встречи держат работу человека. Прежний «info» не проходил порог
 	// каналов, и «Пополнить баланс для продления сервера» не уходило никуда.
@@ -1091,16 +1093,7 @@ func (e *Engine) applyMailRules(ctx context.Context, msgID int64) {
 			}
 		}
 	case "noreply":
-		date, _ := time.Parse(time.RFC3339, strOf(p["date"]))
-		due := date.AddDate(0, 0, rule.Days)
-		due = time.Date(due.Year(), due.Month(), due.Day(), 9, 0, 0, 0, time.Local)
-		_, _ = e.Notify(&store.Notification{
-			Key: key, Source: "mail", Level: "ok", Ref: fmt.Sprintf("mail:%d", msgID), // ждёт: поднимется задачей «Сроки», если ответа не будет
-			Title: "Ответить " + from + " · «" + subject + "»", Summary: "письмо от человека · проверю ответ " + humanWhen(due),
-			Due: due.Format(time.RFC3339), RemindAt: due.Format(time.RFC3339),
-			Fields:  []store.NotifyField{{Label: "От кого", Value: from}, {Label: "Ящик", Value: strOf(p["account"])}, {Label: "Правило", Value: rule.Title}},
-			Actions: []store.NotifyAction{open, {Label: "Ответил", Kind: "done"}, drop},
-		})
+		e.noReplyNotify(p, msgID, rule, from, subject, open, drop)
 	default: // due — срок из письма через модель
 		local, _ := p["local"].(bool)
 		prompt := fmt.Sprintf(extractDuePrompt, time.Now().Format("2006-01-02"), from, subject, clip(strOf(p["text"]), 3000))
@@ -1154,7 +1147,11 @@ func (e *Engine) notifyDuePass(ctx context.Context) string {
 	due, _ := e.store.DueNotifications(now.Format(time.RFC3339))
 	raised, answered := 0, 0
 	for _, n := range due {
-		if strings.HasPrefix(n.Ref, "msg:") && strings.HasPrefix(n.Title, "Ответить ") {
+		// «ждёт ответа»: прежние записи узнаются по заголовку, нынешние —
+		// по ключу; номер письма читает notificationMessage из «mail:» и
+		// «msg:» (раньше проверка ждала только «msg:», а почтовое правило
+		// писало «mail:», и ответ в архиве не искался вовсе)
+		if strings.HasPrefix(n.Key, noReplyKey) || strings.HasPrefix(n.Title, "Ответить ") {
 			if e.replyFound(n) {
 				_ = e.store.SetNotificationState(n.ID, store.NotifyDone, "ответ найден в архиве")
 				answered++
@@ -1523,7 +1520,7 @@ func (e *Engine) migrateAttentionModule() {
 			Key: key, Source: "mail", Level: level, State: state, Title: strOf(it["text"]),
 			Summary: "перенесено из модуля «Требует внимания»", Due: strOf(it["due"]), RemindAt: strOf(it["remindAt"]),
 			Created: strOf(it["created"]), DecidedBy: strOf(it["doneBy"]),
-			Actions: []store.NotifyAction{{Label: "Сделано", Kind: "done", Style: "primary"}, {Label: "Не нужно", Kind: "dismiss"}},
+			Actions: []store.NotifyAction{{Label: "Готово", Kind: "done", Style: "primary"}, {Label: "Скрыть", Kind: "dismiss"}},
 		}
 		if msg := strOf(it["msg"]); msg != "" && msg != "0" {
 			n.Ref = "msg:" + msg
@@ -1653,7 +1650,7 @@ func (e *Engine) RemindAboutMessage(id int64, spec string) error {
 	_, err = e.Notify(&store.Notification{
 		Key: "msg-later:" + strconv.FormatInt(id, 10), Source: "mail", Level: "info",
 		Ref:   "msg:" + strconv.FormatInt(id, 10),
-		Title: "Вернуться к письму: " + subject, Summary: "от " + from,
+		Title: "Письмо «" + subject + "»: пора вернуться", Summary: "от " + from,
 		RemindAt: when.Format(time.RFC3339), Due: when.Format(time.RFC3339),
 		Actions: []store.NotifyAction{
 			{Label: "Открыть письмо", Kind: "goto", Screen: "msg:" + strconv.FormatInt(id, 10)},

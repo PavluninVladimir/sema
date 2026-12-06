@@ -37,10 +37,13 @@ type Document struct {
 	// ссылается на набор по имени (Select.OptionsRef).
 	OptionSets map[string][]string `json:"optionSets,omitempty"`
 	// "wide" — экран занимает всю ширину окна (письмо, задачи)
-	Layout         string   `json:"layout,omitempty"`
-	Title          string   `json:"title"`
-	Heading        string   `json:"heading,omitempty"`        // крупный заголовок в шапке экрана
-	Subheading     string   `json:"subheading,omitempty"`     // строка под ним
+	Layout     string `json:"layout,omitempty"`
+	Title      string `json:"title"`
+	Heading    string `json:"heading,omitempty"`    // крупный заголовок в шапке экрана
+	Subheading string `json:"subheading,omitempty"` // строка под ним
+	// Status — состояние экрана капсулой у заголовка («Здоровье: плохо»),
+	// а не словом в конце подписи (ux-audit-fixes 8.4)
+	Status         *Badge   `json:"status,omitempty"`
 	ToolbarActions []Action `json:"toolbarActions,omitempty"` // кнопки справа в шапке
 	Notice         *Notice  `json:"notice,omitempty"`         // плашка внизу экрана
 
@@ -616,6 +619,13 @@ type Action struct {
 	// отпечатка) не должны повторяться часы спустя, и молчание сервера
 	// здесь читается как «откладывать нельзя».
 	Deferrable bool `json:"deferrable,omitempty"`
+	// Options — варианты одного действия: кнопка открывает короткое меню
+	// («Позже» → через час, завтра в 9, в понедельник). У самой кнопки
+	// своего запроса нет
+	Options []Action `json:"options,omitempty"`
+	// Swipe — строку можно смахнуть: «left» или «right» выполняет это
+	// действие (уведомления: влево — «Готово», вправо — «Позже»)
+	Swipe string `json:"swipe,omitempty"`
 }
 
 // Badge — капсула справа в строке (расписание, состояние).

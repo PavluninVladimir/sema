@@ -18,7 +18,8 @@ import urllib.parse
 import urllib.request
 
 
-VERSION = re.compile(r"build-[0-9a-f]{40}\Z")
+# Номер выпуска «1.0.3»; прежний вид «build-<коммит>» — выпуски до смены нумерации.
+VERSION = re.compile(r"(?:[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}|build-[0-9a-f]{40})\Z")
 REPOSITORY = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+\Z")
 ARCHES = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64"}
 DEFAULT_SCHEDULE_MINUTES = 15
@@ -154,7 +155,7 @@ def make_candidate(previous, image, name, repository, hook_key):
 def switch(previous, image, container, current, version, url, repository, hook_key):
     old_id = previous["Id"]
     old_name = f"{container}-before-{old_id[:12]}"
-    candidate_name = f"{container}-candidate-{version[6:18]}-{os.getpid()}"
+    candidate_name = f"{container}-candidate-{version.removeprefix('build-')[:12]}-{os.getpid()}"
     candidate = make_candidate(previous, image, candidate_name, repository, hook_key)
     if inspect(container)["Id"] != old_id or health(url) != current:
         raise RuntimeError("рабочий контейнер изменился во время подготовки")

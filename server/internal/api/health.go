@@ -225,7 +225,7 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 	doc.Heading = "Здоровье"
 	doc.Subheading = "Что с Сёмой и кто сколько съел: каждый вызов модели и запуск кода записан по потребителю"
 	if level != "" && level != "ok" {
-		doc.Subheading += " · " + levelTitle(level)
+		doc.Status = &Badge{Text: levelTitle(level), Level: cardLevel(level)}
 	}
 	// Тревога и телеметрия — разные вещи, и стоять они должны врозь.
 	// До 10 сентября 2026 «наружу ушло 514 отправок, из них 247
@@ -255,6 +255,16 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 			Badges:   []Badge{{Text: levelTitle("warn"), Color: levelColor("warn")}},
 			Actions:  []Action{{Action: "$goto", Target: watchScreen + "~" + workTabScreen, Label: "Открыть", Style: "primary"}}})
 	}
+	// браузер сообщил, что политика страницы что-то не пустила: либо
+	// в экран пытался попасть чужой скрипт, либо своя правка забыла про
+	// политику. И то и другое — посмотреть (ux-audit-fixes 1.4)
+	if n, last := cspLog.Day(time.Now()); n > 0 {
+		тревоги = append(тревоги, Component{ID: "health-csp",
+			Subtitle: "Политика страницы не пустила " + plural(n, "загрузку", "загрузки", "загрузок") + " за сутки",
+			Caption:  "Последнее: " + last + " · подробности — в журнале сервера по слову «CSP»",
+			Level:    LevelWarn,
+			Badges:   []Badge{{Text: levelTitle("warn"), Color: levelColor("warn")}}})
+	}
 	if len(тревоги) > 0 {
 		add(Component{Type: "shelf", Title: "Стоит посмотреть",
 			Meta:     plural(len(тревоги), "запись", "записи", "записей"),
@@ -280,9 +290,9 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 			Actions: []Action{{Action: "confirm_binding", Label: "Это его новое место", Style: "primary",
 				Confirm: "Оригинал остановлен, ящики, папки и адреса служб проверены? После подтверждения Сёма начнёт забирать почту и файлы.", ConfirmOK: "Подтвердить"}}})
 	}
-	// версия сборки — чтобы по присланному журналу или скриншоту было
-	// видно, что за Сёма стоит у человека
-	add(Component{Type: "text", Style: "secondary", Text: "Сборка " + version.String()})
+	// версия — чтобы по присланному журналу или скриншоту было видно, что
+	// за Сёма стоит у человека
+	add(Component{Type: "text", Style: "secondary", Text: "Версия " + version.String()})
 
 	// остаток на счёте: наш журнал знает, что потратило деньги, но про
 	// пополнения ему неоткуда узнать — это спрашивается у провайдера
@@ -433,6 +443,9 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 	add(Component{Type: "section", ID: "health-slow",
 		Title:     fmt.Sprintf("Отказы и медленное · дольше %.0f с", s.eng.SlowSeconds()),
 		Collapsed: true, Lazy: "health-slow"})
+
+	// скорость экрана с живых заходов (ux-audit-fixes 9.6)
+	add(s.vitalsSection())
 
 	// процесс за сутки
 	if stats, err := st.ProcessStats(time.Now().Add(-24 * time.Hour)); err == nil && len(stats) > 0 {

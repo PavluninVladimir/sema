@@ -154,7 +154,7 @@ func (s *Server) groupThreshold() int {
 // spamBySender — раздел «Похоже на спам» списком отправителей.
 // `limit` считается в отправителях, а не в письмах: показать «50 из 89»
 // писем нельзя, когда строка — это отправитель.
-func (s *Server) spamBySender(pending []*store.Message, limit int) []Component {
+func (s *Server) spamBySender(pending []*store.Message, limit int, account string) []Component {
 	группы := bySender(pending)
 	всегоПисем := len(pending)
 	// предел приходит в строках писем (50 по умолчанию, «ещё» его
@@ -192,8 +192,14 @@ func (s *Server) spamBySender(pending []*store.Message, limit int) []Component {
 		plural(len(группы), "отправитель", "отправителя", "отправителей"))
 	return []Component{{
 		Type: "section", ID: "spam-groups", Title: title,
-		// $selected клиент заменяет на id отмеченных строк
+		// $selected клиент заменяет на id отмеченных строк; «все, кроме
+		// отмеченных» — решение пачкой (ux-audit-fixes 8.5): отмечают
+		// исключения, а не каждое письмо
 		Actions: []Action{
+			{Action: "confirm_spam_except", Target: "$except:" + account, Label: "Подтвердить все, кроме отмеченных", Style: "primary",
+				Confirm: fmt.Sprintf("Отправить в спам %s, кроме отмеченных? Письма уедут в папку спама на почтовом сервере; из архива Сёмы они не пропадут.",
+					plural(всегоПисем, "ждущее письмо", "ждущих письма", "ждущих писем")),
+				ConfirmOK: "В спам"},
 			{Action: "not_spam", Target: "$selected", Label: "Не спам"},
 			{Action: "confirm_spam", Target: "$selected", Label: "В спам выбранные", Style: "destructive"},
 		},

@@ -46,7 +46,9 @@ func semaWithScreenCount(t *testing.T, s *Server, экранов, оболоче
 	настоящий := s.Handler()
 	считаем := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/ui":
+		// подогрев (X-Sema-Prefetch) — не обновление: палец на пункте меню в
+		// открытой шторке заранее просит экран, на который может перейти
+		case r.Method == http.MethodGet && r.URL.Path == "/ui" && r.Header.Get("X-Sema-Prefetch") == "":
 			atomic.AddInt64(экранов, 1)
 		case r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/index.html"):
 			atomic.AddInt64(оболочек, 1)

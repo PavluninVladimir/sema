@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
@@ -41,7 +42,9 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 			doc.Components = append(doc.Components, c)
 		}
 		if len(doc.Components) == 0 {
-			doc.Components = append(doc.Components, emptyState("Нет почтовых ящиков", "", "envelope"))
+			empty := emptyState("Нет почтовых ящиков", "Папки ящика видны здесь, когда ящик подключён.", "envelope")
+			empty.Actions = []Action{{Action: "$goto", Target: mailScreen, Label: "Ящики", Style: "primary"}}
+			doc.Components = append(doc.Components, empty)
 		}
 		return nil
 	}
@@ -53,7 +56,7 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 	doc.Subheading = pos.Account
 	if part == "folders" {
 		doc.Heading = "Папки"
-		doc.ToolbarActions = append(doc.ToolbarActions, mailClientLink("folders", "Почтовые ящики"))
+		doc.Components = append(doc.Components, backCrumb(mailClientScreen+"folders", "Почтовые ящики", pos.Account))
 		boxes, err := s.eng.ClientMailboxes(pos.Account)
 		if err != nil {
 			return err
@@ -75,15 +78,16 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 		return fmt.Errorf("выберите папку")
 	}
 	doc.Heading = pos.Folder
-	doc.ToolbarActions = append(doc.ToolbarActions,
-		mailClientLink("folders~"+clientPosition(engine.MailPosition{Account: pos.Account}), "Выбрать папку"))
+	doc.Components = append(doc.Components, backCrumb(
+		mailClientScreen+"folders~"+clientPosition(engine.MailPosition{Account: pos.Account}), "Папки", pos.Folder))
 	validity, entries, err := s.eng.ClientFolder(account, limit)
 	if err != nil {
 		return err
 	}
 	doc.rows = len(entries)
 	if len(entries) == 0 {
-		doc.Components = append(doc.Components, emptyState("В папке нет писем", "", "envelope"))
+		doc.Components = append(doc.Components, emptyState("В папке нет писем",
+			"Сёма показывает папку так, как она лежит на почтовом сервере, и ничего в ней не меняет, пока вы не нажмёте.", "envelope"))
 	}
 	for _, entry := range entries {
 		pos.UID, pos.Validity = entry.UID, validity
@@ -94,13 +98,15 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 	return nil
 }
 
+// clientMailState — дата по-человечески («вчера в 18:40», «5 декабря»), как в
+// уведомлениях, и пометки строчными словами
 func clientMailState(entry mail.FolderEntry) string {
-	status := entry.Date.Format("02.01.2006 15:04")
+	status := humanWhen(entry.Date, time.Now())
 	if !entry.Seen {
-		status += " · Непрочитанное"
+		status += " · не прочитано"
 	}
 	if entry.Starred {
-		status += " · Со звездой"
+		status += " · со звездой"
 	}
 	return status
 }
@@ -112,7 +118,12 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	}
 	doc.Heading = subjectOr(entry.Subject)
 	doc.Subheading = entry.FromAddr + " · " + clientMailState(entry.FolderEntry)
-	doc.ToolbarActions = []Action{mailClientLink("folder~"+parent, "‹ "+pos.Folder)}
+	doc.Components = append(doc.Components, backCrumb(mailClientScreen+"folder~"+parent, pos.Folder, "Письмо"))
+	// главное действие письма — «Ответить» ниже; «Написать» в шапке остаётся
+	// обычной кнопкой, иначе на экране две заливки
+	for i := range doc.ToolbarActions {
+		doc.ToolbarActions[i].Style = ""
+	}
 	doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
 		Detail: entry.Body.Text, Expanded: true, Expandable: true})
 	for i, name := range entry.FileNames {
@@ -121,14 +132,18 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 				Label: "Скачать"}}})
 	}
 	if s.eng.MailboxReadOnly(pos.Account) {
-		doc.Components = append(doc.Components, Component{Type: "text", Text: "Ящик работает в режиме «только читать»"})
+		doc.Components = append(doc.Components, Component{Type: "text", Style: "callout", Title: "Только читать.",
+			Text: "Ящик в этом режиме: отвечать, переносить и помечать письма отсюда нельзя."})
 		return nil
 	}
-	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
-		mailClientLink("live-reply~"+code, "Ответить"),
-		mailClientLink("live-all~"+code, "Ответить всем"),
-		mailClientLink("live-forward~"+code, "Переслать"),
-	}})
+	// одна заливка на экран — «Ответить»; остальное обычными кнопками, а
+	// пометки и корзина — в «···» шапки (ux-audit-fixes 8.1, 8.2)
+	reply := mailClientLink("live-reply~"+code, "Ответить")
+	reply.Style = "primary"
+	all, forward := mailClientLink("live-all~"+code, "Ответить всем"), mailClientLink("live-forward~"+code, "Переслать")
+	all.Style, forward.Style = "plain", "plain"
+	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{reply, all, forward,
+		{Action: "mail_client_move", Target: code + ".archive", Label: "Архивировать"}}})
 	read, readLabel, star, starLabel := "read", "Пометить прочитанным", "star", "Поставить звезду"
 	if entry.Seen {
 		read, readLabel = "unread", "Пометить непрочитанным"
@@ -136,12 +151,11 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	if entry.Starred {
 		star, starLabel = "unstar", "Снять звезду"
 	}
-	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
-		{Action: "mail_client_flag", Target: code + "." + read, Label: readLabel},
-		{Action: "mail_client_flag", Target: code + "." + star, Label: starLabel},
-		{Action: "mail_client_move", Target: code + ".archive", Label: "Архивировать"},
-		{Action: "mail_client_move", Target: code + ".trash", Label: "В корзину", Confirm: "Переместить письмо в корзину?"},
-	}})
+	doc.ToolbarMenu = append(doc.ToolbarMenu,
+		Action{Action: "mail_client_flag", Target: code + "." + read, Label: readLabel},
+		Action{Action: "mail_client_flag", Target: code + "." + star, Label: starLabel},
+		Action{Action: "mail_client_move", Target: code + ".trash", Label: "В корзину…", Style: "destructive",
+			Confirm: "Переместить письмо в корзину ящика?", ConfirmOK: "В корзину"})
 	boxes, err := s.eng.ClientMailboxes(pos.Account)
 	if err != nil {
 		doc.Components = append(doc.Components, Component{Type: "text", Text: "Список папок временно недоступен"})

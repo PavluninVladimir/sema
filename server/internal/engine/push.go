@@ -243,7 +243,9 @@ const (
 )
 
 func (e *Engine) pushPayload(n *store.Notification) pushPayload {
-	p := pushPayload{Title: clip(n.Title, 120), Body: clip(n.Summary, 160), URL: pushScreen,
+	// две строки записи: что и почему вам (ux-audit-fixes 7.13) — правило
+	// или причина, а не текст письма
+	p := pushPayload{Title: clip(n.Title, 120), Body: clip(NotifyWhy(n), 160), URL: pushScreen,
 		Tag: pushTag(n), Level: n.Level, Renotify: n.Level == "alert", Sticky: e.pushSticky(n.Level), Waiting: e.NotifyCounter()}
 	if e.pushMustBeMute(n) {
 		p.Title, p.Body = "Сёма: есть новое", ""
@@ -554,7 +556,7 @@ func (e *Engine) pushGoneNotice(s *store.PushSubscription) {
 	name := PushDeviceLabel(s)
 	_, _ = e.Notify(&store.Notification{
 		Key: "push:gone:" + strconv.FormatInt(s.ID, 10), Source: "core", Level: "info",
-		Title: "Устройство отписалось от пушей: " + name,
+		Title: "Пуши на «" + name + "» отключены устройством",
 		Summary: "Служба пушей ответила, что подписки больше нет: на iPhone так бывает, когда разрешение выключили в настройках " +
 			"или несколько пушей подряд не показали уведомления. Откройте «Ждут вас» на этом устройстве и нажмите «Получать пуши» — " +
 			"кнопка стоит наверху списка. Какие устройства подписаны — в «Настройки → Уведомления».",
@@ -569,7 +571,7 @@ func (e *Engine) pushGoneNotice(s *store.PushSubscription) {
 func (e *Engine) requireResign(s *store.PushSubscription) {
 	_, _ = e.Notify(&store.Notification{
 		Key: "push:resub:" + strconv.FormatInt(s.ID, 10), Source: "core", Level: "warn",
-		Title: "Переподпишите устройство на пуши: " + PushDeviceLabel(s),
+		Title: "Пуши на «" + PushDeviceLabel(s) + "»: нужна новая подписка",
 		Summary: "Ключи пушей сменились (перенос или потеря SEMA_KEY), и прежняя подписка больше не работает. Откройте «Ждут вас» на этом устройстве " +
 			"и нажмите «Переподписать» — кнопка стоит наверху списка. Какие устройства подписаны — в «Настройки → Уведомления».",
 		Actions: []store.NotifyAction{{Kind: "goto", Label: "Устройства", Screen: "settings:notify"}},

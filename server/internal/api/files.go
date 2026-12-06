@@ -359,13 +359,13 @@ func fileColor(ext string) string {
 	case "PDF":
 		return "#D2372B"
 	case "XLSX", "XLS", "CSV":
-		return "#4E9A51"
+		return "#3D7D40"
 	case "DOC", "DOCX", "RTF":
-		return "#2E7DD1"
+		return "#2569B8"
 	case "PNG", "JPG", "JPEG", "HEIC", "GIF", "WEBP":
 		return "#7952B3"
 	case "ZIP", "RAR", "7Z":
-		return "#C7532F"
+		return "#B5482A"
 	default:
 		return "#5A6ACF"
 	}
