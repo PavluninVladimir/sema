@@ -17,6 +17,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/PavluninVladimir/sema/server/internal/store"
+	"github.com/PavluninVladimir/sema/server/internal/version"
 )
 
 // karkasFixtures — сервер с письмами, ждущими решения: у «Почты» и «Обзора»
@@ -226,6 +227,12 @@ func TestBrowserKarkasDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitScreen(t, ctx, settingsRoot)
+	workPoll(t, ctx, "подвал показывает версию сборки", `(() => {
+		const footer = document.querySelector('#menu > .footer');
+		const line = footer?.querySelector('.line:last-child');
+		return line?.textContent.trim() === `+jsString("Сборка Сёмы · "+version.String())+` &&
+			line.scrollWidth <= line.clientWidth;
+	})()`)
 	var panelOK bool
 	if err := chromedp.Run(ctx, chromedp.Poll(`(() => {
 	  const panel = document.querySelector('#panel.sections'), screen = document.querySelector('#screen');

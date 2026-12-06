@@ -21,6 +21,8 @@ import urllib.request
 VERSION = re.compile(r"build-[0-9a-f]{40}\Z")
 REPOSITORY = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+\Z")
 ARCHES = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64"}
+DEFAULT_SCHEDULE_MINUTES = 15
+MAX_SCHEDULE_MINUTES = 1440
 
 
 def fetch_json(url):
@@ -182,6 +184,29 @@ def switch(previous, image, container, current, version, url, repository, hook_k
     print(f"Установлена {version}. Предыдущий контейнер сохранён как {old_name}.")
 
 
+def scheduled_check_due(container, last_attempt):
+    setting = docker(
+        "exec", container, "sh", "-c",
+        "if test -e /data/.release-schedule-minutes; then cat /data/.release-schedule-minutes; "
+        "elif test -e /data/.release-webhook/schedule-disabled; then echo 0; "
+        f"else echo {DEFAULT_SCHEDULE_MINUTES}; fi",
+    )
+    if not re.fullmatch(r"[0-9]{1,4}", setting) or int(setting) > MAX_SCHEDULE_MINUTES:
+        raise RuntimeError("неверный интервал проверки обновлений")
+    minutes = int(setting)
+    if minutes == 0:
+        return False
+    try:
+        elapsed = int(time.time() // 60) - int(last_attempt.stat().st_mtime // 60)
+    except FileNotFoundError:
+        pass
+    else:
+        if 0 <= elapsed < minutes:
+            return False
+    last_attempt.touch()
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", default="PavluninVladimir/sema")
@@ -190,14 +215,17 @@ def main():
     parser.add_argument("--webhook-secret-file", type=Path)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--from-webhook", action="store_true", help="снять сигнал из тома после получения блокировки")
+    parser.add_argument("--from-schedule", action="store_true", help="проверить разрешение расписания в настройках Сёмы")
     args = parser.parse_args()
     if not REPOSITORY.fullmatch(args.repository) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.container):
         parser.error("проверьте имя репозитория и контейнера")
     arch = ARCHES.get(platform.machine())
     if not arch:
         parser.error("эта архитектура пока не поддерживается")
-    if args.from_webhook and not args.apply:
-        parser.error("обработка webhook требует --apply")
+    if args.from_webhook and args.from_schedule:
+        parser.error("выберите только один источник запуска")
+    if (args.from_webhook or args.from_schedule) and not args.apply:
+        parser.error("автоматический запуск требует --apply")
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sema-updater"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (cache / f"{args.container}.lock").open("a") as lock:
@@ -206,6 +234,8 @@ def main():
             docker("exec", args.container, "rm", "-f", "--", "/data/.release-webhook/request")
         else:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.from_schedule and not scheduled_check_due(args.container, cache / f"{args.container}.scheduled"):
+            return
         release = fetch_json(f"https://api.github.com/repos/{args.repository}/releases/latest")
         url, digest = asset_for(release, args.repository, arch)
         version = release["tag_name"]

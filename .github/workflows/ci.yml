@@ -108,7 +108,6 @@ jobs:
           fi
           jq -e --arg version "$VERSION" '.ok and .version == $version' "$smoke_data/health.json"
       - name: Публикация выпуска
-        id: publish
         run: |
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]; then
             echo "Основная ветка уже обновилась, этот запуск пропущен."
@@ -119,10 +118,3 @@ jobs:
               --title "Сёма · ${GITHUB_SHA:0:12}" --generate-notes --latest \
               dist/sema-linux-amd64.tar.gz dist/sema-linux-arm64.tar.gz dist/sema-update.py dist/SHA256SUMS
           fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-      - name: Извещение Сёмы
-        if: steps.publish.outputs.ready == 'true'
-        env:
-          SEMA_RELEASE_WEBHOOK_URL: ${{ vars.SEMA_RELEASE_WEBHOOK_URL }}
-          SEMA_RELEASE_WEBHOOK_SECRET: ${{ secrets.SEMA_RELEASE_WEBHOOK_SECRET }}
-        run: python3 deploy/notify-release.py
