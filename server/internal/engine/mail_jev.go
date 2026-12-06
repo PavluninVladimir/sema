@@ -69,8 +69,13 @@ func (e *Engine) SaveJevPolicy(policy JevPolicy) error {
 		policy.MaxP95MS < 0 || (policy.ThresholdsAgreed && policy.MaxP95MS == 0) {
 		return fmt.Errorf("проверьте модель, тайм-аут, параллельность, пределы расходов и пороги")
 	}
-	if policy.Mode != JevOff && (policy.AttemptMicros <= 0 || e.ProviderKey(TypeSafeProvider) == "") {
-		return fmt.Errorf("для Jev нужен ключ TypeSafe и положительный резерв на попытку")
+	if policy.Mode != JevOff {
+		if e.ProviderKey(TypeSafeProvider) == "" {
+			return fmt.Errorf("задайте ключ API в карточке TypeSafe")
+		}
+		if policy.AttemptMicros <= 0 {
+			return fmt.Errorf("укажите положительное значение в поле «Максимум на попытку, микро-USD»")
+		}
 	}
 	if policy.Mode == JevActive && e.approvedJevModel(policy) == "" {
 		return fmt.Errorf("активный режим доступен после пройденного теневого прогона с этими настройками")
