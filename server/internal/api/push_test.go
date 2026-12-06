@@ -415,10 +415,8 @@ func TestPushStickyAlertToggle(t *testing.T) {
 	}
 }
 
-// Предложение подписаться на пуши — наверху «Ждут вас»: туда человек попадает
-// одним касанием. Строка приезжает скрытой (открывает её клиент, когда знает
-// состояние устройства), «Получать пуши» — основная кнопка, «Не предлагать» —
-// в меню «···». В «Настройки → Уведомления» своя строка остаётся.
+// Предложение подписаться на пуши открывается под уведомлениями после
+// проверки подписки на устройстве. Строка в настройках доступна сразу.
 func TestPushOfferOnNotifications(t *testing.T) {
 	s, _ := testServer(t)
 	doc, err := s.buildScreen(notifyScreen, "", "", 0)
@@ -438,9 +436,8 @@ func TestPushOfferOnNotifications(t *testing.T) {
 		offer.Actions[1].Action != "$push_later" || offer.Actions[1].Label != "Не сейчас" {
 		t.Errorf("кнопки предложения: %+v", offer.Actions)
 	}
-	// наверху списка: раньше первой группы записей
-	if len(doc.Components) == 0 || doc.Components[0].ID != "push-offer" {
-		t.Errorf("предложение не стоит первым: %+v", doc.Components[0])
+	if last := doc.Components[len(doc.Components)-1]; last.ID != "push-offer" {
+		t.Errorf("предложение может сдвинуть уведомления: последний блок %q", last.ID)
 	}
 
 	// в разметке: скрытый класс, основная кнопка и пункт меню с клиентским действием

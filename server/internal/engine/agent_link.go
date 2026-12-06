@@ -171,7 +171,7 @@ func (e *Engine) NewInviteMode(name, role, updateMode string) (string, error) {
 	}
 	role, ok := KnownRole(role)
 	if !ok {
-		return "", fmt.Errorf("роль «%s» неизвестна: житель или шлюз", role)
+		return "", fmt.Errorf("неизвестный тип подключения «%s». Выберите «Агент» или «Шлюз»", role)
 	}
 	// Шлюз один: второй звонил бы по тому же адресу, и Сёма не знал
 	// бы, кому из них принадлежит соединение. Заменить — через «Забыть».

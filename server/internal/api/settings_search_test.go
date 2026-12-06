@@ -64,7 +64,7 @@ func TestMainIsNotTableOfContents(t *testing.T) {
 	// «Вы меняли», а «Действия с доступом и секретами» с Обзора ушли: журнал
 	// секретов — вкладка «Журнал» у «Ключей и секретов», ключи и токены — строки
 	// «Вы меняли». Новый блок — «Под рукой»
-	for _, что := range []string{"Ждут решения", "Подключения",
+	for _, что := range []string{"Подключения",
 		"Под рукой", "Вы меняли"} {
 		if !strings.Contains(dump, что) {
 			t.Errorf("на «Главном» нет блока «%s»", что)
@@ -79,35 +79,21 @@ func TestMainIsNotTableOfContents(t *testing.T) {
 	}
 }
 
-// У каждого замечания есть кнопка, и она ведёт прямо к настройке, а не
-// «в раздел»: человек не должен искать глазами, что именно чинить.
+// У диагностики есть прямой переход к настройке.
 func TestFindingAlwaysHasAction(t *testing.T) {
 	s, _ := testServer(t)
-	doc, err := s.buildScreen("settings", "", "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	замечаний := 0
-	var walk func([]Component)
-	walk = func(cs []Component) {
-		for _, c := range cs {
-			if strings.HasPrefix(c.ID, "беда-") {
-				замечаний++
-				if len(c.Actions) != 1 {
-					t.Errorf("у замечания %q действий %d, а нужно ровно одно", c.Subtitle, len(c.Actions))
-					continue
-				}
-				if c.Actions[0].Target == "" {
-					t.Errorf("замечание %q никуда не ведёт", c.Subtitle)
-				}
-			}
-			walk(c.Children)
+	count := 0
+	for _, section := range s.allSections() {
+		if section.Trouble == "" {
+			continue
+		}
+		count++
+		if section.Button.Target == "" {
+			t.Errorf("замечание %q никуда не ведёт", section.Trouble)
 		}
 	}
-	walk(doc.Components)
-	// на пустой базе бед хватает: ни ящиков, ни моделей, ни каналов
-	if замечаний == 0 {
-		t.Error("на пустой базе не нашлось ни одного замечания — проверять нечего")
+	if count == 0 {
+		t.Error("на пустой базе не нашлось диагностики настроек")
 	}
 }
 

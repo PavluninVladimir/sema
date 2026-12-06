@@ -129,6 +129,28 @@ test('удаление OpenRouter закрывает ценовое уведом
   await expect(page.getByText(title, {exact: true})).toHaveCount(0);
 });
 
+test('решение в колокольчике, серверы у модуля, сертификат в безопасности', async ({page}) => {
+  await open(page, 'settings:overview');
+  await expect(page.getByText('Ждут решения', {exact: true})).toHaveCount(0);
+  await page.getByRole('button', {name: /^Уведомления(?: \d+)?$/}).first().click({timeout: 5000});
+  await expect(screen(page)).toHaveAttribute('data-screen', 'notifications');
+  await expect(page.getByText('Роль «Арбитр»: модель не отвечает', {exact: true})).toBeVisible();
+
+  await open(page, 'settings:system');
+  await expect(page.getByText('Агенты и инструменты', {exact: true})).toBeVisible();
+  await expect(page.locator('#feed').getByText('Серверы', {exact: true})).toHaveCount(0);
+  await page.locator('#feed').getByText('Агенты', {exact: true}).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:agents');
+  await page.getByRole('link', {name: 'Удостоверяющий центр', exact: true}).click({timeout: 5000});
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:agent-ca');
+  await expect(page.getByRole('heading', {name: 'Удостоверяющий центр Сёмы'})).toBeVisible();
+
+  await open(page, 'modules@servery');
+  await page.getByText('Настройки серверов', {exact: true}).click({timeout: 5000});
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:servers');
+  await expect(page.getByRole('navigation', {name: 'Группы настроек'})).toHaveCount(0);
+});
+
 test('настройки, файлы, модули и задачи укладываются в бюджет тёплого запроса', async ({page}, testInfo) => {
   await open(page, 'health');
   const measurements = await page.evaluate(async () => {
@@ -153,4 +175,34 @@ test('настройки, файлы, модули и задачи уклады�
     if (ms[2] >= 100) testInfo.annotations.push({type: 'warning', description: address + ' ' + ms[2] + ' мс'});
     expect(ms[2], address + ' медиана пяти запросов, мс').toBeLessThanOrEqual(200);
   }
+});
+
+test('тип подключения выбирается по названию и сохраняется в приглашении', async ({page}) => {
+  await open(page, 'settings:agents@new');
+  const create = page.getByRole('button', {name: 'Создать код'});
+  const form = page.locator('form').filter({has: create});
+  await expect(form.getByRole('radio', {name: 'Агент', exact: true})).toBeChecked();
+  await form.locator('label.segment:has(input[name=role][value="Шлюз"])').click({timeout: 5000});
+  await expect(form.locator('input[name=role][value="Шлюз"]')).toBeChecked();
+  await form.locator('[name=name]').fill('Шлюз Playwright');
+  await create.click();
+  await expect(page.locator('[data-hl="r:invite-code"]')).toContainText('тип «Шлюз»');
+  await page.reload();
+  await expect(page.locator('#sec-invites-waiting')).toContainText('тип «Шлюз»');
+  await expect(page.locator('#feed')).not.toContainText('житель');
+});
+
+test('предложение включить пуши не сдвигает карточки уведомлений', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await open(page, 'notifications');
+  const notices = page.locator('#sec-notify-do');
+  await expect(notices).toBeVisible();
+  const shift = await notices.evaluate(el => {
+    window.sema.offerApply(false);
+    const top = el.getBoundingClientRect().top;
+    window.sema.offerApply(true);
+    return el.getBoundingClientRect().top - top;
+  });
+  await expect(page.locator('#feed .row.offer')).toBeVisible();
+  expect(shift).toBe(0);
 });

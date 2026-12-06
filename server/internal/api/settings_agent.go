@@ -143,8 +143,8 @@ func (s *Server) agentOverview(add func(Component), a *store.Agent, links map[st
 		connection = "на связи " + since
 	}
 	rows := []Component{
-		{Type: "row", Layout: "wide", ID: "agent-role", Subtitle: "Роль",
-			Caption: "«" + role + "» · роли положено: " + allowedForRole(role) + ". Роль закрепляется кодом приглашения, и сменить её можно только новым"},
+		{Type: "row", Layout: "wide", ID: "agent-role", Subtitle: "Тип подключения",
+			Caption: "«" + agentRoleLabel(role) + "» · доступные возможности: " + allowedForRole(role) + ". Чтобы сменить тип подключения, создайте новое приглашение."},
 	}
 	if role == engine.RoleGateway {
 		// у шлюза направление соединения обратное, и это первое, что человек
@@ -287,8 +287,8 @@ func (s *Server) agentCapabilities(add func(Component), a *store.Agent) {
 
 	role := engine.AgentRole(a)
 	var notes []Component
-	notes = append(notes, Component{Type: "row", Layout: "wide", ID: "agent-role-allows", Subtitle: "Роли положено",
-		Caption: "«" + role + "»: " + allowedForRole(role) + ". Остального по роли агенту не достанется никогда, сколько бы он ни объявил"})
+	notes = append(notes, Component{Type: "row", Layout: "wide", ID: "agent-role-allows", Subtitle: "Возможности типа подключения",
+		Caption: "«" + agentRoleLabel(role) + "» · " + allowedForRole(role)})
 	if a.State != store.AgentOK {
 		notes = append(notes, Component{Type: "row", Layout: "wide", ID: "agent-caps-idle", Level: LevelWarn, Dot: levelDot(LevelWarn),
 			Subtitle: "Пока доступ не восстановлен, способности не действуют",

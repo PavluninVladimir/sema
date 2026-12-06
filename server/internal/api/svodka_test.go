@@ -96,8 +96,6 @@ func TestNotificationsEmptyStateExplains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// первой стоит скрытая строка «Пуши на этом устройстве» (pushOffer): ищем
-	// именно объяснение пустоты, а не первую попавшуюся строку
 	var empty *Component
 	for i := range doc.Components {
 		if doc.Components[i].Type == "row" && doc.Components[i].Style == "empty" {

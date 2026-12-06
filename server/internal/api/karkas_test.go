@@ -237,8 +237,8 @@ func TestMailCounterInCatalog(t *testing.T) {
 		if mail == nil || len(mail.Badges) != 1 || mail.Badges[0].Text != "3" || mail.Badges[0].Level != LevelWarn {
 			t.Errorf("%s: неверный счётчик у «Почты»: %+v", screen, mail)
 		}
-		if overview := doc.Panel[0]; overview.ID != settingsRoot || overview.Level == "" || overview.Meta == "" {
-			t.Errorf("%s: нет счётчика у «Обзора»: %+v", screen, overview)
+		if overview := doc.Panel[0]; overview.ID != settingsRoot || overview.Level != "" || overview.Meta != "" {
+			t.Errorf("%s: у «Обзора» продублирован счётчик: %+v", screen, overview)
 		}
 	}
 }
@@ -436,8 +436,8 @@ func TestOverviewHasOwnAddress(t *testing.T) {
 	if ph.Heading != "Обзор" || len(ph.Panel) != 5 || docByID(ph, "settings-catalog") == nil {
 		t.Errorf("Обзор на телефоне: заголовок %q, панель из %d пунктов", ph.Heading, len(ph.Panel))
 	}
-	if !strings.Contains(dumpScreen(ph), "Ждут решения") {
-		t.Errorf("на телефонном Обзоре нет полки «Ждут решения»")
+	if strings.Contains(dumpScreen(ph), "Ждут решения") {
+		t.Errorf("телефонный обзор дублирует уведомления")
 	}
 	// сохраняется на устройстве так же, как «settings»
 	if !s.canStoreScreen(settingsOverview) {

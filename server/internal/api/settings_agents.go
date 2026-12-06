@@ -46,6 +46,7 @@ import (
 )
 
 const agentsScreen = "settings:agents"
+const agentCAScreen = "settings:agent-ca"
 
 // Внутренние вкладки. У раздела две: Агенты и Шлюз; у агента три: Обзор,
 // Способности, Журнал.
@@ -201,7 +202,7 @@ func agentCaps(a *store.Agent) (allowed, declared int, waiting []string) {
 // agentCaption — одна строка фактов шапки и строки списка: роль, связь,
 // способности.
 func agentCaption(a *store.Agent) string {
-	parts := []string{"роль «" + engine.AgentRole(a) + "»"}
+	parts := []string{agentRoleLabel(engine.AgentRole(a))}
 	switch {
 	case a.State == store.AgentFPBad:
 		parts = append(parts, "соединения отклоняются, пока вы не приняли новый отпечаток")
@@ -365,7 +366,7 @@ func (s *Server) agentsTabs(agents []*store.Agent, links map[string]string) []in
 // agentsPhrase — строка под заголовком раздела: сколько агентов и как они.
 func agentsPhrase(agents []*store.Agent, links map[string]string) string {
 	if len(agents) == 0 {
-		return "Агент — житель вашей машины: он делает на месте то, чего Сёма не может издалека. Звонит он сам, разговор закрыт, и обе стороны предъявляют друг другу сертификат."
+		return "Подключите агент на своём устройстве для работы с кодом, памятью и уведомлениями. Агент соединяется с Сёмой по защищённому каналу с взаимной проверкой сертификатов."
 	}
 	live := 0
 	for _, a := range agents {
@@ -415,7 +416,11 @@ func (s *Server) buildAgentsSection(doc *Document, tab string) error {
 	}
 	add(Component{Type: "section", ID: "agents-list", Title: "Агенты · " + strconv.Itoa(len(agents)), Children: rows})
 
-	add(s.rootCard())
+	if !doc.guest {
+		add(Component{Type: "row", Layout: "wide", ID: "agent-trust-link",
+			Subtitle: "Удостоверяющий центр",
+			Actions:  []Action{{Action: "$goto", Target: agentCAScreen, Label: "Сертификат и отпечаток"}}})
+	}
 
 	add(Component{Type: "section", ID: "agents-how", Title: "Как это устроено", Collapsed: true, Children: []Component{{Type: "text", Style: "secondary",
 		Text: "Способности объявляет сам агент, а разрешаете вы — каждую отдельно, на экране агента. Новая появляется выключенной, и неразрешённую Сёма не зовёт вовсе. Отзыв действует сразу. " +
@@ -578,6 +583,22 @@ func emptyDash(s string) string {
 		return "— не сказал"
 	}
 	return s
+}
+
+const (
+	agentResidentLabel = "Агент"
+	agentGatewayLabel  = "Шлюз"
+)
+
+func agentRoleLabel(role string) string {
+	switch role {
+	case "", engine.RoleResident:
+		return agentResidentLabel
+	case engine.RoleGateway:
+		return agentGatewayLabel
+	default:
+		return "Неизвестный тип"
+	}
 }
 
 // allowedForRole — какие способности роли положены в принципе. Человек должен

@@ -36,6 +36,12 @@ func (s *Server) buildSettingsBody(doc *Document, screenName, filter, search str
 		// «settings:notify~rules», «settings:notify@new»: вкладка раздела или «Добавить канал»
 		doc.ActiveTab = notifySettingsScreen
 		err = s.buildNotifySettings(doc, screenName)
+	case screenName == agentCAScreen:
+		doc.ActiveTab = agentCAScreen
+		doc.Heading = sectionTitle[agentCAScreen]
+		doc.Layout = "wide"
+		doc.Components = append(doc.Components, s.rootCard(), Component{Type: "row", Layout: "wide",
+			Subtitle: "Подключённые агенты", Actions: []Action{{Action: "$goto", Target: agentsScreen, Label: "Открыть агентов"}}})
 	case screenName == agentsScreen || strings.HasPrefix(screenName, agentsScreen+"@") || strings.HasPrefix(screenName, agentsScreen+"~"):
 		// «settings:agents@мак~caps», «settings:agents~gateway»,
 		// «settings:agents@new»: вкладка раздела, экран агента или приглашение

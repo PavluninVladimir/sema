@@ -109,7 +109,7 @@ func TestSemaRepliesOnlyByAllowed(t *testing.T) {
 func TestChannelMacExplainsSilence(t *testing.T) {
 	e, _ := newTestEngine(t, "", nil)
 	note := e.MacChannelNote()
-	if !strings.Contains(note, "некому") {
+	if !strings.Contains(note, "агент на устройстве не подключён") {
 		t.Fatalf("канал молчит без объяснения: %q", note)
 	}
 }
