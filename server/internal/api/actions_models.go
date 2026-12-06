@@ -342,6 +342,10 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		return "", nil
 	case "save_jev_policy":
 		return "", s.saveJevPolicy(req.Params)
+	case "refresh_jev_catalog":
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return "", s.eng.RefreshJevCatalog(ctx)
 	case "set_provider_key":
 		return "", s.eng.SetProviderKey(req.Target, req.Params["value"])
 	case "set_model_key":

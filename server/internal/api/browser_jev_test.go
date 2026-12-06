@@ -12,6 +12,65 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
 
+func TestBrowserJevConfiguredFromRoles(t *testing.T) {
+	if os.Getenv("SEMA_BROWSER") == "" {
+		t.Skip("нужен Chrome: SEMA_BROWSER=1")
+	}
+	s, _ := testServer(t)
+	modelsFixAdd(t, s, engine.ModelConf{Name: "Резерв Qwen", Type: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "qwen"})
+	if err := s.eng.SetRoleField(engine.RoleFilter, "model", "тестовая"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.eng.SetProviderKey(engine.TypeSafeProvider, "demo-key"); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	ctx := rowsDesktop(t, srv.URL, modelsScreen)
+	waitScreen(t, ctx, modelsScreen)
+	const role = `#feed tr[data-hl="r:role-Фильтр писем"]`
+	workPoll(t, ctx, "классификатор находится в таблице ролей",
+		`document.querySelector('`+role+`')?.textContent.includes('Классификатор писем')`)
+	stnClick(t, ctx, role+` button`)
+	waitScreen(t, ctx, modelsScreen+"~classifier")
+
+	workPoll(t, ctx, "роль предлагает модель Jev, запасную модель и её скилл", `
+		!!document.querySelector('#feed select[name="model"] option[value="jev-1.14.0"]') &&
+		!!document.querySelector('#feed select[name="value"] option[value^="Резерв Qwen"]') &&
+		document.querySelector('#feed').textContent.includes('Скилл «Классификация спама»')`)
+	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+		const reserve = document.querySelector('#feed select[name="value"]');
+		reserve.value = [...reserve.options].find(o => o.value.startsWith('Резерв Qwen')).value;
+		reserve.dispatchEvent(new Event('input', {bubbles:true}));
+		reserve.dispatchEvent(new Event('change', {bubbles:true}));
+	})()`, nil)); err != nil {
+		t.Fatal(err)
+	}
+	workPoll(t, ctx, "видна полоса сохранения запасной модели", `document.getElementById('save-bar')?.hidden === false`)
+	stnClick(t, ctx, `#save-bar [data-save="save"]`)
+	workPoll(t, ctx, "запасная модель сохранилась", `
+		document.getElementById('save-bar')?.hidden &&
+		document.querySelector('#feed select[name="value"] option:checked')?.defaultSelected &&
+		document.querySelector('#feed select[name="value"]')?.value.startsWith('Резерв Qwen')`)
+	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+		const model = document.querySelector('#feed select[name="model"]');
+		model.value = 'jev-1.14.0';
+		model.dispatchEvent(new Event('input', {bubbles:true}));
+		model.dispatchEvent(new Event('change', {bubbles:true}));
+	})()`, nil)); err != nil {
+		t.Fatal(err)
+	}
+	workPoll(t, ctx, "видна полоса сохранения модели Jev", `document.getElementById('save-bar')?.hidden === false`)
+	stnClick(t, ctx, `#save-bar [data-save="save"]`)
+	workPoll(t, ctx, "модель Jev сохранилась", `
+		document.getElementById('save-bar')?.hidden &&
+		document.querySelector('#feed select[name="model"] option:checked')?.defaultSelected &&
+		document.querySelector('#feed select[name="model"]')?.value === 'jev-1.14.0'`)
+	if s.eng.Role(engine.RoleFilter).Model != "Резерв Qwen" || s.eng.JevPolicy().Model != "jev-1.14.0" {
+		t.Fatal("модели не дошли до почтового классификатора")
+	}
+}
+
 func TestBrowserTypeSafeProviderWorkflow(t *testing.T) {
 	if os.Getenv("SEMA_BROWSER") == "" {
 		t.Skip("нужен Chrome: SEMA_BROWSER=1")
@@ -32,13 +91,17 @@ func TestBrowserTypeSafeProviderWorkflow(t *testing.T) {
 	stnClick(t, ctx, `#feed form button[type="submit"]`)
 	dest := providerAddr(engine.TypeSafeProvider, providerTabKey)
 	waitScreen(t, ctx, dest)
-	workPoll(t, ctx, "видны настройки Jev, ключ скрыт",
-		`document.querySelector('#feed select[name="mode"]')?.value === 'Выключено' &&
+	workPoll(t, ctx, "в карточке провайдера есть переход к роли, ключ скрыт",
+		`!document.querySelector('#feed [data-form="jev-mail-policy"]') &&
 		!document.querySelector('#feed').innerHTML.includes('demo-provider-key')`)
 	if s.eng.ProviderKey(engine.TypeSafeProvider) != testKey {
 		t.Fatal("ключ TypeSafe не сохранён")
 	}
 
+	stnClickText(t, ctx, "#feed button", "Настроить классификатор")
+	waitScreen(t, ctx, mailClassifierScreen)
+	workPoll(t, ctx, "Jev выключен после подключения ключа",
+		`document.querySelector('#feed select[name="mode"]')?.value === 'Выключено'`)
 	workType(t, ctx, "daily_usd", "0.001")
 	workType(t, ctx, "attempt_usd", "0.0001")
 	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
@@ -60,6 +123,10 @@ func TestBrowserTypeSafeProviderWorkflow(t *testing.T) {
 		t.Fatalf("режим и пределы не дошли до сервера: %+v", policy)
 	}
 
+	if err := chromedp.Run(ctx, chromedp.Navigate(srv.URL+"/#screen="+dest)); err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, ctx, dest)
 	const remove = `#sec-provider-danger button[data-confirm]`
 	stnClick(t, ctx, remove)
 	workPoll(t, ctx, "подтверждение называет провайдера", `document.querySelector('dialog#confirm[open]')?.textContent.includes('TypeSafe')`)
@@ -89,7 +156,7 @@ func TestBrowserJevShowsLaunchControlsBeforeAdvancedSettings(t *testing.T) {
 	}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
-	start := providerAddr(engine.TypeSafeProvider, providerTabKey)
+	start := mailClassifierScreen
 	ctx := rowsDesktop(t, srv.URL, start)
 	waitScreen(t, ctx, start)
 	var screen struct {
@@ -97,7 +164,7 @@ func TestBrowserJevShowsLaunchControlsBeforeAdvancedSettings(t *testing.T) {
 		AdvancedCollapsed bool
 		Groups            []string
 		Instructions      bool
-		ProviderCaption   bool
+		RoleHeading       bool
 	}
 	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
 		const form = document.querySelector('[data-form="jev-mail-policy"]');
@@ -107,17 +174,17 @@ func TestBrowserJevShowsLaunchControlsBeforeAdvancedSettings(t *testing.T) {
 			return !!el?.getClientRects().length && !el.closest('details:not([open])');
 		};
 		return {
-			LaunchControls: visible('mode') && visible('daily_usd') && visible('attempt_usd'),
-			AdvancedCollapsed: !visible('model') && !visible('p95'),
+			LaunchControls: visible('model') && visible('mode') && visible('daily_usd') && visible('attempt_usd'),
+			AdvancedCollapsed: !visible('timeout') && !visible('p95'),
 			Groups: [...form.querySelectorAll('details.more-fields:not([open]) summary')].map(e => e.textContent.trim()),
 			Instructions: form.textContent.includes('Теневой режим') && form.textContent.includes('лимит на попытку'),
-			ProviderCaption: document.querySelector('#feed').textContent.includes('Классификатор Jev'),
+			RoleHeading: document.querySelector('h1')?.textContent.includes('Классификатор писем'),
 		};
 	})()`, &screen)); err != nil {
 		t.Fatal(err)
 	}
-	if !screen.LaunchControls || !screen.AdvancedCollapsed || !screen.Instructions || !screen.ProviderCaption ||
-		!slices.Equal(screen.Groups, []string{"Модель и тарифы", "Пороги для сравнения"}) {
+	if !screen.LaunchControls || !screen.AdvancedCollapsed || !screen.Instructions || !screen.RoleHeading ||
+		!slices.Equal(screen.Groups, []string{"Ограничения и тарифы", "Пороги для сравнения"}) {
 		t.Fatalf("первый шаг Jev должен показывать режим и лимиты в долларах, а расширенные группы должны быть закрыты: %+v", screen)
 	}
 
@@ -133,7 +200,7 @@ func TestBrowserJevHighlightsInvalidFieldsAndClearsAfterRepair(t *testing.T) {
 	}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
-	start := providerAddr(engine.TypeSafeProvider, providerTabKey)
+	start := mailClassifierScreen
 	ctx := rowsDesktop(t, srv.URL, start)
 	waitScreen(t, ctx, start)
 	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {

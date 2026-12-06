@@ -763,7 +763,7 @@ func (e *Engine) classify(ctx context.Context, p llm.Provider, m *store.Message,
 	// дверь должна знать, о каком письме речь: пометка человека стоит на
 	// письме, а в промпте разметки одна тема и выжимка
 	cctx = llm.WithSubject(cctx, store.ClassMsg, m.ID)
-	v, err := llm.Classify(cctx, p, llm.Email{From: m.FromAddr, Subject: m.Subject, Snippet: m.Snippet}, examples)
+	v, err := llm.Classify(cctx, p, llm.Email{From: m.FromAddr, Subject: m.Subject, Snippet: m.Snippet}, examples, e.mailSpamSkillText())
 	if err != nil {
 		log.Printf("classify %q: %v", m.Subject, err)
 		m.Status = store.StatusInboxOK

@@ -16,13 +16,37 @@ import (
 )
 
 const (
-	JevOff       = "off"
-	JevShadow    = "shadow"
-	JevActive    = "active"
-	JevPolicyKey = "mail.jev.policy"
-	jevReportKey = "mail.jev.report"
-	jevConsumer  = "core:jev-mail"
+	JevOff        = "off"
+	JevShadow     = "shadow"
+	JevActive     = "active"
+	JevPolicyKey  = "mail.jev.policy"
+	jevReportKey  = "mail.jev.report"
+	jevConsumer   = "core:jev-mail"
+	MailSpamSkill = "decision-mail-spam"
 )
+
+func (e *Engine) mailSpamSkillText() string {
+	if skill, ok := e.store.Skill(MailSpamSkill); ok && skill.Enabled {
+		return skill.Text
+	}
+	return ""
+}
+
+func (e *Engine) RefreshJevCatalog(ctx context.Context) error {
+	key := e.ProviderKey(TypeSafeProvider)
+	if key == "" {
+		return fmt.Errorf("задайте ключ API в карточке TypeSafe")
+	}
+	ids, err := llm.TypeSafeModels(ctx, e.jevTransport, key)
+	if err != nil {
+		return err
+	}
+	catalog := make([]CatalogModel, 0, len(ids))
+	for _, id := range ids {
+		catalog = append(catalog, CatalogModel{ID: id})
+	}
+	return e.RememberCatalog(TypeSafeProvider, catalog)
+}
 
 type JevPolicy struct {
 	Mode                 string
@@ -137,8 +161,17 @@ func (e *Engine) approvedJevModel(policy JevPolicy) string {
 
 func (e *Engine) jevPolicyID(policy JevPolicy) string {
 	policy.Mode = ""
-	data, _ := json.Marshal(policy)
-	return fmt.Sprintf("%x", sha256.Sum256(append(data, []byte("\n"+e.Role(RoleFilter).Model)...)))
+	baseline := e.Role(RoleFilter).Model
+	if baseline == "" {
+		baseline = e.ActiveProvider()
+	}
+	data, _ := json.Marshal(struct {
+		Policy JevPolicy
+		Model  string
+		Prompt string
+		Skill  string
+	}{policy, baseline, llm.SpamPrompt, e.mailSpamSkillText()})
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func jevMailRef(m *store.Message) string {

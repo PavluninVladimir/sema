@@ -282,6 +282,9 @@ func (s *Server) buildProvider(doc *Document, group, tab string, limit int) erro
 		primary := Action{Action: "set_provider_key", Target: group, Label: "Задать ключ", Style: "primary",
 			Prompt: "Ключ API для «" + group + "» · одним ключом работают все его модели", Secure: true}
 		e.Primary = &primary
+	case hasConf && conf.Kind == "typesafe":
+		primary := Action{Action: "$goto", Target: mailClassifierScreen, Label: "Настроить классификатор", Style: "plain"}
+		e.Primary = &primary
 	case hasConf && conf.Catalog && conf.Kind != "cli" && conf.Kind != "fal":
 		primary := Action{Action: "connect_provider_models", Target: group, Label: "Обновить список моделей"}
 		e.Primary = &primary
@@ -396,9 +399,7 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 			Text: "fal.ai рисует картинки к постам, а не отвечает в чате: его модели в роли не попадают. " +
 				"Ключ нужен, а самую дешёвую модель Сёма подберёт сам по ценам fal.ai — выбор и «Подобрать заново» на вкладке «Роли»."})
 	}
-	if info.HasConf && info.Conf.Kind == "typesafe" {
-		s.providerJev(add)
-	} else {
+	if !info.HasConf || info.Conf.Kind != "typesafe" {
 		s.providerModels(add, info, limit)
 	}
 	if line := s.lastCheckLine(info.Group); line != "" {
