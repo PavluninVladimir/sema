@@ -182,7 +182,8 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 		_ = chromedp.Run(ctx, chromedp.Evaluate(`(() => { const к = document.querySelector('#menu .item[hx-get="/ui?screen=`+п.экран+`"]');
 			const д = к && к.closest('details.menu-node'); return !!(д && !д.open); })()`, &вГруппе))
 		if вГруппе {
-			if err := нажать(`//*[@id='menu']//details[contains(@class,'menu-node')][.//*[@hx-get='/ui?screen=` + п.экран + `']]/summary`); err != nil {
+			// имя узла — переход на его экран (ux-audit-fixes 6.2), раскрывает шеврон
+			if err := нажать(`//*[@id='menu']//details[contains(@class,'menu-node')][.//*[@hx-get='/ui?screen=` + п.экран + `']]/summary/*[contains(@class,'chevron')]`); err != nil {
 				t.Errorf("%s: раскрыть группу для %s: %v", окно, п.имя, err)
 				continue
 			}

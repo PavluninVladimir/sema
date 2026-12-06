@@ -345,7 +345,7 @@ func (e *Engine) PauseHost(name, why string) {
 		Fields:  []store.NotifyField{{Label: "Причина", Value: why, Level: "alert"}},
 		Actions: []store.NotifyAction{
 			{Label: "Открыть сервер", Kind: "goto", Screen: ServerScreen(name, "auto"), Style: "primary"},
-			{Label: "Понял", Kind: "dismiss"},
+			{Label: "Скрыть", Kind: "dismiss"},
 		},
 	})
 }
@@ -431,7 +431,7 @@ func (e *Engine) runByCourt(ctx context.Context, h *store.Host, cmd string, o SS
 	}
 	_, _ = e.Notify(&store.Notification{
 		Key: "auto-run:" + h.Name + ":" + strconv.FormatInt(time.Now().Unix(), 10), Source: "core", Level: level,
-		Title:   h.Name + " · сделано самой: " + clip(cmd, 60),
+		Title:   h.Name + " · Сёма сделал сам: " + clip(cmd, 60),
 		Summary: clip(court.Why, 200),
 		Fields: []store.NotifyField{
 			{Label: "Команда", Value: cmd},
@@ -440,7 +440,7 @@ func (e *Engine) runByCourt(ctx context.Context, h *store.Host, cmd string, o SS
 			{Label: "Проба", Value: court.Probe + "\n" + clip(probeOut, 500), Level: level},
 		},
 		Actions: []store.NotifyAction{{Label: "Открыть журнал", Kind: "goto",
-			Screen: ServerScreen(h.Name, "log"), Style: "primary"}, {Label: "Понял", Kind: "dismiss"}},
+			Screen: ServerScreen(h.Name, "log"), Style: "primary"}, {Label: "Скрыть", Kind: "dismiss"}},
 	})
 	return out
 }

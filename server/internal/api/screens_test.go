@@ -326,14 +326,9 @@ func TestNotifyRowHasDone(t *testing.T) {
 			visible = append(visible, a.Label)
 		}
 	}
-	found := false
-	for _, l := range visible {
-		if l == "Прочитано" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("видимые действия: %v, среди них нет «Прочитано»", visible)
+	// «Готово» и «Позже» — одни слова на все записи (ux-audit-fixes 7.4)
+	if strings.Join(visible, ",") != "Готово,Позже" {
+		t.Fatalf("видимые действия: %v, ждали «Готово» и «Позже»", visible)
 	}
 }
 

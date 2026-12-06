@@ -14,7 +14,9 @@ package engine
 import (
 	"context"
 	"sort"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +24,44 @@ import (
 type liveHub struct {
 	mu   sync.Mutex
 	subs map[*liveSub]struct{}
+	// gens — номер изменения по группе экранов («chat:12» и «chat:7» —
+	// группа «chat», «inbox@ящик» — «inbox»): кэш меню сверяет его и
+	// знает, устарели ли его счётчики, без подписки (ux-audit-fixes 9.4)
+	gens sync.Map // группа → *atomic.Uint64
+}
+
+// liveGroup — группа экрана: имя до первого «:», «@» или «~».
+func liveGroup(screen string) string {
+	if i := strings.IndexAny(screen, ":@~"); i >= 0 {
+		return screen[:i]
+	}
+	return screen
+}
+
+func (h *liveHub) bump(screens []string) {
+	for _, sc := range screens {
+		g := liveGroup(sc)
+		v, ok := h.gens.Load(g)
+		if !ok {
+			v, _ = h.gens.LoadOrStore(g, new(atomic.Uint64))
+		}
+		v.(*atomic.Uint64).Add(1)
+	}
+}
+
+// gen — сумма номеров изменений названных групп: она растёт, когда
+// изменилась любая из них, и стоит, пока не изменилось ничего.
+func (h *liveHub) gen(groups ...string) uint64 {
+	if h == nil {
+		return 0
+	}
+	var sum uint64
+	for _, g := range groups {
+		if v, ok := h.gens.Load(g); ok {
+			sum += v.(*atomic.Uint64).Load()
+		}
+	}
+	return sum
 }
 
 type liveSub struct {
@@ -37,6 +77,7 @@ func (h *liveHub) changed(screens ...string) {
 	if h == nil || len(screens) == 0 {
 		return
 	}
+	h.bump(screens)
 	h.mu.Lock()
 	subs := make([]*liveSub, 0, len(h.subs))
 	for s := range h.subs {
@@ -150,6 +191,11 @@ func (e *Engine) LiveSettings() LiveSettings {
 // Changed — экраны изменились: зовут места, которые меняют то, что не
 // доходит до хранилища (частичный ответ, признак «думает»).
 func (e *Engine) Changed(screens ...string) { e.live.changed(screens...) }
+
+// LiveGen — номер изменений групп экранов («notifications», «inbox»,
+// «chats», «chat»): тот же сигнал, что уходит подписчикам, только числом.
+// Кэш меню по нему понимает, что счётчики устарели.
+func (e *Engine) LiveGen(groups ...string) uint64 { return e.live.gen(groups...) }
 
 // SubscribeLive — подписка для ручки.
 func (e *Engine) SubscribeLive(ctx context.Context) <-chan []string {

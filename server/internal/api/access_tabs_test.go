@@ -185,8 +185,8 @@ func TestAccessKeysTab(t *testing.T) {
 	if texts != 0 {
 		t.Errorf("на вкладке осталось %d абзацев вне справки", texts)
 	}
-	// предел попыток — по-прежнему «Тонкая настройка» вкладки (TestRareFieldsNotLost…)
-	if fold := rareFoldOf(t, s, accessScreen); !strings.Contains(fold.Caption, "1 параметр") {
+	// предел попыток и срок HSTS — «Тонкая настройка» вкладки (TestRareFieldsNotLost…)
+	if fold := rareFoldOf(t, s, accessScreen); !strings.Contains(fold.Caption, "2 параметра") {
 		t.Errorf("«Тонкая настройка»: %q", fold.Caption)
 	}
 }

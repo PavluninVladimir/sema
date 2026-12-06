@@ -975,6 +975,13 @@ func (s *Store) ExpiredMemories() ([]*Memory, error) {
 		time.Now().Format(time.RFC3339))
 }
 
+// PendingForReview — ждущие человека записи, которые разбор ещё не смотрел:
+// порог memory.review_auto_above разрешает Сёме решать уверенные сам.
+func (s *Store) PendingForReview(limit int) ([]*Memory, error) {
+	return s.queryMemories(`SELECT `+memoryCols+` FROM memories WHERE status = 'pending' AND reviewed = 0
+		ORDER BY id LIMIT ?`, limit)
+}
+
 // PendingMemories — записи, ждущие подтверждения человека.
 func (s *Store) PendingMemories() ([]*Memory, error) {
 	return s.queryMemories(`SELECT ` + memoryCols + ` FROM memories WHERE status = 'pending' ORDER BY id DESC`)

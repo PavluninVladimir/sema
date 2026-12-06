@@ -112,6 +112,21 @@ func (s *Server) buildMemoryScreen(doc *Document, screen, filter string, limit i
 	return s.buildMemory(doc, area, limit, tab)
 }
 
+// memoryTabs — виды памяти одной полосой вкладок (ux-audit-fixes 6.6):
+// «Граф», «Сессии» и «Журнал» стояли кнопками шапки, а правило «в шапке одно
+// действие» (tidyToolbar) уводило две из трёх под «···» — до сессий было
+// три нажатия и ни одного намёка, что они есть. Это не действия, а виды
+// той же памяти, и место им рядом с «Записями».
+func memoryTabs(doc *Document, active, areas string) {
+	setSubtabs(doc, "memory", active, []innerTab{
+		{ID: "", Name: "Записи"},
+		{ID: "areas", Name: "Области и доступ", Count: areas},
+		{ID: "sessions", Name: "Сессии", Addr: "memory:sessions"},
+		{ID: "graph", Name: "Граф", Addr: "memory:graph"},
+		{ID: "log", Name: "Журнал", Addr: "memory:log"},
+	})
+}
+
 // buildMemory — две внутренние вкладки. Одной лентой экран нёс 1 818
 // узлов и 217 КБ (замер 12 сентября 2026): области, потребители, выдача
 // и правила — это доступ, а записи, разбор и журнал — сама память, и
@@ -122,11 +137,6 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	doc.Subheading = "одна на Сёму, его модули и агентов; область — граница доступа, а не склад"
 	doc.Layout = "wide"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
-	doc.ToolbarActions = []Action{
-		{Action: "$goto", Target: "memory:graph", Label: "Граф"},
-		{Action: "$goto", Target: "memory:sessions", Label: "Сессии"},
-		{Action: "$goto", Target: "memory:log", Label: "Журнал"},
-	}
 
 	areas, err := st.MemoryAreas()
 	if err != nil {
@@ -134,10 +144,7 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	}
 	consumers, _ := st.MemoryConsumers()
 	byArea, byKind := st.CountMemories()
-	setSubtabs(doc, "memory", tab, []innerTab{
-		{ID: "", Name: "Записи"},
-		{ID: "areas", Name: "Области и доступ", Count: strconv.Itoa(len(areas))},
-	})
+	memoryTabs(doc, tab, strconv.Itoa(len(areas)))
 	var rows []Component
 	if tab != "areas" {
 		return s.memoryRecords(doc, filterArea, limit, areas, byArea, byKind)
@@ -336,31 +343,37 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 	if last != "" {
 		caption += " · последний разбор " + whenText(last)
 	}
-	caption += " · области с режимом «спросить» Сёма не трогает, решения видны в журнале"
+	caption += " · ждущие вашего решения Сёма трогает только выше порога ниже, решения видны в журнале"
 	add(Component{Type: "section", Title: "Разбор памяти", Children: []Component{{
 		Type: "row", Layout: "wide", ID: "memory-review", Subtitle: "Сёма подтверждает записи сам", Toggle: toggle, Caption: caption,
 		Actions: []Action{
 			{Action: "toggle_memory_review", Label: "toggle"},
 			{Action: "run_memory_review", Label: "Разобрать сейчас"},
 			{Action: "$goto", Target: "memory:log", Label: "Журнал"},
-		}}}})
+		}}, {
+		// порог «решает сам» для ждущих человека (ux-audit-fixes 8.5)
+		Type: "form", ID: "memory-auto", Style: formRows,
+		Fields: []Field{{Type: "number", Name: "auto_above", Label: "Ждущие решения Сёма решает сам с уверенностью от",
+			Hint: "0 — не решает никогда, все ждут вашей кнопки. Выше порога Сёма оставляет или забывает запись сам, " +
+				"и каждое такое решение — строка «Сёма решил сам» в журнале памяти",
+			Value: strconv.Itoa(s.eng.MemoryReviewAutoAbove()), Min: 0, Max: 100, Step: 5, Unit: "%"}},
+		Submit: &Action{Action: "save_memory_auto", Label: "Сохранить"}}}})
 
 	// ---- ожидающие подтверждения ----
 	if pending, _ := st.PendingMemories(); len(pending) > 0 {
 		// сами записи приезжают при раскрытии: ждущих бывает сотня, каждая
 		// с текстом и кнопками, и экран «Память» нёс 2 228 узлов
+		// решение пачкой (ux-audit-fixes 8.5): отмечают исключения, а не
+		// каждую запись; ничего не отмечено — значит все. «Забыть все» —
+		// в «Опасном» внизу экрана, не рядом с обычным решением (8.2)
 		add(Component{Type: "section", ID: "memory-pending",
 			Title:     fmt.Sprintf("Ждут вашего решения · %d", len(pending)),
 			Collapsed: true, Expanded: len(pending) <= fragmentLimit, Lazy: "memory-pending",
-			SearchHint: "Слово из записи"})
+			SearchHint: "Слово из записи",
+			Actions: []Action{{Action: "accept_pending_except", Target: "$except", Label: "Запомнить все, кроме отмеченных", Style: "primary",
+				Confirm: fmt.Sprintf("Запомнить %s, кроме отмеченных?", plural(len(pending), "ждущую запись", "ждущие записи", "ждущих записей")), ConfirmOK: "Запомнить"}}})
 		add(Component{Type: "text", Style: "secondary",
-			Text: "Это извлечено из чатов и задач в область «личное», а она в режиме «спросить». Пустые итоги вроде «писем нет» больше сюда не попадают; что уже накопилось — решите разом или включите области режим «авто» (тогда решает разбор памяти самой Сёмы)."})
-		add(Component{Type: "button", Actions: []Action{
-			{Action: "forget_all_pending", Label: "Забыть все ждущие", Style: "destructive",
-				Confirm: fmt.Sprintf("Забыть все %d ждущих записей? Они не попадут в память.", len(pending)), ConfirmOK: "Забыть"},
-			{Action: "accept_all_pending", Label: "Запомнить все",
-				Confirm: fmt.Sprintf("Принять все %d ждущих записей как есть?", len(pending)), ConfirmOK: "Запомнить"},
-		}})
+			Text: "Это извлечено из чатов и задач в область «личное», а она в режиме «спросить». Пустые итоги вроде «писем нет» больше сюда не попадают; что уже накопилось — отметьте лишнее и запомните остальное разом, или задайте порог, выше которого Сёма решает сам."})
 	}
 
 	// ---- уроки и факты ----
@@ -455,6 +468,14 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 		add(Component{Type: "section", Title: "Кто пользуется · за сутки", Children: use})
 		add(Component{Type: "text", Style: "secondary", Text: "«Сбережено» считается там, где есть с чем сравнить: в чате Сёмы — письма и чеки, которые не собирались, у агентов — сводка прошлой сессии вместо перечитывания. Остальные обращения экономию не измеряют."})
 	}
+	// ---- опасное ----
+	if pending, _ := st.PendingMemories(); len(pending) > 0 {
+		add(Component{Type: "section", ID: "memory-danger", Title: "Опасное", Style: "danger", Children: []Component{{
+			Type: "row", Layout: "wide", ID: "memory-forget-pending", Subtitle: "Забыть все ждущие",
+			Caption: plural(len(pending), "запись", "записи", "записей") + " не попадут в память; вернуть их нельзя",
+			Actions: []Action{{Action: "forget_all_pending", Label: "Забыть все", Style: "destructive",
+				Confirm: fmt.Sprintf("Забыть все %d ждущих записей? Они не попадут в память.", len(pending)), ConfirmOK: "Забыть"}}}}})
+	}
 
 	return nil
 }
@@ -495,7 +516,9 @@ func (s *Server) memoryRow(m *store.Memory) Component {
 		caption += " · до " + whenText(m.Expires)
 	}
 	id := strconv.FormatInt(m.ID, 10)
-	row := Component{Type: "row", Layout: "wide", ID: "mem-" + id, Subtitle: m.Text, Caption: caption, Badges: badges}
+	row := Component{Type: "row", Layout: "wide", ID: "mem-" + id, Subtitle: m.Text, Caption: caption, Badges: badges,
+		// ждущую можно отметить исключением для «Запомнить все, кроме отмеченных»
+		Selectable: m.Status == store.MemPending}
 	if history, _ := st.MemoryHistory(m.ID); len(history) > 1 {
 		var lines []string
 		for _, h := range history[1:] {
@@ -793,9 +816,9 @@ func actionTitle(a string) string {
 
 func (s *Server) buildMemoryLog(doc *Document, limit int) error {
 	st := s.eng.Store()
-	doc.Heading = "Память · журнал"
+	doc.Heading = "Память"
+	memoryTabs(doc, "log", "")
 	doc.Layout = "wide"
-	doc.ToolbarActions = []Action{{Action: "$goto", Target: "memory", Label: "‹ Память"}}
 	since := time.Now().Add(-24 * time.Hour).Format(time.RFC3339)
 	tokens, saved, denied := st.MemoryLogTotals(since)
 	doc.Subheading = fmt.Sprintf("за сутки из памяти ушло %d токенов, сбережено ≈ %d (только там, где есть с чем сравнить), отказов %d · хранятся последние 2000 записей", tokens, saved, denied)
@@ -872,10 +895,10 @@ func (s *Server) grantMatrix(consumers []*store.MemoryConsumer, areas []*store.M
 
 func (s *Server) buildMemorySessions(doc *Document, limit int) error {
 	st := s.eng.Store()
-	doc.Heading = "Память · сессии"
+	doc.Heading = "Память"
+	memoryTabs(doc, "sessions", "")
 	doc.Subheading = "Каждый разговор с Сёмой и каждая сессия агента — запись со сводкой; из закрытой сессии сведение делает кристалл, факты и граф"
 	doc.Layout = "wide"
-	doc.ToolbarActions = []Action{{Action: "$goto", Target: "memory", Label: "‹ Память"}}
 	if limit <= 0 || limit == defaultRows {
 		limit = 25
 	}
@@ -1131,9 +1154,13 @@ func constellations(g *Graph) (крупнейшее, total int) {
 
 func (s *Server) buildMemoryGraph(doc *Document, focus int64) error {
 	st := s.eng.Store()
-	doc.Heading = "Память · граф"
+	doc.Heading = "Память"
 	doc.Layout = "fill" // граф во всё окно; строки узла — прокруткой снизу
-	doc.ToolbarActions = []Action{{Action: "$goto", Target: "memory", Label: "‹ Память"}}
+	if focus == 0 {
+		memoryTabs(doc, "graph", "")
+	} else {
+		doc.ToolbarActions = []Action{{Action: "$goto", Target: "memory:graph", Label: "‹ Граф"}}
+	}
 	eyesOptions := append([]string{"вы"}, s.eng.ProviderNames()...)
 	s.mu.Lock()
 	eyes := s.graphEyes
@@ -1476,6 +1503,21 @@ func (s *Server) memoryActions(req actionRequest) (string, error) {
 			return "", err
 		}
 		return "", s.eng.PromoteMemory(id)
+	case "accept_pending_except":
+		мимо := map[int64]bool{}
+		for _, p := range strings.Split(req.Params["except"], ",") {
+			if id, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(p), "mem-"), 10, 64); err == nil {
+				мимо[id] = true
+			}
+		}
+		_, err := s.eng.DecidePendingExcept(ctx, true, мимо)
+		return "", err
+	case "save_memory_auto":
+		v, err := strconv.Atoi(strings.TrimSpace(req.Params["auto_above"]))
+		if err != nil {
+			return "", fmt.Errorf("порог — целое число от 0 до 100")
+		}
+		return "", s.eng.SetMemoryReviewAutoAbove(v)
 	case "toggle_memory_review":
 		return "", s.eng.SetMemoryReview(!s.eng.MemoryReviewOn())
 	case "run_memory_review":

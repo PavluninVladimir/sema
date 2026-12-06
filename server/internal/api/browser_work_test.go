@@ -280,7 +280,7 @@ func TestBrowserWorkAndSentInFrameDesktop(t *testing.T) {
 	}
 	waitScreen(t, ctx, "settings:notify~show")
 	workPoll(t, ctx, "«Что показывать» нарисовано, провода и опроса здесь нет", `(() => { const names = Array.from(document.querySelectorAll('#feed .field input, #feed .field select')).map((el) => el.name);
-	  return names.includes('counter') && names.includes('keep') && !names.includes('poll_s') && !names.includes('tz') && !names.includes('cmd_ttl') && !!document.querySelector('#feed [data-goto="settings:watch~screen"]'); })()`)
+	  return names.includes('counter_all') && names.includes('keep') && !names.includes('poll_s') && !names.includes('tz') && !names.includes('cmd_ttl') && !!document.querySelector('#feed [data-goto="settings:watch~screen"]'); })()`)
 	karkasShot(t, ctx, "notify-desktop-show")
 	// ссылка «Переехало» ведёт туда, где настройки теперь
 	if err := chromedp.Run(ctx, chromedp.Click(`#feed [data-goto="settings:watch~chats"]`, chromedp.ByQuery)); err != nil {

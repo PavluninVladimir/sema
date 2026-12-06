@@ -29,7 +29,7 @@ func TestGitHubReleaseWebhook(t *testing.T) {
 	}
 	marker := filepath.Join(signalDir, "request")
 	handler := s.Handler()
-	payload := githubReleaseNotice{"example/sema", "build-" + strings.Repeat("b", 40), time.Now().Unix()}
+	payload := githubReleaseNotice{"example/sema", "1.0.12", time.Now().Unix()}
 
 	post := func(key string, notice githubReleaseNotice, want int) {
 		t.Helper()
@@ -177,10 +177,12 @@ func TestNativeGitHubReleaseAndScheduleSwitch(t *testing.T) {
 	post("release", `{"action":"edited","repository":{"full_name":"example/sema"}}`, http.StatusNoContent)
 	post("ping", `{"repository":{"full_name":"another/sema"}}`, http.StatusBadRequest)
 	noSignal()
-	version := "build-" + strings.Repeat("c", 40)
+	version := "1.0.4"
 	at := time.Now().UTC().Format(time.RFC3339)
 	payload := fmt.Sprintf(`{"action":"published","repository":{"full_name":"example/sema"},"release":{"tag_name":%q,"published_at":%q,"draft":false,"prerelease":false}}`, version, at)
 	post("release", strings.Replace(payload, "prerelease\":false", "prerelease\":true", 1), http.StatusBadRequest)
+	post("release", strings.Replace(payload, version, "v1.0.4", 1), http.StatusBadRequest)
+	post("release", strings.Replace(payload, version, "1.0.4-dev", 1), http.StatusBadRequest)
 	noSignal()
 	post("release", payload, http.StatusNoContent)
 	if _, err := os.Stat(filepath.Join(dir, "request")); err != nil {

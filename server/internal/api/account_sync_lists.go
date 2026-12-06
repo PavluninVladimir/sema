@@ -26,7 +26,9 @@ func (s *Server) buildAccountSyncList(doc *Document, screen string, limit int) e
 		return fmt.Errorf("почтовая учётная запись не найдена")
 	}
 	doc.Active, doc.Layout, doc.Subheading = "inbox", "read", account.Username
-	doc.ToolbarActions = []Action{calendarLink(entityAddr(mailScreen, account.Name, mailTabSync), "Синхронизация")}
+	// обратный путь — строкой над списком, а не кнопкой шапки (как у
+	// остальных экранов сущности)
+	sync := entityAddr(mailScreen, account.Name, mailTabSync)
 	if limit <= 0 {
 		limit = 50
 	}
@@ -36,16 +38,22 @@ func (s *Server) buildAccountSyncList(doc *Document, screen string, limit int) e
 			return fmt.Errorf("подключите адресную книгу для этого ящика")
 		}
 		doc.Heading = "Адресная книга"
+		doc.Components = append(doc.Components, backCrumb(sync, "Синхронизация", doc.Heading))
 		list, stamp, err := s.eng.Store().AddressBook(account.Name)
 		if err != nil {
 			return err
 		}
-		doc.ToolbarActions = append(doc.ToolbarActions, Action{Action: "calendar_google_contacts", Target: account.Name, Label: "Обновить"})
+		refresh := Action{Action: "calendar_google_contacts", Target: account.Name, Label: "Обновить"}
 		if stamp == "" {
-			doc.Components = append(doc.Components, emptyState("Адресная книга ещё не загружена", "Нажмите «Обновить».", "person.crop.circle"))
+			empty := emptyState("Адресная книга ещё не загружена", "Контакты Google забираются по кнопке и хранятся у Сёмы.", "person.crop.circle")
+			refresh.Style = "primary"
+			empty.Actions = []Action{refresh}
+			doc.Components = append(doc.Components, empty)
+		} else {
+			doc.ToolbarActions = []Action{refresh}
 		}
 		if len(list) == 0 && stamp != "" {
-			doc.Components = append(doc.Components, emptyState("Контактов пока нет", "", "person.crop.circle"))
+			doc.Components = append(doc.Components, emptyState("Контактов пока нет", "В адресной книге Google этого ящика нет ни одного контакта.", "person.crop.circle"))
 		}
 		for _, contact := range list[:min(len(list), limit)] {
 			label := contact.Name
@@ -64,6 +72,9 @@ func (s *Server) buildAccountSyncList(doc *Document, screen string, limit int) e
 		doc.rows = min(len(list), limit)
 	case "notes", "note":
 		doc.Heading = "Заметки"
+		if kind == "notes" {
+			doc.Components = append(doc.Components, backCrumb(sync, "Синхронизация", doc.Heading))
+		}
 		folder := imapNotesFolder(s.eng.MailConf(account.Name))
 		if folder == "" {
 			return fmt.Errorf("учётная запись не показывает папку заметок")
@@ -86,7 +97,7 @@ func (s *Server) buildAccountSyncList(doc *Document, screen string, limit int) e
 			if !ok {
 				return fmt.Errorf("заметка недоступна")
 			}
-			doc.ToolbarActions = append(doc.ToolbarActions, calendarLink(accountSyncPage("notes", account.Name), "Все заметки"))
+			doc.Components = append(doc.Components, backCrumb(accountSyncPage("notes", account.Name), "Заметки", "Заметка"))
 			doc.Components = append(doc.Components, Component{Type: "row", Expanded: true, Expandable: true, Detail: note.Text})
 			return nil
 		}
@@ -105,7 +116,8 @@ func (s *Server) buildAccountSyncList(doc *Document, screen string, limit int) e
 		}
 		doc.rows = len(rows)
 		if len(rows) == 0 {
-			doc.Components = append(doc.Components, emptyState("В папке ещё нет заметок", "", "note.text"))
+			doc.Components = append(doc.Components, emptyState("В папке ещё нет заметок",
+				"Здесь заметки, которые почтовая программа хранит в папке «Notes» ящика.", "note.text"))
 		}
 	default:
 		return fmt.Errorf("неизвестный раздел синхронизации")

@@ -142,7 +142,7 @@ func TestMovedSettingsLiveInOnePlace(t *testing.T) {
 		}
 	}
 	// у «Уведомлений» остались своё: счётчик, срок «Сделано», «Отложить»
-	for _, name := range []string{"counter", "keep", "snooze"} {
+	for _, name := range []string{"counter_all", "keep", "snooze"} {
 		if onNotify[name] != 1 {
 			t.Errorf("поле %q на «Уведомлениях» %d раз", name, onNotify[name])
 		}
@@ -355,7 +355,7 @@ func TestOldNotifySettingsActionStillSavesMovedSettings(t *testing.T) {
 	s, st := testServer(t)
 	if _, err := s.execute(actionRequest{Action: "set_notify_settings", Params: map[string]string{
 		"poll_s": "6", "poll_live_s": "120", "live_ms": "500", "ws_write_s": "15", "ws_per_session": "4", "snapshot_days": "14",
-		"thread_tail": "8", "cmd_ttl": "12", "nudge_after": "7", "nudge_max": "2", "counter": "", "keep": "", "snooze": ""}}); err != nil {
+		"thread_tail": "8", "cmd_ttl": "12", "nudge_after": "7", "nudge_max": "2", "keep": "", "snooze": ""}}); err != nil {
 		t.Fatal(err)
 	}
 	live := s.eng.LiveSettings()

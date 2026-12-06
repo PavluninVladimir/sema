@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
 
@@ -93,7 +94,7 @@ func TestBrowserFormActionsDoNotStickToLastField(t *testing.T) {
 			// ищется по полю: «поле:<имя>»
 			const ф = заголовок.startsWith('поле:')
 				? формы.find((x) => !!x.querySelector('[name="' + заголовок.slice(5) + '"]'))
-				: формы.find((x) => { const h = x.querySelector('h3'); return h && h.textContent.trim() === заголовок; });
+				: формы.find((x) => { const h = x.querySelector('.form-title'); return h && h.textContent.trim() === заголовок; });
 			if (!ф) return {found: false};
 			for (let d = ф.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
 			// «Ещё N полей» внутри самой формы тоже раскрывается: свёрнутое поле не имеет размера,
@@ -117,7 +118,7 @@ func TestBrowserFormActionsDoNotStickToLastField(t *testing.T) {
 			const рф = ф.getBoundingClientRect();
 			const рк = кнопки[0].getBoundingClientRect();
 			// низ последнего блока над рядом: поле, а если формы без полей — заголовок
-			const над = последнее || ф.querySelector('h3');
+			const над = последнее || ф.querySelector('.form-title');
 			const рн = над.getBoundingClientRect();
 			let низСодержимого = рн.bottom;
 			if (последнее) низСодержимого = Math.max(...[...последнее.children].map((c) => c.getBoundingClientRect().bottom));
@@ -166,7 +167,7 @@ func TestBrowserFormActionsDoNotStickToLastField(t *testing.T) {
 		var ready bool
 		if err := chromedp.Run(ctx, chromedp.Poll(
 			`((з) => [...document.querySelectorAll('form.form')].some((f) => { if (з.startsWith('поле:')) return !!f.querySelector('[name="' + з.slice(5) + '"]');
-				const h = f.querySelector('h3'); return !!h && h.textContent.trim() === з; }))(`+jsString(заголовок)+`)`,
+				const h = f.querySelector('.form-title'); return !!h && h.textContent.trim() === з; }))(`+jsString(заголовок)+`)`,
 			&ready, chromedp.WithPollingTimeout(15*time.Second))); err != nil || !ready {
 			t.Fatalf("формы %q на экране нет: %v", заголовок, err)
 		}
@@ -317,6 +318,14 @@ func TestBrowserFormActionsDoNotStickToLastField(t *testing.T) {
 		`(() => { const p = document.querySelector('#panel.sections'), s = document.getElementById('screen'); return !!p && !!s && p.getBoundingClientRect().bottom <= s.getBoundingClientRect().top + 1; })()`,
 		&телефонный, chromedp.WithPollingTimeout(15*time.Second))); err != nil || !телефонный {
 		t.Fatalf("после сужения окна телефонный документ не приехал: %v", err)
+	}
+	// раскладка меняется сразу, а событие resize (и перечитывание экрана
+	// телефонным документом, которое оно запускает) приходит кадром позже:
+	// без этого ожидания переход ниже гонялся с перечитыванием и проигрывал
+	var тихо bool
+	if err := chromedp.Run(ctx, chromedp.Evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+		chromedp.Poll(`!document.querySelector('.htmx-request')`, &тихо, chromedp.WithPollingTimeout(15*time.Second))); err != nil || !тихо {
+		t.Fatalf("перечитывание после сужения не закончилось: %v", err)
 	}
 	if err := chromedp.Run(ctx, chromedp.Evaluate(`location.hash = '#screen=settings:search'`, nil)); err != nil {
 		t.Fatal(err)

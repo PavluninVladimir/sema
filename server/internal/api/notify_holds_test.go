@@ -22,11 +22,11 @@ func TestDecisionNotClosedAsRead(t *testing.T) {
 		}
 		return dumpScreen(doc)
 	}
-	// обычная запись: «Прочитано» есть
+	// обычная запись: «Готово» есть (прежнее «Прочитано», ux-audit-fixes 7.4)
 	dump := если(&store.Notification{Key: "прочее", Source: "core", Level: "info",
 		Title: "Просто к сведению", Summary: "ничего делать не нужно"})
-	if !strings.Contains(dump, "Прочитано") {
-		t.Errorf("у записи без решения нет «Прочитано»:\n%s", dump)
+	if !strings.Contains(dump, "Готово") {
+		t.Errorf("у записи без решения нет «Готово»:\n%s", dump)
 	}
 	// команда на подтверждении: «Прочитано» быть не должно
 	dump = если(&store.Notification{Key: "ssh:проба", Source: "core", Level: "warn",
@@ -39,7 +39,7 @@ func TestDecisionNotClosedAsRead(t *testing.T) {
 	if i := strings.Index(часть, "Просто к сведению"); i > 0 {
 		часть = часть[:i]
 	}
-	if strings.Contains(часть, "Прочитано") || strings.Contains(часть, "Принято к сведению") {
+	if strings.Contains(часть, "Готово") || strings.Contains(часть, "Прочитано") {
 		t.Errorf("у команды на подтверждении есть «Прочитано» — решение вернётся само:\n%s", часть)
 	}
 	if !strings.Contains(часть, "Выполнить") || !strings.Contains(часть, "Отклонить") {

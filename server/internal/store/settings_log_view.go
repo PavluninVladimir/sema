@@ -324,6 +324,16 @@ type KeyEdits struct {
 	Source string
 }
 
+// sqlTopEditedKeys — правки человека по ключам одним проходом: источник
+// последней правки ключа берётся из сгруппированного подзапроса (SQLite
+// отдаёт «голую» колонку из строки с MAX), а не вложенным запросом на
+// каждый ключ, как до 6 декабря 2026 (ux-audit-fixes 9.3).
+const sqlTopEditedKeys = `SELECT l.key, COUNT(*) AS n, MAX(l.id) AS last, COALESCE(src.source, '')
+		FROM settings_log l
+		LEFT JOIN (SELECT key, MAX(id) AS mid, source FROM settings_log WHERE who <> '' GROUP BY key) src ON src.key = l.key
+		WHERE l.who <> '' AND l.svc = 0 AND l.at >= ? AND l.removed = 0 AND l.hidden = 0
+		GROUP BY l.key ORDER BY n DESC, last DESC`
+
 // TopEditedKeys — параметры, которые человек менял чаще всего с момента `since`
 // (RFC3339): служебные отметки не считаются, при равенстве выше тот, что
 // правили позже. Берёт с запасом `limit`: часть параметров на экран не попадёт.
@@ -334,11 +344,7 @@ type KeyEdits struct {
 // запросов, 5 октября 2026). Людских ключей за месяц — десятки.
 func (s *Store) TopEditedKeys(since string, limit int) ([]KeyEdits, error) {
 	marks := s.SettingMarks()
-	rows, err := s.db.Query(`SELECT key, COUNT(*) AS n, MAX(id) AS last,
-			COALESCE((SELECT source FROM settings_log l2 WHERE l2.key = l.key AND l2.who <> '' ORDER BY l2.id DESC LIMIT 1), '')
-		FROM settings_log l
-		WHERE who <> '' AND svc = 0 AND at >= ? AND removed = 0 AND hidden = 0
-		GROUP BY key ORDER BY n DESC, last DESC`, since)
+	rows, err := s.db.Query(sqlTopEditedKeys, since)
 	if err != nil {
 		return nil, err
 	}

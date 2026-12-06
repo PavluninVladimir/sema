@@ -182,7 +182,7 @@ func (s *Server) buildChat(doc *Document, chatID int64, limit int) error {
 	// его ставить нельзя — цифру рядом с чатом читают как непрочитанное
 	if main {
 		if n := s.eng.NotifyCounter(); n > 0 {
-			facts = append([]string{plural(n, "ждёт решения", "ждут решения", "ждут решения")}, facts...)
+			facts = append([]string{plural(n, "ждёт вас", "ждут вас", "ждут вас")}, facts...)
 		}
 	}
 	doc.Subheading = strings.Join(facts, " · ")
@@ -579,10 +579,10 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 	doc.Heading = "Задачи"
 	doc.Subheading = "по расписанию и друг за другом; сердцебиение не выключается"
+	// сброс расписаний — не рядом с «Новая задача», а в «Опасном» внизу
+	// (ux-audit-fixes 8.2): в шапке он стоял на расстоянии пальца от
+	// главной кнопки и перетирал расписания, поставленные руками
 	doc.ToolbarActions = []Action{
-		{Action: "reset_tasks", Label: "Вернуть задачи по умолчанию",
-			Confirm:   "Вернуть встроенные задачи с их обычным расписанием? Ваши задачи не тронутся.",
-			ConfirmOK: "Вернуть"},
 		{Action: "new_task_form", Label: "Новая задача", Style: "primary"},
 	}
 	doc.Subheading = "по расписанию и друг за другом; сердцебиение не выключается"
@@ -681,11 +681,13 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 			fails++
 		}
 	}
-	add(Component{Type: "cards", Children: []Component{
-		{Type: "metric", Title: "Работают", Text: strconv.Itoa(working), Caption: "по расписанию"},
-		{Type: "metric", Title: "Выключены", Text: strconv.Itoa(off), Caption: "только по кнопке"},
-		{Type: "metric", Title: "Отказы", Text: strconv.Itoa(fails), Caption: "за последние проходы"},
-		{Type: "metric", Title: "Всего", Text: strconv.Itoa(len(tasks)), Caption: "вместе с корневой"},
+	// строкой чисел, а не четырьмя плитками: на телефоне плитки вставали
+	// 2×2 и уносили первую задачу за край экрана (ux-audit-fixes 8.3)
+	add(Component{Type: "figs", ID: "tasks-figs", Children: []Component{
+		{Text: strconv.Itoa(working), Title: plural2(working, "работает", "работают", "работают")},
+		{Text: strconv.Itoa(off), Title: plural2(off, "выключена", "выключены", "выключено")},
+		{Text: strconv.Itoa(fails), Title: plural2(fails, "отказ", "отказа", "отказов")},
+		{Text: strconv.Itoa(len(tasks)), Title: "всего"},
 	}})
 
 	// поручения — работа «до готовности»: что идёт и что ждёт человека
@@ -727,6 +729,12 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 				{Action: "$more", Label: fmt.Sprintf("Показать ещё · %d из %d", len(mine), всего)}}})
 		}
 	}
+	add(Component{Type: "section", ID: "tasks-danger", Title: "Опасное", Style: "danger", Children: []Component{{
+		Type: "row", Layout: "wide", ID: "tasks-reset", Subtitle: "Вернуть задачи по умолчанию",
+		Caption: "встроенные задачи получат обычное расписание и включённость; ваши задачи не тронутся",
+		Actions: []Action{{Action: "reset_tasks", Label: "Вернуть", Style: "destructive",
+			Confirm:   "Вернуть встроенные задачи с их обычным расписанием? Расписания, которые вы меняли руками, вернутся к обычным; ваши задачи не тронутся.",
+			ConfirmOK: "Вернуть"}}}}})
 	return nil
 }
 
@@ -941,7 +949,7 @@ func (s *Server) buildMessage(doc *Document, msgID int64, want map[int64]bool) e
 		Detail:     body.Text,
 		DetailHTML: body.HTML,
 		Expanded:   true, Expandable: true,
-		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#8E8E93"}
+		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#6E6E73"}
 	// HTML-версия показывается рамкой в песочнице: половина писем без неё
 	// нечитаема — рассылка в текстовом виде это столбик слов и адресов
 	if strings.TrimSpace(body.HTML) != "" {
@@ -2494,51 +2502,26 @@ func replyRecipient(m *store.Message) string {
 	return strings.TrimSpace(m.FromAddr)
 }
 
-// waitingInFeed — открытые записи уведомлений внизу разговора с Сёмой.
-// Пункта «Ждут вас» в меню больше нет: всё, что ждёт человека, приходит
-// туда, где он отвечает. Спокойные записи (ok) сворачиваются в одну
-// строку — четыре ночные смены не должны занимать четыре карточки.
+// waitingInFeed — внизу разговора с Сёмой одна строка «2 решения и 1 дело
+// ждут вас» с переходом на «Уведомления» (ux-audit-fixes 7.10). Раньше
+// здесь стояла карточка на каждую открытую запись — девятнадцать карточек
+// с девятнадцатью главными кнопками; решения, рождённые в разговоре, и так
+// лежат в переписке своими карточками.
 func (s *Server) waitingInFeed(doc *Document, chat *store.Chat) {
 	if chat.Kind != store.ChatKindAssistant {
 		return
 	}
-	list, err := s.eng.Store().Notifications(true, 100)
-	if err != nil || len(list) == 0 {
+	decide, do := s.eng.Store().WaitingByKind()
+	if decide+do == 0 {
 		return
 	}
-	var спокойных int
-	var последняя *store.Notification
-	for _, n := range list {
-		if n.Level == "ok" {
-			спокойных++
-			if последняя == nil {
-				последняя = n
-			}
-			continue
-		}
-		doc.Components = append(doc.Components, s.notifyRow(n, false))
+	level := LevelInfo
+	if decide > 0 {
+		level = LevelWarn
 	}
-	if спокойных == 0 {
-		return
-	}
-	итог := последняя.Title
-	if спокойных > 1 {
-		итог = "Сёма сделал сам · " + strconv.Itoa(спокойных)
-	}
-	doc.Components = append(doc.Components, Component{
-		Type: "section", ID: "спокойные-записи", Collapsed: true,
-		Title: итог, Subtitle: "решать нечего", Children: s.calmRows(list),
-	})
-}
-
-func (s *Server) calmRows(list []*store.Notification) []Component {
-	var rows []Component
-	for _, n := range list {
-		if n.Level == "ok" {
-			rows = append(rows, s.notifyRow(n, false))
-		}
-	}
-	return rows
+	doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", ID: "waiting-line",
+		Level: level, Dot: levelDot(level), Subtitle: waitingChatLine(decide, do),
+		Actions: []Action{{Action: "$goto", Target: notifyScreen, Label: "Открыть", Style: "primary"}}})
 }
 
 // unreadConversations — сколько разговоров ждут прочтения. Это и
@@ -2573,8 +2556,7 @@ func nameInGroup(title string) string {
 // меню при каждом переходе между группами.
 // notifyLvl — уровень уведомлений, уже посчитанный меню. Список chats — общий
 // с соседями по меню: его элементы здесь не правятся.
-func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl string, owner bool) []Screen {
-	st := s.eng.Store()
+func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl string, owner bool, md *menuData) []Screen {
 	открыт, _ := strconv.ParseInt(strings.TrimPrefix(screen, "chat:"), 10, 64)
 	kids := map[int64][]*store.Chat{}
 	var roots []*store.Chat
@@ -2585,7 +2567,7 @@ func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl strin
 		}
 		roots = append(roots, c)
 	}
-	черновики := st.TGDraftCounts()
+	черновики := md.drafts
 	пункт := func(c *store.Chat, g string) Screen {
 		if c.Kind == store.ChatKindAssistant {
 			return Screen{ID: "chat:" + strconv.FormatInt(c.ID, 10), Title: c.Title, Level: notifyLvl,
@@ -2624,13 +2606,28 @@ func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl strin
 			}
 			свежесть[c.ID] = t
 		}
+	}
+	// В меню — не все разговоры, а последние menuChats и всё, где что-то
+	// ждёт (ux-audit-fixes 6.1): восемнадцать чатов над разделами уводили
+	// «Настройки» ниже первого экрана. Остальные — по «Все чаты · N».
+	видно, скрыто := menuChatsVisible(roots, kids, открыт, черновики, last)
+	непрочитанныхСкрыто := 0
+	for _, c := range roots {
+		if !видно[c.ID] && s.chatUnread(c) {
+			непрочитанныхСкрыто++
+		}
+	}
+	for _, c := range roots {
+		if !видно[c.ID] {
+			continue
+		}
 		g := chatGroup(c)
 		byGroup[g] = append(byGroup[g], c)
 	}
 	for _, g := range chatChips {
 		if g == "WeChat" {
 			if owner {
-				if wechat := s.wechatMenu(); wechat != nil {
+				if wechat := md.wechat; wechat != nil {
 					out = append(out, *wechat)
 				}
 			}
@@ -2687,7 +2684,67 @@ func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl strin
 		out = append(out, Screen{ID: "чаты:" + g, Title: g, Open: true, NoSelf: true, Children: children,
 			Icon: значок, Tint: оттенок, Tile: true})
 	}
+	if скрыто > 0 {
+		все := Screen{ID: allChatsScreen, Title: fmt.Sprintf("Все чаты · %d", len(roots)),
+			Icon: "list.bullet", Tint: "grey", Words: "все чаты список разговоров"}
+		// непрочитанное за чертой не теряется: число на «Все чаты»
+		if непрочитанныхСкрыто > 0 {
+			все.Badge, все.Level = strconv.Itoa(непрочитанныхСкрыто), LevelInfo
+		}
+		out = append(out, все)
+	}
 	return out
+}
+
+// menuChats — сколько последних разговоров стоит в меню; остальные — на
+// экране «Все чаты».
+const menuChats = 5
+
+// allChatsScreen — список всех разговоров (на телефоне им же открывается
+// «Чаты»).
+const allChatsScreen = "chats"
+
+// menuChatsVisible — какие корневые разговоры видны в меню: разговор с
+// Сёмой, открытый (или тот, под которым открыта ветка или тема), всё, где
+// ждёт черновик (он не уйдёт без кнопки), и menuChats самых свежих.
+// Непрочитанное само по себе место в меню не держит — его считает «Все
+// чаты»: иначе тридцать непрочитанных каналов снова заняли бы весь экран.
+// Второе значение — сколько не вошло.
+func menuChatsVisible(roots []*store.Chat, kids map[int64][]*store.Chat, открыт int64,
+	черновики map[int64]int, last func(*store.Chat) time.Time) (map[int64]bool, int) {
+	видно := map[int64]bool{}
+	ждёт := func(c *store.Chat) bool { return черновики[c.ID] > 0 }
+	var содержит func(c *store.Chat) bool
+	содержит = func(c *store.Chat) bool {
+		if c.ID == открыт {
+			return true
+		}
+		for _, k := range kids[c.ID] {
+			if содержит(k) {
+				return true
+			}
+		}
+		return false
+	}
+	ждётВнутри := func(c *store.Chat) bool {
+		if ждёт(c) {
+			return true
+		}
+		for _, k := range kids[c.ID] {
+			if ждёт(k) {
+				return true
+			}
+		}
+		return false
+	}
+	свежие := append([]*store.Chat(nil), roots...)
+	sort.SliceStable(свежие, func(i, j int) bool { return last(свежие[i]).After(last(свежие[j])) })
+	for i, c := range свежие {
+		if i < menuChats || c.Kind == store.ChatKindAssistant || содержит(c) || ждётВнутри(c) {
+			видно[c.ID] = true
+		}
+	}
+	return видно, len(roots) - len(видно)
 }
 
 // mainConversation — самостоятельный разговор, куда приходит всё, что ждёт решения.

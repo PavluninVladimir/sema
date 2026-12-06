@@ -66,6 +66,11 @@ const buildMark = "__СБОРКА__"
 var stamped = map[string]string{"sw.js": "text/javascript; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
 	"index.html": "text/html; charset=utf-8"}
 
+// isIcon — файл значка оболочки (icon-*.png, icon*.svg).
+func isIcon(name string) bool {
+	return strings.HasPrefix(name, "icon") && (strings.HasSuffix(name, ".png") || strings.HasSuffix(name, ".svg"))
+}
+
 // Handler — отдача оболочки. Всё, кроме известных файлов, отвечает
 // index.html: адреса экранов живут в самом клиенте (`/#screen=inbox`), и
 // перезагрузка страницы не должна давать «404».
@@ -100,7 +105,9 @@ func Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		// шрифты — исключение: они не меняются, а перекачивать их по
 		// триста килобайт на каждый заход с телефона незачем
-		if strings.HasPrefix(name, "fonts/") {
+		// значки — так же (ux-audit-fixes 9.5): `icon-180.png` и соседи
+		// меняются раз в годы, а телефон спрашивал их на каждом заходе
+		if strings.HasPrefix(name, "fonts/") || isIcon(name) {
 			w.Header().Set("Cache-Control", "public, max-age=604800")
 		}
 		// адрес с версией этой сборки (index.html просит файлы так): новая

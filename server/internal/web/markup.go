@@ -21,8 +21,8 @@ const markupTemplate = `
   <div class="menu-search">
     {{icon "magnifyingglass" "search-icon"}}
     <input type="search" id="menu-search" placeholder="Поиск по разделам" autocomplete="off"
-           aria-label="Поиск по разделам" oninput="sema.searchMenu(this.value)">
-    <button type="button" class="clear" aria-label="Стереть" onclick="sema.searchMenu('')">
+           aria-label="Поиск по разделам">
+    <button type="button" class="clear" aria-label="Стереть" data-act="menu-search-clear">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
     </button>
   </div>
@@ -38,7 +38,7 @@ const markupTemplate = `
   {{range .Items}}
     {{if .Pinned}}{{continue}}{{end}}
     {{if .Divider}}<div class="menu-divider"></div>{{end}}
-    {{if and .Group (ne .Group $group)}}{{if hasIcon .GroupIcon}}<div class="group with-icon">{{icon .GroupIcon "group-icon"}}<span>{{.Group}}</span></div>{{else}}<button type="button" class="group collapsible" data-menu-section="{{.Group}}" aria-expanded="true" onclick="sema.menuSection(this)"><span>{{.Group}}</span><svg class="group-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5l3 3 3-3"></path></svg></button>{{end}}{{$group = .Group}}{{end}}
+    {{if and .Group (ne .Group $group)}}{{if hasIcon .GroupIcon}}<div class="group with-icon">{{icon .GroupIcon "group-icon"}}<span>{{.Group}}</span></div>{{else}}<button type="button" class="group collapsible" data-menu-section="{{.Group}}" aria-expanded="true" data-act="menu-section"><span>{{.Group}}</span><svg class="group-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5l3 3 3-3"></path></svg></button>{{end}}{{$group = .Group}}{{end}}
     {{template "menu-item" .}}
   {{end}}
   {{if .Footer}}<div class="footer">
@@ -73,14 +73,14 @@ const markupTemplate = `
   {{range .Panel}}
     {{if eq .Kind "heading"}}<div class="panel-heading" role="heading" aria-level="2">{{.Name}}</div>{{else}}
     {{if and .Group (ne .Group $panelGroup)}}<button type="button" class="group expanded" data-group="{{if .InGroup}}{{.InGroup}}{{else}}{{.Group}}{{end}}"
-      aria-expanded="true" onclick="sema.panelGroup(this)"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg>{{.Group}}</button>{{$panelGroup = .Group}}{{end}}
+      aria-expanded="true" data-act="panel-group"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg>{{.Group}}</button>{{$panelGroup = .Group}}{{end}}
     <div class="panel-row {{if eq .Depth 2}}nested-2{{else if or .Nested (eq .Depth 1)}}nested-1{{end}} {{if .Kind}}{{.Kind}}{{end}}"{{if .Inside}} data-inside="{{.Inside}}"{{end}}{{if .InGroup}} data-in-group="{{.InGroup}}"{{end}}{{if eq .Kind "container"}} data-container="{{.Addr}}"{{end}}>
       {{/* контейнер сворачивается своей кнопкой, а не переходом: нажатие
            на имя открывает его экран, нажатие на шеврон прячет топики.
            Решает человек, и клиент помнит это сам */}}
       {{if eq .Kind "container"}}<button class="collapse-container {{if .Open}}expanded{{end}}" type="button"
               aria-expanded="{{if .Open}}true{{else}}false{{end}}" aria-label="Свернуть «{{.Name}}»"
-              onclick="sema.container('{{.Addr}}')"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg></button>{{end}}
+              data-act="container" data-addr="{{.Addr}}"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg></button>{{end}}
       <button class="item {{if .Selected}}selected{{end}}"{{if .Selected}} aria-current="page"{{end}}
               hx-get="/ui?screen={{.Addr}}" hx-target="#window" hx-swap="innerHTML">
         {{if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
@@ -126,13 +126,13 @@ const markupTemplate = `
   hx-select="#feed" hx-target="#feed" hx-swap="outerHTML" hx-select-oob="#menu"
   hx-trigger="sema:refresh{{if .Composer}}, every {{.PollSec}}s{{end}}">
   <div class="header">
-    <button class="action burger" data-panel="menu" aria-label="меню" onclick="sema.panel('menu')">☰</button>
+    <button class="action burger" data-panel="menu" aria-label="меню" data-act="panel">☰</button>
     {{/* Список слева — содержимое экрана (скрипты), а на телефоне места
          для него нет: он приезжает шторкой слева, и открывает её эта
          кнопка. В настройках список групп стоит слева или сверху на телефоне */}}
     {{if and .Panel (ne .PanelKind "sections")}}<button class="action panel-picker" data-panel="panel" type="button"
       aria-label="{{.PanelTitle}} — открыть список" aria-haspopup="dialog" aria-controls="panel" aria-expanded="false"
-      onclick="sema.panel('panel')">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
+      data-act="panel">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
     <div class="heading">
       {{if or .Breadcrumb .Here}}
       <nav class="crumbs" aria-label="Где мы находимся">
@@ -142,7 +142,7 @@ const markupTemplate = `
       {{end}}
       {{/* tabindex=-1: после смены экрана фокус переходит сюда, и скринридер
            объявляет новый экран; табом на заголовок не попасть */}}
-      <h1 tabindex="-1">{{.Title}}</h1>
+      <h1 tabindex="-1">{{.Title}}{{if .Status}} <span class="pill {{.Status.Level}} heading-status">{{.Status.Text}}</span>{{end}}</h1>
       {{if .Subheading}}<div class="label">{{.Subheading}}</div>{{end}}
     </div>
     {{if .Tabs}}
@@ -199,7 +199,7 @@ const markupTemplate = `
     {{if and .Search (ne .PanelKind "sections")}}
     <label class="search-box">
       {{icon "magnifyingglass" "search-icon"}}
-      <input class="search" id="search" type="search" name="search" placeholder="{{if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}"{{if .SearchHint}} aria-label="{{.SearchHint}}"{{end}} value="{{.SearchQuery}}"
+      <input class="search" id="search" type="search" name="search" placeholder="{{if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}" aria-label="{{if .SearchHint}}{{.SearchHint}}{{else}}Поиск по экрану{{end}}" value="{{.SearchQuery}}"
              hx-get="/ui?screen={{.Addr}}{{if .Filter}}&filter={{.Filter}}{{end}}" hx-target="#window" hx-swap="innerHTML"
              hx-trigger="input changed delay:350ms, search">
     </label>
@@ -217,7 +217,7 @@ const markupTemplate = `
 
   {{if .Wizard}}
   <form class="form wizard" hx-post="/do" hx-target="#window" hx-swap="innerHTML">
-    <h3>{{.Wizard.Title}}</h3>
+    <h2 class="form-title">{{.Wizard.Title}}</h2>
     {{range .Wizard.Steps}}
     <fieldset class="step">
       <legend>{{.Title}}</legend>
@@ -249,7 +249,7 @@ const markupTemplate = `
   </div>
   {{end}}
 
-  <div class="feed" id="feed">
+  <div class="feed" id="feed"{{if .Composer}} role="log" aria-live="polite" aria-relevant="additions" aria-label="Переписка"{{end}}>
     <div class="column {{if eq .Width "read"}}read{{end}}">
       {{range .Blocks}}{{template "block" .}}{{end}}
     </div>
@@ -275,14 +275,14 @@ const markupTemplate = `
     <form class="composer" hx-post="/do" hx-target="#window" hx-swap="innerHTML"
           {{if .Submit.Deferrable}}data-deferrable="1" {{end}}hx-vals='{"action":"{{.Submit.Action}}","target":"{{.Submit.Target}}"}'>
       {{with .Attach}}
-      <label class="clip" title="Прикрепить файл">{{icon "paperclip" "attach-icon"}}
+      <label class="clip" title="Прикрепить файл" tabindex="0" role="button" aria-label="Прикрепить файл" data-clip>{{icon "paperclip" "attach-icon"}}
         <input type="file" name="файл" hidden{{if .Deferrable}} data-deferrable="1"{{end}}
                hx-post="/upload?screen={{$.Addr}}" hx-encoding="multipart/form-data"
                hx-target="#window" hx-swap="innerHTML" hx-trigger="change">
       </label>
       {{end}}
       <textarea id="input" name="{{.FieldName}}" rows="1" placeholder="{{.Placeholder}}"
-                oninput="sema.field(this)" onkeydown="sema.input(event, this)"></textarea>
+                aria-label="{{if .Placeholder}}{{.Placeholder}}{{else}}Сообщение{{end}}" data-composer></textarea>
       <button class="send" type="submit" aria-label="Отправить">{{icon "paperplane" "send-icon"}}</button>
     </form>
   </div>
@@ -296,7 +296,7 @@ const markupTemplate = `
 <nav id="tabbar" aria-label="Разделы" style="--tabs:{{inc (len .TabBar)}}">
   {{/* значок и счётчик лежат в одной обёртке «tab-glyph»: счётчик
        крепится к углу значка и не двигает ни значок, ни подпись */}}
-  <button class="tab" data-panel="menu" type="button" aria-label="Меню" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" onclick="sema.panel('menu')">
+  <button class="tab" data-panel="menu" type="button" aria-label="Меню" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" data-act="panel">
     <span class="tab-glyph"><svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"></path></svg></span>
     <span class="tab-name">Меню</span>
   </button>
@@ -326,20 +326,21 @@ const markupTemplate = `
      Сёмой; на квадратной плитке — ящик), белый знак на цветной плитке
      (мессенджеры, группы), цветной контур раздела. Цвет — оттенок
      раздела, а не состояние: состояние говорит точка справа */}}
-{{define "item-icon"}}{{if .Initials}}<span class="item-icon avatar{{if .Tile}} square{{end}} hue-{{.Tint}}">{{.Initials}}</span>{{else if and .Tile (hasIcon .Icon)}}<span class="item-icon tile hue-{{.Tint}}">{{icon .Icon "tile-sign"}}</span>{{else if and (hasIcon .Icon) .Tint}}{{icon .Icon (printf "item-icon hue-%s" .Tint)}}{{else if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{else}}<span class="item-icon empty-icon"></span>{{end}}{{end}}
+{{define "item-icon"}}{{if .Initials}}<span class="item-icon avatar{{if .Tile}} square{{end}} hue-{{.Tint}}" aria-hidden="true">{{.Initials}}</span>{{else if and .Tile (hasIcon .Icon)}}<span class="item-icon tile hue-{{.Tint}}">{{icon .Icon "tile-sign"}}</span>{{else if and (hasIcon .Icon) .Tint}}{{icon .Icon (printf "item-icon hue-%s" .Tint)}}{{else if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{else}}<span class="item-icon empty-icon"></span>{{end}}{{end}}
 
 {{define "menu-item"}}
   {{if .IsNode}}
   <details class="menu-node" id="menu-{{.Key}}"{{if .Open}} open{{end}}{{if .Remember}} data-remember{{end}}{{if .Section}} data-in-section="{{.Section}}"{{end}} data-words="{{.Words}}">
     <summary class="item node {{if .Selected}}selected{{end}}">
       {{template "item-icon" .}}
-      <span class="item-name">{{.Name}}</span>
+      {{if .Go}}<button type="button" class="item-name item-go" data-act="no-toggle"
+              hx-get="/ui?screen={{.Go | urlquery}}" hx-target="#window" hx-swap="innerHTML">{{.Name}}</button>{{else}}<span class="item-name">{{.Name}}</span>{{end}}
       {{if .Count}}<span class="counter">{{.Count}}</span>{{end}}
       {{if .Level}}<span class="dot" style="background:var(--{{.Level}})"></span>{{end}}
       {{/* по спецификации нажатие кнопки внутри summary узел не переключает, и в
            Chrome это проверено тестом; preventDefault — страховка для старых
            WebKit (Safari), где было иначе, а проверить его здесь нечем */}}
-      {{with .Add}}<button type="button" class="item-plus" aria-label="{{.Name}}" title="{{.Name}}" onclick="event.preventDefault()" {{attrs .}}>+</button>{{end}}
+      {{with .Add}}<button type="button" class="item-plus" aria-label="{{.Name}}" title="{{.Name}}" data-act="no-toggle" {{attrs .}}>+</button>{{end}}
       <span class="chevron" aria-hidden="true">›</span>
     </summary>
     <div class="well">
@@ -364,7 +365,7 @@ const markupTemplate = `
 
 {{define "block"}}
   {{if eq .Kind "заголовок"}}<h2 class="subheading">{{.Text}}</h2>{{end}}
-  {{if eq .Kind "группа"}}<div class="section-heading">{{.Text}}</div>{{end}}
+  {{if eq .Kind "группа"}}<h2 class="section-heading">{{.Text}}</h2>{{end}}
   {{if eq .Kind "черта"}}<hr class="divider">{{end}}
   {{/* «callout» — подсвеченное пояснение над настройками: жирное начало
        (Component.Title) и обычный текст следом */}}
@@ -389,7 +390,7 @@ const markupTemplate = `
 
   {{if eq .Kind "карточки"}}
   <div class="section">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="cards">
       {{range .Children}}{{template "block" .}}{{end}}
     </div>
@@ -408,7 +409,7 @@ const markupTemplate = `
 
   {{if eq .Kind "матрица"}}
   <div class="section">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="matrix-scroll">
       {{/* на телефоне шапки колонок нет, а строка раскладывается названием и
            рядом чипов прав: подпись колонки печатается внутри каждой клетки
@@ -448,7 +449,7 @@ const markupTemplate = `
 
   {{if eq .Kind "таблица"}}
   <div class="section">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="table-scroll">
       <table class="table">
         <thead><tr>{{$rightAligned := .RightAligned}}{{range $i, $col := .Columns}}<th{{if $rightAligned}}{{if index $rightAligned $i}} class="right-aligned"{{end}}{{end}}>{{$col}}</th>{{end}}</tr></thead>
@@ -486,7 +487,7 @@ const markupTemplate = `
 
   {{if eq .Kind "капсулы-ряд"}}
   <div class="pill-row">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="chips-row">
       {{range .Pills}}<span class="pill set {{.Level}}">{{.Text}}</span>{{end}}
       {{if .More}}<span class="pill tail">{{.More}}</span>{{end}}
@@ -587,7 +588,7 @@ const markupTemplate = `
   {{end}}
 
   {{if eq .Kind "раздел"}}
-  <div class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
+  <div class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}{{if eq .Style "undo"}} undo{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
     {{if .Fragment}}
       {{/* содержимое приедет при раскрытии: тело пустое, поле поиска и
            кнопка «ещё» просят у сервера часть, а не весь экран */}}
@@ -595,8 +596,11 @@ const markupTemplate = `
         {{/* «Тонкая настройка»: редкое экрана одной свёрнутой строкой. Слева
              сколько параметров и о чём, справа «всё по умолчанию» или «K
              изменены»: человек видит, стоит ли раскрывать */}}
-        <summary class="section-heading">{{.Title}}{{if eq .Style "fine"}}{{if .Caption}}<span class="fine-note">{{.Caption}}</span>{{end}}{{if .Meta}}<span class="fine-state{{if eq .Level "info"}} changed{{end}}">{{.Meta}}</span>{{end}}{{end}}</summary>
+        <summary class="section-heading"><span role="heading" aria-level="2">{{.Title}}</span>{{if eq .Style "fine"}}{{if .Caption}}<span class="fine-note">{{.Caption}}</span>{{end}}{{if .Meta}}<span class="fine-state{{if eq .Level "info"}} changed{{end}}">{{.Meta}}</span>{{end}}{{end}}</summary>
         <div class="section-card">
+          {{/* решение пачкой над ленивым списком («Запомнить все, кроме
+               отмеченных»): в свёрнутом заголовке кнопке места нет */}}
+          {{if .Buttons}}<div class="section-actions">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
           {{if .FragmentSearch}}<label class="search-box fragment-search">{{icon "magnifyingglass" "search-icon"}}<input class="search" type="search" placeholder="{{.FragmentSearch}}" aria-label="{{.FragmentSearch}}" autocomplete="off"></label>{{end}}
           {{/* id нужен htmx: подмену он делает только по селектору, элемент
                целью не принимает — с элементом тело молча оставалось пустым */}}
@@ -605,15 +609,16 @@ const markupTemplate = `
       </details>
     {{else if .Collapsed}}
       <details class="fold" {{if .Open}}open{{end}}{{if .ID}} id="fold-{{.ID}}"{{end}}>
-        <summary class="section-heading">{{.Title}}</summary>
+        <summary class="section-heading"><span role="heading" aria-level="2">{{.Title}}</span></summary>
         {{if .Children}}<div class="{{if eq .Style "thread"}}rail{{else}}section-card{{end}}">
+          {{if .Buttons}}<div class="section-actions">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
           {{range .Children}}{{template "block" .}}{{end}}
         </div>{{end}}
       </details>
     {{else}}
       {{if or .Title .Buttons}}
       <div class="section-header">
-        {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+        {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
         {{if .Buttons}}<div class="right-side">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
       </div>
       {{end}}
@@ -686,7 +691,7 @@ const markupTemplate = `
   {{if eq .Kind "цепочка"}}
   <div class="section">
     <div class="section-header">
-      {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+      {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
       {{if .Meta}}<span class="chain-count">{{.Meta}}</span>{{end}}
     </div>
     <div class="chain">
@@ -745,7 +750,7 @@ const markupTemplate = `
 
   {{if eq .Kind "переключатель"}}
   <div class="switcher">
-    {{if .Title}}<div class="section-heading">{{.Title}}</div>{{end}}
+    {{if .Title}}<h2 class="section-heading">{{.Title}}</h2>{{end}}
     <div class="entities">
       {{range .Children}}
       <button class="entity{{if eq .Style "current"}} selected{{end}}"{{if eq .Style "current"}} aria-current="true"{{end}}
@@ -782,7 +787,7 @@ const markupTemplate = `
        или нет», а не экран целиком, иначе сохранение первой формы стёрло
        бы несохранённое в остальных */}}
   <form class="form deferred{{if eq .Style "rows"}} rows{{end}}" data-form="{{.ID}}">
-    {{if .Title}}<h3>{{.Title}}</h3>{{end}}
+    {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
     {{template "form-fields" .}}
     {{range $i, $btn := .Buttons}}{{if eq $i 0}}<input type="hidden" name="_кнопка" value="{{$btn.Action}}|{{$btn.Target}}">{{end}}{{end}}
     {{with toggleNames .Fields}}<input type="hidden" name="toggles" value="{{.}}">{{end}}
@@ -790,7 +795,7 @@ const markupTemplate = `
   </form>
   {{else}}
   <form class="form{{if eq .Style "rows"}} rows{{end}}" {{if eq .Style "mail-compose"}}data-mail-compose hx-post="/do?mail-compose=1" hx-encoding="multipart/form-data"{{else}}hx-post="/do"{{end}} hx-target="#window" hx-swap="innerHTML">
-    {{if .Title}}<h3>{{.Title}}</h3>{{end}}
+    {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
     {{template "form-fields" .}}
     {{/* снятый флажок браузер не шлёт вовсе: список тумблеров формы
          говорит серверу, какие из них выключены, а какие не при чём */}}
@@ -821,9 +826,9 @@ const markupTemplate = `
         <button class="switch {{if eq $.Toggle "on"}}on{{end}}" role="switch" aria-checked="{{if eq $.Toggle "on"}}true{{else}}false{{end}}" aria-label="{{if $.Name}}{{$.Name}}{{else}}переключить{{end}}" {{attrs .}}></button>
         {{end}}{{end}}
       {{end}}
-      {{if .Selectable}}<label class="row-check"><input type="checkbox" name="выбрано" value="{{.ID}}" aria-label="Отметить"><span aria-hidden="true"></span></label>{{end}}
+      {{if .Selectable}}<label class="row-check"><input type="checkbox" name="выбрано" value="{{.ID}}" aria-label="Отметить: {{if .Name}}{{.Name}}{{if .Title}} — {{.Title}}{{end}}{{else}}{{.Title}}{{end}}"><span aria-hidden="true"></span></label>{{end}}
       {{if .RowIcon}}<span class="row-icon"{{if .AvatarColor}} style="color:{{.AvatarColor}}"{{end}}>{{icon .RowIcon "icon-16"}}</span>{{end}}
-      {{if .Avatar}}<span class="avatar {{.AvatarKind}}"{{if .AvatarColor}} style="background:{{.AvatarColor}}"{{end}}>{{.Avatar}}</span>{{end}}
+      {{if .Avatar}}<span class="avatar {{.AvatarKind}}" aria-hidden="true"{{if .AvatarColor}} style="background:{{.AvatarColor}}"{{end}}>{{.Avatar}}</span>{{end}}
       <div class="body">
         {{$linkInTitle := and $hasLink (eq .Name "")}}
         {{if and .Title (not .MetaInline)}}<div class="above">{{if $linkInTitle}}{{template "row-link" .}}{{else}}{{.Title}}{{end}}</div>{{end}}
@@ -849,7 +854,7 @@ const markupTemplate = `
           {{if .OptionSet}}<option value="{{.Value}}" selected>{{.Value}}</option>{{else}}{{$val := .Value}}{{range .Options}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}{{end}}
         </select></label>
         {{end}}
-        {{range .Buttons}}{{if ne .Name "toggle"}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+        {{range .Buttons}}{{if ne .Name "toggle"}}{{template "action-button" .}}{{end}}{{end}}
         {{if .Menu}}
         <details class="row-menu">
           <summary class="more" aria-label="Ещё действия"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></summary>
@@ -869,7 +874,7 @@ const markupTemplate = `
              встраивания, и в рамке человек видел «сайт не позволяет
              установить соединение» вместо своей картинки */}}
         {{if .InlinePNG}}<span class="row-image"><img src="{{pngDataURL .InlinePNG}}" alt="{{.Title}}"></span>
-        {{else if .ImageURL}}<a class="row-image" href="{{.ImageURL}}" target="_blank" rel="noopener"><img src="{{.ImageURL}}" alt="{{.Title}}" loading="lazy"></a>{{end}}
+        {{else if .ImageURL}}<a class="row-image" href="{{.ImageURL}}" target="_blank" rel="noopener"><img src="{{.ImageURL}}" alt="{{if .Title}}{{.Title}}{{else if .Name}}{{.Name}}{{else}}Картинка{{end}}" loading="lazy"></a>{{end}}
         {{if .FrameURL}}
         {{/* письмо как есть: чужая разметка живёт в своём документе и в
              песочнице, а не в адресе Сёмы. Текстовый вариант лежит рядом
@@ -911,6 +916,11 @@ const markupTemplate = `
 
 {{/* управление строки: тумблер, списки, кнопки, меню. Вынесено, чтобы
      строка таблицы управлялась ровно тем же, чем строка списка */}}
+{{/* Кнопка действия. С вариантами (Options) — короткое меню: «Позже» →
+     через час, завтра в 9, в понедельник; варианты — те же кнопки и
+     смахиванием строки находятся так же */}}
+{{define "action-button"}}{{if .Options}}<details class="row-menu action-options"><summary class="action {{.Kind}}"{{if .Swipe}} data-swipe-menu="{{.Swipe}}"{{end}}>{{.Name}}</summary><div class="dropdown">{{range .Options}}<button class="menu-item" {{attrs .}}>{{.Name}}</button>{{end}}</div></details>{{else}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+
 {{define "row-controls"}}
   {{$row := .}}
   {{if .Toggle}}
@@ -919,7 +929,7 @@ const markupTemplate = `
     {{end}}{{end}}
   {{end}}
   {{range .Selects}}{{template "select" .}}{{end}}
-  {{range .Buttons}}{{if ne .Name "toggle"}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+  {{range .Buttons}}{{if ne .Name "toggle"}}{{template "action-button" .}}{{end}}{{end}}
   {{if .Menu}}
   <details class="row-menu">
     <summary class="more" aria-label="Ещё действия"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></summary>
@@ -958,7 +968,7 @@ const markupTemplate = `
 {{end}}
 
 {{define "field"}}
-    <div class="field {{if eq .Kind "toggle"}}field-switch{{end}}{{if or (eq .Kind "code") (eq .Kind "chips") (eq .Kind "checks")}} wide-field{{end}}"{{if .AnchorID}} data-hl="f:{{.AnchorID}}"{{end}}>
+    <div class="field {{if eq .Kind "toggle"}}field-switch{{end}}{{if or (eq .Kind "code") (eq .Kind "textarea") (eq .Kind "chips") (eq .Kind "checks")}} wide-field{{end}}"{{if .AnchorID}} data-hl="f:{{.AnchorID}}"{{end}}>
       <label for="fld-{{.AnchorID}}">{{.Label}}{{if .Unit}}, {{.Unit}}{{end}}</label>
       {{template "field-control" .}}
       {{if .Hint}}<div class="hint">{{.Hint}}</div>{{end}}
@@ -1059,6 +1069,8 @@ const markupTemplate = `
         </span>
       {{else if eq .Kind "code"}}
         <textarea id="fld-{{.AnchorID}}" class="code" name="{{.Name}}" rows="16">{{.Value}}</textarea>
+      {{else if eq .Kind "textarea"}}
+        <textarea id="fld-{{.AnchorID}}" class="prose" name="{{.Name}}" rows="8">{{.Value}}</textarea>
       {{else if eq .Kind "secure"}}
         {{/* «показать» — не украшение: в поле пароля macOS не даёт включить
              русскую раскладку, и логин кириллицей не набрать. Пометка

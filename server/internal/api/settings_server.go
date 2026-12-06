@@ -579,7 +579,7 @@ func (s *Server) buildServerNew(doc *Document) error {
 	// нагрузка, полный контроль — тем же SSH, что у остальных серверов
 	if _, has := st.Host(engine.HostOwnerName); !has {
 		add(Component{Type: "section", Title: "Машина, где работает Сёма", Children: []Component{{Type: "row", Layout: "wide", ID: "home-host",
-			Avatar: "⌂", AvatarColor: "#2E9A5B", AvatarShape: "square", Subtitle: "Хозяин Сёмы",
+			Avatar: "⌂", AvatarColor: "#237A47", AvatarShape: "square", Subtitle: "Хозяин Сёмы",
 			Caption: "Сёма заведёт ключ ssh:хозяин и сервер «хозяин» по адресу хозяина; публичную часть ключа нужно будет добавить в ~/.ssh/authorized_keys — инструкция придёт в «Уведомления». " +
 				"sudo на этой машине выключен: root Сёме не даётся, пока не разрешите"}}})
 		add(Component{Type: "form", ID: "home-host-form", Style: formRows,

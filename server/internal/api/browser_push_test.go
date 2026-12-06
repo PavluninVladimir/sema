@@ -677,15 +677,17 @@ func TestBrowserPushOfferShownByState(t *testing.T) {
 		t.Errorf("предложение: кнопка %q, текст %q, класс %q", offer[0], offer[1], offer[2])
 	}
 
-	// iPhone в обычной вкладке и отклонённое разрешение: человек может что-то
-	// сделать (добавить на экран «Домой», вернуть разрешение) — строка видна
+	// iPhone в обычной вкладке: человек может что-то сделать (добавить на
+	// экран «Домой») — строка видна
 	b.open("notifications", iphoneTab, "", browser.PermissionSettingGranted)
 	if got := b.offerState(); got != "видна" {
 		t.Errorf("iPhone во вкладке: строка %s, ждали «видна»", got)
 	}
+	// отклонённое разрешение — устройство уже решило: плашка не возвращается,
+	// подписка остаётся строкой в «Настройки → Уведомления» (ux-audit-fixes 7.11)
 	b.open("notifications", androidChr, offerPushStub(false), browser.PermissionSettingDenied)
-	if got := b.offerState(); got != "видна" {
-		t.Errorf("разрешение отклонено: строка %s, ждали «видна»", got)
+	if got := b.offerState(); got != "скрыта" {
+		t.Errorf("разрешение отклонено: строка %s, ждали «скрыта»", got)
 	}
 
 	// подписано: предлагать нечего
@@ -851,7 +853,9 @@ func TestBrowserPushOfferPhoneWidth(t *testing.T) {
   const d = document.documentElement, r = document.querySelector('.row.offer');
   const box = r.getBoundingClientRect();
   const k = r.querySelector('.action.primary').getBoundingClientRect();
-  const menu = r.querySelector('.row-menu summary').getBoundingClientRect();
+  // «···» у плашки нет: оба решения — кнопками (ux-audit-fixes 7.11); меряем
+  // правый край всех кнопок строки
+  const menu = { right: Math.max(0, ...[...r.querySelectorAll('.action, .row-menu summary')].map((e) => e.getBoundingClientRect().right)) };
   const over = [];
   for (const e of r.querySelectorAll('*')) { const q = e.getBoundingClientRect(); if (q.width > 0 && q.right > d.clientWidth + 0.5) over.push(e.tagName + '.' + e.className); }
   return JSON.stringify({ Scroll: d.scrollWidth, Client: d.clientWidth, Left: box.left, Right: box.right, Button: k.right, Menu: menu.right, Overflow: over });

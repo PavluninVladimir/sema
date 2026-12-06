@@ -74,6 +74,10 @@ func (s *Server) buildInbox(doc *Document, filter string, limit int, account, se
 		{Action: "refresh", Label: "Проверить сейчас"},
 		{Action: "$goto", Target: "digest:groups", Label: "Группы"},
 	}
+	// журнал стёртого с почтового сервера — вход из «Почты» всегда, а не
+	// только строкой в день, когда что-то стёрто (ux-audit-fixes 6.6): до
+	// него было пять нажатий через «Настройки → Почта → Общее»
+	doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "$goto", Target: purgedScreen, Label: "Стёрто с сервера"})
 	// поломка — своим блоком, а не хвостом к подписи экрана
 	if s.eng.LastErr != "" {
 		add(Component{Type: "alarm", Subtitle: "Почта не разбирается",
@@ -105,7 +109,7 @@ func (s *Server) buildInbox(doc *Document, filter string, limit int, account, se
 	if len(pending) > 0 {
 		// список отправителей, а не писем: сорок одинаковых «Ваш чек +
 		// (1) подарок» от Ozon становятся одной строкой с числом
-		for _, c := range s.spamBySender(pending, limit) {
+		for _, c := range s.spamBySender(pending, limit, account) {
 			add(c)
 		}
 	} else {
@@ -172,7 +176,9 @@ func (s *Server) buildInbox(doc *Document, filter string, limit int, account, se
 	if recent, err := st.ByStatusAccount(store.StatusAutoMoved, account, отсев, 8); err == nil && len(recent) > 0 && len(pending) == 0 {
 		rows := make([]Component, 0, len(recent))
 		for _, m := range recent {
-			rows = append(rows, msgRowIn(m, nil, account))
+			// решение Сёмы обратимо одной кнопкой: так порог «уносить
+			// самому» не страшно включать (ux-audit-fixes 8.5)
+			rows = append(rows, msgRowIn(m, []Action{{Action: "not_spam", Target: strconv.FormatInt(m.ID, 10), Label: "Не спам"}}, account))
 		}
 		add(Component{Type: "section", Title: "Последнее, что Сёма отправил в спам", Children: rows})
 	}
@@ -386,7 +392,7 @@ func messageSearchQuery(m *store.Message) Component {
 	}
 	return Component{Type: "row", ID: "найдено-" + strconv.FormatInt(m.ID, 10),
 		Subtitle: subjectOr(m.Subject), Caption: label,
-		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#8E8E93",
+		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#6E6E73",
 		Actions: []Action{{Action: "$goto", Target: "msg:" + strconv.FormatInt(m.ID, 10), Label: "Открыть"}}}
 }
 

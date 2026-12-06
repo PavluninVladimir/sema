@@ -33,7 +33,7 @@ func TestRowWithButtonsNotDeclaredLink(t *testing.T) {
 		t.Error("строка перестала кликаться мышью")
 	}
 	// кнопка и флажок никуда не делись
-	if !strings.Contains(html, "Не спам") || !strings.Contains(html, `aria-label="Отметить"`) {
+	if !strings.Contains(html, "Не спам") || !strings.Contains(html, `aria-label="Отметить: `) {
 		t.Error("потерялись собственные элементы управления строки")
 	}
 }

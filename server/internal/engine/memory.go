@@ -454,6 +454,31 @@ func (e *Engine) DecideAllPending(ctx context.Context, accept bool) (int, error)
 	return n, nil
 }
 
+// DecidePendingExcept — «Запомнить все, кроме отмеченных» и наоборот: решение
+// пачкой, где человек отмечает исключения, а не каждую запись (8.5).
+func (e *Engine) DecidePendingExcept(ctx context.Context, accept bool, except map[int64]bool) (int, error) {
+	list, err := e.store.PendingMemories()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, m := range list {
+		if except[m.ID] {
+			continue
+		}
+		if accept {
+			err = e.ConfirmMemory(ctx, m.ID, "")
+		} else {
+			err = e.ForgetMemory(m.ID)
+		}
+		if err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
 func (e *Engine) ForgetMemory(id int64) error {
 	m, err := e.store.MemoryByID(id)
 	if err != nil {

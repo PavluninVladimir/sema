@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FBFAF7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#131417" media="(prefers-color-scheme: dark)">
@@ -11,7 +11,7 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Сёма">
 <!-- Заставка рисуется с первого кадра: её цвета и знак живут прямо здесь,
      а не в style.css — до прихода стилей страница была белой даже в тёмной
@@ -25,7 +25,7 @@ html, body { background: #FBFAF7; }
 #splash.gone { opacity: 0; pointer-events: none; }
 #splash svg { width: 96px; height: 96px; animation: splash-breath 1.6s ease-in-out infinite; }
 #splash-status { position: absolute; left: 16px; right: 16px; bottom: calc(14% + env(safe-area-inset-bottom, 0px));
-  text-align: center; font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 1.4em; }
+  text-align: center; font: 15px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 1.4em; }
 #splash-status span { position: absolute; left: 0; right: 0; opacity: 0; }
 #splash-status .wait { animation: splash-blink 6.5s linear 1.5s forwards; }
 #splash-status .slow { animation: splash-show .3s linear 8s forwards; }
@@ -62,6 +62,11 @@ html, body { background: #FBFAF7; }
 <script src="/app.js?v=__СБОРКА__" defer></script>
 </head>
 <body>
+<!-- «К содержимому» — первая остановка Tab: без неё до экрана было 37
+     нажатий через меню (ux-audit-fixes 5.1). #announce — одна живая область
+     на всё приложение: счётчики и связь она говорит фразой (5.2) -->
+<a class="skip-link" href="#screen" data-act="skip">К содержимому</a>
+<div id="announce" class="sr-only" role="status" aria-live="polite"></div>
 <!-- всё, что ниже, приходит с сервера: htmx подменяет содержимое окна
      готовой разметкой, а клиент занимается только мелочами вроде высоты
      поля ввода и прокрутки переписки -->

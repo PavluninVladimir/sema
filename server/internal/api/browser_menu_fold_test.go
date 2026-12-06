@@ -72,7 +72,8 @@ func TestBrowserGroupsAndContainersCollapseInMenu(t *testing.T) {
 	нажатьЗаголовок := func(id string) {
 		t.Helper()
 		if err := chromedp.Run(ctx,
-			chromedp.Click(`//details[@id=`+strconv.Quote(id)+`]/summary`, chromedp.BySearch),
+			// имя узла ведёт на его экран, раскрывает шеврон (ux-audit-fixes 6.2)
+			chromedp.Click(`//details[@id=`+strconv.Quote(id)+`]/summary/span[contains(@class,"chevron")]`, chromedp.BySearch),
 			chromedp.Sleep(200*time.Millisecond)); err != nil {
 			t.Fatalf("нажать заголовок %s: %v", id, err)
 		}

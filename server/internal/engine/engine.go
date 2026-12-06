@@ -723,6 +723,7 @@ func (e *Engine) processFetched(ctx context.Context, sess *mail.Session, f *mail
 		// сначала пробуем решить по смысловой похожести на размеченное
 		if !e.ragDecide(sess, m, vec) {
 			e.classifyMail(ctx, m, e.ragExamples(vec))
+			e.spamAutoMove(sess, f.MessageID, f.UID, m)
 		}
 	}
 	inserted, err := e.store.InsertMessageOnce(m)

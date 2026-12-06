@@ -80,6 +80,7 @@ func TestWhereRecordWaitsShownByDot(t *testing.T) {
 	if _, err := st.PutNotification(&store.Notification{
 		Key: "servers:daily", Source: "module:watch", Level: "warn",
 		Title: "Требует внимания", State: store.NotifyOpen,
+		Actions: []store.NotifyAction{{Kind: "module", Fn: "ok", Label: "Решить"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestWhereRecordWaitsShownByDot(t *testing.T) {
 		if д.Level == "" {
 			t.Error("на разговоре с Сёмой нет точки уровня — не видно, где ждёт запись")
 		}
-		if !strings.Contains(doc.Subheading, "ждёт решения") {
+		if !strings.Contains(doc.Subheading, "ждёт вас") {
 			t.Errorf("в подписи разговора не сказано, сколько ждёт: %q", doc.Subheading)
 		}
 		return
@@ -140,8 +141,9 @@ func TestChatCounterIsAboutUnread(t *testing.T) {
 	}
 }
 
-// Запись, которая ждёт решения, приходит карточкой в разговор с Сёмой;
-// в обычном чате её нет — там говорят с человеком, а не с Сёмой.
+// Запись, которая ждёт решения, приходит в разговор с Сёмой одной строкой
+// «1 решение ждёт вас» (ux-audit-fixes 7.10), а не карточкой; в обычном
+// чате её нет — там говорят с человеком, а не с Сёмой.
 func TestWaitingArriveInSemaConversation(t *testing.T) {
 	s, st := testServer(t)
 	conversation, _ := st.CreateChat("Telegram · Мила")
@@ -152,6 +154,7 @@ func TestWaitingArriveInSemaConversation(t *testing.T) {
 	_, err := st.PutNotification(&store.Notification{
 		Key: "servers:daily", Source: "module:watch", Level: "warn",
 		Title: "Требует внимания: srv-vpn", State: store.NotifyOpen,
+		Actions: []store.NotifyAction{{Kind: "module", Fn: "ok", Label: "Решить"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -182,17 +185,20 @@ func TestWaitingArriveInSemaConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	main, err := strconv.ParseInt(strings.TrimPrefix(doc.Active, "chat:"), 10, 64)
-	if err != nil || main == сёма || !has(main, "Требует внимания") {
+	if err != nil || main == сёма || !has(main, "1 решение ждёт вас") {
 		t.Error("запись не пришла в разговор с Сёмой")
 	}
-	if has(conversation, "Требует внимания") {
+	if has(main, "Требует внимания") {
+		t.Error("в разговоре с Сёмой карточка записи вместо одной строки")
+	}
+	if has(conversation, "ждёт вас") {
 		t.Error("запись попала в чат с человеком — там говорят не с Сёмой")
 	}
 }
 
-// Спокойные записи (ok) не занимают ленту карточками: четыре ночные
-// смены — одна свёрнутая строка.
-func TestCalmRecordsCollapse(t *testing.T) {
+// Спокойные записи (ok) в ленту не попадают вовсе: решать в них нечего,
+// а строка «ждут вас» считает только решения и дела (ux-audit-fixes 7.10).
+func TestCalmRecordsStayOutOfFeed(t *testing.T) {
 	s, st := testServer(t)
 	conversation, _ := st.CreateChat("Telegram · Вадим")
 	сёма, _ := st.CreateThread(conversation, store.ChatKindSema, 0, "Сёма · Вадим")
@@ -206,31 +212,14 @@ func TestCalmRecordsCollapse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-
 	doc, err := s.buildScreen("ask", "", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var карточек, свёрнутых int
 	for _, c := range doc.Components {
-		switch {
-		case c.ID == "спокойные-записи":
-			свёрнутых++
-			if !c.Collapsed {
-				t.Error("спокойные записи развёрнуты — решать в них нечего")
-			}
-			if len(c.Children) != 4 {
-				t.Errorf("в свёрнутой строке %d записей вместо четырёх", len(c.Children))
-			}
-		case strings.Contains(c.Title, "ночная смена"):
-			карточек++
+		if strings.Contains(c.Title+c.Subtitle, "ночная смена") || c.ID == "waiting-line" {
+			t.Errorf("спокойная запись в ленте: %+v", c)
 		}
-	}
-	if свёрнутых != 1 {
-		t.Errorf("ожидалась одна свёрнутая строка, а вышло %d", свёрнутых)
-	}
-	if карточек > 0 {
-		t.Errorf("%d спокойных записей заняли ленту карточками", карточек)
 	}
 }
 
@@ -268,6 +257,7 @@ func TestRecordsOnlyInMainConversation(t *testing.T) {
 	if _, err := st.PutNotification(&store.Notification{
 		Key: "servers:daily", Source: "module:watch", Level: "warn",
 		Title: "Требует внимания: srv-vpn", State: store.NotifyOpen,
+		Actions: []store.NotifyAction{{Kind: "module", Fn: "ok", Label: "Решить"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +268,7 @@ func TestRecordsOnlyInMainConversation(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, c := range doc.Components {
-			if strings.Contains(c.Title+c.Subtitle, "Требует внимания") {
+			if strings.Contains(c.Title+c.Subtitle, "ждёт вас") {
 				return true
 			}
 		}
@@ -427,6 +417,7 @@ func TestNotificationsItemIsPermanent(t *testing.T) {
 	if _, err := st.PutNotification(&store.Notification{
 		Key: "servers:daily", Source: "module:watch", Level: "warn",
 		Title: "Требует внимания", State: store.NotifyOpen,
+		Actions: []store.NotifyAction{{Kind: "module", Fn: "ok", Label: "Решить"}},
 	}); err != nil {
 		t.Fatal(err)
 	}

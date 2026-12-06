@@ -3,6 +3,7 @@ package api
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
@@ -35,20 +36,25 @@ func rowsOf(cs []Component) []Component {
 	return out
 }
 
-// Уровень записи решает, в какой группе она стоит. Раньше строки и записи
-// сопоставлялись по номеру, и отбор по чипу сдвигал их друг относительно
-// друга: тревога уезжала в «К сведению».
-func TestNotificationsGroupedByLevel(t *testing.T) {
+// Записи разложены по тому, что нужно от человека (ux-audit-fixes 7.1):
+// «Решить», «Сделать», «Скоро», «Знать», и подпись экрана говорит, сколько
+// ждёт вас — то же число, что в меню.
+func TestNotificationsGroupedByKind(t *testing.T) {
 	s, st := testServer(t)
-	записи := []struct{ key, level, title string }{
-		{"проба:инфо", "info", "Отчёт по серверу"},
-		{"проба:тревога", "alert", "Команда ждёт подтверждения"},
-		{"проба:внимание", "warn", "Обновления не проверились"},
+	soon := time.Now().Add(72 * time.Hour).Format(time.RFC3339)
+	записи := []struct {
+		n     store.Notification
+		group string
+	}{
+		{store.Notification{Key: "night:a", Level: "info", Title: "Отчёт по серверу"}, "Знать · 1"},
+		{store.Notification{Key: "ssh:1", Level: "warn", Title: "Команда ждёт подтверждения",
+			Actions: []store.NotifyAction{{Kind: "core", Op: "approve_ssh", Label: "Выполнить"}}}, "Решить · 1"},
+		{store.Notification{Key: "balance:x", Level: "warn", Title: "На счёте x не хватает денег"}, "Сделать · 1"},
+		{store.Notification{Key: "дело:y", Source: "mail", Level: "warn", Title: "Счёт за свет", Due: soon}, "Скоро · 1"},
 	}
-	for _, з := range записи {
-		if _, err := st.PutNotification(&store.Notification{
-			Key: з.key, Source: "core", Level: з.level, Title: з.title,
-		}); err != nil {
+	for i := range записи {
+		записи[i].n.Source = map[bool]string{true: записи[i].n.Source, false: "core"}[записи[i].n.Source != ""]
+		if _, err := st.PutNotification(&записи[i].n); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,9 +63,9 @@ func TestNotificationsGroupedByLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	var порядок []string
-	группа := map[string]string{} // заголовок записи → заголовок группы
+	группа := map[string]string{}
 	for _, c := range doc.Components {
-		if c.Type != "section" {
+		if c.Type != "section" || c.Title == "" {
 			continue
 		}
 		порядок = append(порядок, c.Title)
@@ -67,23 +73,19 @@ func TestNotificationsGroupedByLevel(t *testing.T) {
 			группа[r.Subtitle] = c.Title
 		}
 	}
-	if len(порядок) != 3 {
-		t.Fatalf("групп %d, ждали три: %v", len(порядок), порядок)
-	}
-	want := []string{"Не поедет без вас · 1", "Стоит посмотреть · 1", "К сведению · 1"}
-	for i, з := range want {
-		if порядок[i] != з {
-			t.Errorf("группа %d: %q, ждали %q", i, порядок[i], з)
-		}
+	if strings.Join(порядок, " | ") != "Решить · 1 | Сделать · 1 | Скоро · 1 | Знать · 1" {
+		t.Fatalf("группы: %v", порядок)
 	}
 	for _, з := range записи {
-		name := map[string]string{"alert": "Не поедет без вас · 1", "warn": "Стоит посмотреть · 1", "info": "К сведению · 1"}[з.level]
-		if группа[з.title] != name {
-			t.Errorf("запись %q уровня %s попала в группу %q, а должна в %q", з.title, з.level, группа[з.title], name)
+		if группа[з.n.Title] != з.group {
+			t.Errorf("запись %q в группе %q, ждали %q", з.n.Title, группа[з.n.Title], з.group)
 		}
 	}
-	if doc.Subheading == "" || !strings.Contains(doc.Subheading, "не поедет без вас") {
-		t.Errorf("подпись экрана не называет, что держит работу: %q", doc.Subheading)
+	if !strings.Contains(doc.Subheading, "1 решение и 1 дело ждут вас") {
+		t.Errorf("подпись экрана: %q", doc.Subheading)
+	}
+	if s.eng.NotifyCounter() != 2 {
+		t.Errorf("в меню %d, а на экране ждут два", s.eng.NotifyCounter())
 	}
 }
 

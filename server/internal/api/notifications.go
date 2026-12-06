@@ -55,17 +55,8 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 	if err != nil {
 		return err
 	}
-	// «ok» скрыт в общем списке, но в чипе «Серверы» виден каждый сервер —
-	// сколько серверов, столько и строк
-	doneList, _ := st.Notifications(false, 1000)
 	var visible []*store.Notification
 	counts := map[string]int{}
-	serverKeys := map[string]bool{}
-	for _, n := range append(append([]*store.Notification{}, openList...), doneList...) {
-		if strings.HasPrefix(n.Key, "server:") {
-			serverKeys[n.Key] = true
-		}
-	}
 	// Чип показывает то, что человек увидит на своей вкладке. Раньше
 	// «Серверы» считали все серверы (включая принятые к сведению), а «Все»
 	// — только ждущие: получалось «Все 3» при «Серверы 4», и отчёт об
@@ -79,8 +70,9 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		counts["all"]++
 	}
 	// ждущих серверных записей нет — чип идёт без числа: иначе «Серверы 4»
-	// при «Все 2» читается как потерянные записи, хотя все четыре в норме
-	_ = serverKeys
+	// при «Все 2» читается как потерянные записи, хотя все четыре в норме.
+	// Закрытые записи здесь не читаются вовсе: они нужны только «Истории» и
+	// «Серверам» (ux-audit-fixes 9.2)
 	// число отделено от слова точкой-разделителем: «Почта 4» читалось как
 	// название вкладки, а не как счётчик
 	chip := func(id, title string, n int) Filter {
@@ -122,10 +114,8 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		if keep <= 0 || keep == defaultRows {
 			keep = 50
 		}
-		shown := doneList
-		if len(shown) > keep {
-			shown = shown[:keep]
-		}
+		total := st.CountClosedNotifications()
+		shown, _ := st.ClosedNotifications(keep)
 		for _, n := range shown {
 			rows = append(rows, s.notifyRow(n, false))
 		}
@@ -134,12 +124,12 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 				"сюда ложится история: что вы сделали, что отклонили и какие отчёты сменились новыми", "clock.arrow.circlepath"))
 		}
 		doc.Subheading = fmt.Sprintf("%s за %s: сделанное, отклонённое и заменённые отчёты",
-			plural(len(doneList), "решение", "решения", "решений"),
+			plural(total, "решение", "решения", "решений"),
 			plural(s.eng.NotifyKeepDays(), "день", "дня", "дней"))
 		add(Component{Type: "section", Children: rows})
-		if len(doneList) > len(shown) {
+		if total > len(shown) {
 			add(Component{Type: "button", Actions: []Action{
-				{Action: "$more", Label: fmt.Sprintf("Показать ещё · %d из %d", len(shown), len(doneList))},
+				{Action: "$more", Label: fmt.Sprintf("Показать ещё · %d из %d", len(shown), total)},
 			}})
 		}
 		return nil
@@ -157,7 +147,8 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		// серверов, столько строк
 		seen := map[string]bool{}
 		list = nil
-		for _, n := range append(append([]*store.Notification{}, openList...), doneList...) {
+		servers, _ := st.ServerNotifications(500)
+		for _, n := range append(append([]*store.Notification{}, openList...), servers...) {
 			if !strings.HasPrefix(n.Key, "server:") || seen[n.Key] {
 				continue
 			}
@@ -200,39 +191,43 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 			break
 		}
 	}
-	byLevel := map[string][]Component{}
+	// группы — по тому, что нужно от человека (ux-audit-fixes 7.1): решить,
+	// сделать, скоро (срок впереди или отложено), знать. Счётчик меню — это
+	// ровно первые две; внутри группы громкое и свежее выше
+	now := time.Now()
+	byGroup := map[string][]Component{}
 	for _, стр := range собрано {
-		lvl := стр.запись.Level
-		if lvl != "alert" && lvl != "warn" {
-			lvl = "info"
-		}
-		byLevel[lvl] = append(byLevel[lvl], стр.блок)
+		g := notifyGroupOf(стр.запись, now)
+		byGroup[g] = append(byGroup[g], стр.блок)
 	}
-	// человеку важен не источник, а «поедет ли без меня»: три группы по
-	// уровню, и первой стоит та, что держит работу
-	order := []struct{ level, title string }{
-		{"alert", "Не поедет без вас"},
-		{"warn", "Стоит посмотреть"},
-		{"info", "К сведению"},
+	order := []struct{ group, title string }{
+		{store.NotifyKindDecide, "Решить"},
+		{store.NotifyKindDo, "Сделать"},
+		{"soon", "Скоро"},
+		{store.NotifyKindKnow, "Знать"},
+	}
+	// «Закрыто · Вернуть» — над группами, пять секунд после нажатия (7.5)
+	if undo := s.notifyUndoRows(); len(undo) > 0 && filter == "" {
+		add(Component{Type: "section", ID: "notify-undo", Style: "undo", Children: undo})
 	}
 	if len(собрано) == 0 {
 		add(emptyState("Ничего не ждёт вашего решения",
 			notifyEmptyWhy(filter, s.notifyOkLine(openList)), "checkmark.circle"))
 	} else {
-		doc.Subheading = notifyLead(byLevel)
+		doc.Subheading = notifyLead(byGroup)
 		for _, o := range order {
-			children := byLevel[o.level]
+			children := byGroup[o.group]
 			if len(children) == 0 {
 				continue
 			}
-			// одинаковые записи сворачиваются только в «К сведению»:
-			// в двух верхних группах у строки есть кнопка, и прятать
-			// её под счётчик значит прятать саму работу
-			if o.level == "info" {
+			// одинаковые записи сворачиваются только в «Знать»: в верхних
+			// группах у строки есть кнопка, и прятать её под счётчик значит
+			// прятать саму работу
+			if o.group == store.NotifyKindKnow {
 				children = collapseSame(children, 3)
 			}
-			add(Component{Type: "section", ID: "notify-" + o.level,
-				Title:    fmt.Sprintf("%s · %d", o.title, len(byLevel[o.level])),
+			add(Component{Type: "section", ID: "notify-" + o.group,
+				Title:    fmt.Sprintf("%s · %d", o.title, len(byGroup[o.group])),
 				Children: children})
 		}
 	}
@@ -246,26 +241,24 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 	return nil
 }
 
-// notifyLead — подпись экрана человеческой фразой: сколько записей и что
-// из них держит работу. Раньше счётчики стояли только в чипах по
-// источнику, и «четыре не поедут без вас» было не видно вовсе.
-func notifyLead(byLevel map[string][]Component) string {
-	total := len(byLevel["alert"]) + len(byLevel["warn"]) + len(byLevel["info"])
+// notifyLead — подпись экрана человеческой фразой: сколько ждёт вас и
+// сколько просто для сведения. Число «ждут вас» — то же, что в меню.
+func notifyLead(byGroup map[string][]Component) string {
+	decide, do := len(byGroup[store.NotifyKindDecide]), len(byGroup[store.NotifyKindDo])
 	var части []string
-	if n := len(byLevel["alert"]); n > 0 {
-		части = append(части, plural(n, "не поедет без вас", "не поедут без вас", "не поедут без вас"))
+	if decide+do > 0 {
+		части = append(части, waitingChatLine(decide, do))
 	}
-	if n := len(byLevel["warn"]); n > 0 {
-		части = append(части, fmt.Sprintf("%d стоит посмотреть", n))
+	if n := len(byGroup["soon"]); n > 0 {
+		части = append(части, fmt.Sprintf("%d позже по сроку", n))
 	}
-	if n := len(byLevel["info"]); n > 0 {
-		части = append(части, fmt.Sprintf("%d — к сведению", n))
+	if n := len(byGroup[store.NotifyKindKnow]); n > 0 {
+		части = append(части, fmt.Sprintf("%d — для сведения", n))
 	}
-	лид := plural(total, "запись", "записи", "записей")
 	if len(части) == 0 {
-		return лид
+		return "ничего не ждёт"
 	}
-	return лид + ": " + strings.Join(части, ", ")
+	return strings.Join(части, " · ")
 }
 
 // notifyEmptyWhy — пустое место объясняет себя: что здесь бывает и почему
@@ -319,149 +312,6 @@ func snoozedUntil(n *store.Notification) (time.Time, bool) {
 
 func (s *Server) notifyRow(n *store.Notification, expanded bool) Component {
 	return s.notifyRowWhy(n, expanded, nil)
-}
-
-// notifyRowWhy — та же строка, но со словом о молчании. Недоставленная
-// запись молчит дважды: человек её не получил и не знает, что не получил.
-// Проверка приходит снаружи готовой на весь список: каналы и отказы
-// читаются один раз, а не на каждую из трёх сотен строк.
-func (s *Server) notifyRowWhy(n *store.Notification, expanded bool, почему func(*store.Notification) string) Component {
-	g := engine.NotifySourceGroup(n)
-	// капсула называет источник, а уровень показывает точка слева:
-	// «почта · инфо» при синей точке — то же самое сказано дважды
-	badges := []Badge{{Text: sourceTitle[g], Color: "#8E8E93"}}
-	if n.State != store.NotifyOpen {
-		state := map[string]string{store.NotifyDone: "сделано", store.NotifyDismissed: "отклонено", store.NotifyReplaced: "заменено"}[n.State]
-		if n.DecidedBy != "" {
-			state += " · " + n.DecidedBy
-		}
-		badges = []Badge{{Text: state, Color: "#8E8E93"}}
-	}
-	// заголовок уже несёт итог — в подписи только откуда и когда
-	meta := sourceLabel(n.Source) + " · " + whenText(n.Updated)
-	if n.Summary != "" && !strings.Contains(n.Title, n.Summary) {
-		meta = n.Summary + " · " + meta
-	}
-	if n.Due != "" {
-		if t, err := time.Parse(time.RFC3339, n.Due); err == nil {
-			meta += " · срок " + t.Format("02.01 15:04")
-		}
-	}
-	// отложенное говорит об этом само: иначе запись просто тише
-	// остальных, и человек не понимает, почему она молчит
-	if отложено, ok := snoozedUntil(n); ok {
-		meta = "отложено до " + отложено.Format("02.01 15:04") + " · " + meta
-	}
-	// молчание — впереди всего: «Проверить продление домена» ушло никуда,
-	// и это важнее, чем когда запись обновилась
-	if почему != nil {
-		if нет := почему(n); нет != "" {
-			meta = нет + " · " + meta
-			badges = append(badges, Badge{Text: "молчит", Color: notifyColor["warn"]})
-		}
-	}
-	var props []Prop
-	for _, f := range n.Fields {
-		if f.Value == "" {
-			continue
-		}
-		props = append(props, Prop{Label: f.Label, Value: f.Value, Color: notifyColor[f.Level]})
-	}
-	var cmds []CmdRow
-	var actions []Action
-	if n.State == store.NotifyOpen {
-		for i, a := range n.Actions {
-			target := fmt.Sprintf("%d~%d", n.ID, i)
-			switch a.Kind {
-			case "ssh":
-				cmds = append(cmds, CmdRow{Text: a.Cmd, Note: a.Label, Actions: []Action{
-					{Action: "notify_act", Target: target, Label: "Выполнить", Style: "primary",
-						Confirm: "Выполнить на " + a.Host + ":\n" + a.Cmd, ConfirmOK: "Выполнить"},
-					{Action: "notify_state", Target: fmt.Sprintf("%d~dismiss", n.ID), Label: "Отклонить", Style: "link"}}})
-			case "goto":
-				actions = append(actions, Action{Action: "$goto", Target: a.Screen, Label: a.Label})
-			default:
-				actions = append(actions, Action{Action: "notify_act", Target: target, Label: a.Label})
-			}
-		}
-		if len(cmds) > 0 && len(actions) == 0 {
-			actions = append(actions,
-				Action{Action: "$goto", Target: notifyScreen + "@" + strconv.FormatInt(n.ID, 10), Label: "Подробнее"})
-		}
-		// «Прочитано» есть у каждой открытой записи: чаще всего с записью
-		// ничего делать не нужно, её достаточно закрыть. Кнопки перехода
-		// клиент не рисует (по строке и так можно щёлкнуть), поэтому без
-		// этой строки у записи не оставалось видимого действия, кроме
-		// «Разобраться» — а разбираться обычно не с чем
-		// «Прочитано» — только у записи, которую и правда достаточно
-		// закрыть. У записи, которая держит решение (команда на
-		// подтверждении), закрыть её значит соврать: решение остаётся в
-		// очереди, и через пять минут пинатель приносит запись обратно —
-		// «нажал выполнено, они вернулись» (13 сентября 2026). Такое
-		// решение снимается только «Выполнить» или «Отклонить»
-		if !holdsDecision(n) {
-			done := "Прочитано"
-			if len(cmds) > 0 {
-				done = "Принято к сведению"
-			}
-			actions = append(actions, Action{Action: "notify_state",
-				Target: fmt.Sprintf("%d~done", n.ID), Label: done})
-		}
-		// разговор заводится по кнопке, а не сам: в чате Сёма продолжает работу
-		// «Разобраться» — непонятное обещание: нажатие заводит разговор с
-		// Сёмой об этой записи, и так и надо называть
-		chatLabel := "Спросить Сёму"
-		if id := s.eng.NotifyChatID(n.ID); id > 0 {
-			chatLabel = "Открыть чат"
-			actions = append(actions, Action{Action: "$goto", Target: "chat:" + strconv.FormatInt(id, 10), Label: chatLabel})
-		} else {
-			actions = append(actions, Action{Action: "notify_chat", Target: strconv.FormatInt(n.ID, 10), Label: chatLabel})
-		}
-		// «Отложить» — то же «не сейчас», только с обещанием вернуться:
-		// без него запись закрывали «прочитано», и дело о ней забывалось.
-		// Сроки берём из настройки: у каждого свой вечер. Кладём в конец
-		// нарочно: видимыми остаются «Прочитано» и «Разобраться», а сроки
-		// уходят под «…» — четыре кнопки в строке это не выбор, а забор
-		for _, когда := range s.eng.SnoozeOptions() {
-			actions = append(actions, Action{Action: "notify_snooze",
-				Target: strconv.FormatInt(n.ID, 10) + "~" + когда, Label: "Отложить · " + когда})
-		}
-		// по макету: первая кнопка — главная, вторая — ссылка, остальные — тоже ссылки
-		for i := range actions {
-			if i == 0 {
-				actions[i].Style = "primary"
-			} else {
-				actions[i].Style = "link"
-			}
-		}
-	} else {
-		actions = []Action{{Action: "notify_state", Target: fmt.Sprintf("%d~open", n.ID), Label: "Вернуть", Style: "link"}}
-	}
-	// заливка строки убрана: розовая карточка читалась как ошибка, хотя
-	// «ждёт ответа» — это ожидание. Уровень показывают точка слева и
-	// узкая полоса у края, их рисует клиент по Level
-	row := Component{Type: "row", Layout: "wide", ID: fmt.Sprintf("notify-%d", n.ID),
-		Level: n.Level, Dot: levelDot(n.Level),
-		Subtitle: n.Title, Caption: meta, Badges: badges, Actions: actions, Props: props, Cmds: cmds}
-	// картинка показывается в самой записи: решать «показывать ли её
-	// модели», не видя картинки, нельзя — в вопросе стоял хэш содержимого
-	// (13 сентября 2026)
-	картинка, естьКартинка := recordFile(n)
-	if len(props) > 0 || len(cmds) > 0 {
-		row.Expandable = true
-		row.Expanded = expanded
-	}
-	if естьКартинка {
-		// картинкой, а не рамкой: файл отдаётся с запретом встраивания, и
-		// в рамке вместо картинки было «сайт не позволяет установить
-		// соединение» (14 сентября 2026)
-		row.Image = fmt.Sprintf("/api/files/%d", картинка)
-		// видна сразу: под свёрткой человек её не увидит, а решать
-		// «показывать ли её модели» не глядя нельзя
-		row.Expandable = true
-		row.Expanded = true
-	}
-	return row
 }
 
 // recordFile — номер файла, к которому относится запись: «file:<id>» в
@@ -662,14 +512,33 @@ func (s *Server) buildNotifySettings(doc *Document, screen string) error {
 // Сёмы»): это про то, как Сёма работает, а не про уведомления. Прежнее
 // место не пустует молча — две строки ведут туда, где они теперь.
 func (s *Server) whatToShow(add func(Component), st *store.Store) {
+	counterAll := s.settingField(engine.NotifyCounterAllKey, "counter_all", "Счётчик в меню считает всё открытое",
+		"выключено — только то, что ждёт вас: решения и дела с наступившим сроком", "")
 	add(Component{Type: "form", ID: "notify-settings", Title: "Что показывать",
 		Fields: []Field{
-			{Type: "picker", Name: "counter", Label: "Счётчик в меню", Options: levelOptions, Value: levelOption(st.Setting("notify.counter_level", "warn")), Hint: "сколько открытых считать"},
-			{Type: "stepper", Name: "keep", Label: "Хранить «Сделано», дней", Value: strconv.Itoa(s.eng.NotifyKeepDays()), Min: 7, Max: 730, Step: 7},
-			{Type: "text", Name: "snooze", Label: "На сколько откладывать", Hint: "кнопки «Отложить» у записи, через запятую; слова разбирает тот же разборщик сроков, что и напоминания",
+			counterAll,
+			{Type: "stepper", Name: "keep", Label: "Хранить закрытое, дней", Value: strconv.Itoa(s.eng.NotifyKeepDays()), Min: 7, Max: 730, Step: 7},
+			{Type: "text", Name: "snooze", Label: "На сколько откладывать", Hint: "варианты кнопки «Позже» у записи, через запятую; первый — смахивание вправо; слова разбирает тот же разборщик сроков, что и напоминания",
 				Value: strings.Join(s.eng.SnoozeOptions(), ", ")},
 		},
 		Actions: []Action{{Action: "set_notify_settings", Label: "Сохранить", Style: "primary"}}})
+	// «Не показывать такие» — что заглушено и кем; вернуть можно отсюда
+	// всегда, а не только пять секунд после нажатия (ux-audit-fixes 7.5)
+	var muteRows []Component
+	for _, m := range st.NotifyMutes() {
+		caption := "заглушено"
+		if when := humanWhenText(m.Created); when != "" {
+			caption += " " + when
+		}
+		muteRows = append(muteRows, Component{Type: "row", Layout: "wide", ID: "mute-" + m.What,
+			Subtitle: m.Title, Caption: caption,
+			Actions: []Action{{Action: "notify_unmute", Target: m.What, Label: "Снова показывать"}}})
+	}
+	if len(muteRows) == 0 {
+		muteRows = []Component{{Type: "row", Layout: "wide", ID: "mute-none", Subtitle: "Ничего не заглушено",
+			Caption: "«Не показывать такие» в меню записи глушит отправителя письма или такие же записи Сёмы; заглушённое видно здесь"}}
+	}
+	add(Component{Type: "section", ID: "notify-mutes", Title: "Не показывать такие", Children: muteRows})
 	add(Component{Type: "section", ID: "notify-moved", Title: "Переехало в «Работу Сёмы»", Children: []Component{
 		{Type: "row", Layout: "wide", ID: "notify-moved-screen",
 			Subtitle: "Провод, опрос экрана и часовой пояс",
@@ -731,12 +600,7 @@ func hasNeed(needs []string, n string) bool {
 // Закрыть такую «прочитано» нельзя: решение никуда не денется, и запись
 // вернётся сама.
 func holdsDecision(n *store.Notification) bool {
-	for _, a := range n.Actions {
-		if a.Kind == "core" || a.Kind == "ssh" || a.Kind == "module" {
-			return true
-		}
-	}
-	return false
+	return store.NotifyKindOf(n) == store.NotifyKindDecide
 }
 
 func (s *Server) notifyActions(req actionRequest) (string, error) {
@@ -763,12 +627,34 @@ func (s *Server) notifyActions(req actionRequest) (string, error) {
 		_, err := eng.SnoozeNotify(id, spec)
 		return "", err
 	case "notify_state":
+		// «Готово» — done, «Скрыть» и «Отклонить» — dismissed (раньше всё
+		// закрывалось как «сделано»). Закрытое здесь подписано «вы»: экран
+		// пять секунд показывает на его месте «Закрыто · Вернуть»
 		idText, state := splitTarget(req.Target)
 		id, _ := strconv.ParseInt(idText, 10, 64)
-		if state == "open" {
-			return "", st.SetNotificationState(id, store.NotifyOpen, "")
+		switch state {
+		case "open":
+			return "", eng.NotifyUndo(id)
+		case "dismiss":
+			if n, ok := st.Notification(id); ok && holdsDecision(n) {
+				// «Отклонить» у решения — его собственное «отклонить», если
+				// оно есть: иначе команда осталась бы ждать, а запись о ней
+				// пропала бы
+				for i, act := range n.Actions {
+					if act.Kind == "core" && strings.HasPrefix(act.Op, "reject") {
+						return "", eng.NotifyDecide(context.Background(), id, i, "человек")
+					}
+				}
+			}
+			return "", st.SetNotificationState(id, store.NotifyDismissed, notifyClosedBy)
 		}
-		return "", st.SetNotificationState(id, store.NotifyDone, "человек")
+		return "", st.SetNotificationState(id, store.NotifyDone, notifyClosedBy)
+	case "notify_undo":
+		return "", eng.NotifyUndo(atoi64(req.Target))
+	case "notify_mute":
+		return "", eng.NotifyMuteLike(atoi64(req.Target), notifyClosedBy)
+	case "notify_unmute":
+		return "", st.UnmuteNotify(req.Target)
 	case "save_notify_channel":
 		return s.saveNotifyChannel(req)
 	case "toggle_notify_channel":
@@ -846,8 +732,8 @@ func (s *Server) notifyActions(req actionRequest) (string, error) {
 			Actions: []store.NotifyAction{{Label: "Работает", Kind: "done", Style: "primary"}}})
 		return notifySettingsScreen, err
 	case "set_notify_settings":
-		if v := req.Params["counter"]; v != "" {
-			_ = st.SetSetting("notify.counter_level", levelFromOption(v))
+		if err := s.saveSettings(req, settingParam{Param: "counter_all", Key: engine.NotifyCounterAllKey, What: "Счётчик в меню"}); err != nil {
+			return "", err
 		}
 		if v := req.Params["keep"]; v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n >= 7 {
