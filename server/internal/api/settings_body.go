@@ -38,7 +38,7 @@ func (s *Server) buildSettingsBody(doc *Document, screenName, filter, search str
 		err = s.buildNotifySettings(doc, screenName)
 	case screenName == agentCAScreen:
 		doc.ActiveTab = agentCAScreen
-		doc.Heading = "Сертификаты агентов"
+		doc.Heading = sectionTitle[agentCAScreen]
 		doc.Layout = "wide"
 		doc.Components = append(doc.Components, s.rootCard(), Component{Type: "row", Layout: "wide",
 			Subtitle: "Подключённые агенты", Actions: []Action{{Action: "$goto", Target: agentsScreen, Label: "Открыть агентов"}}})

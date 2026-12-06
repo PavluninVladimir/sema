@@ -487,45 +487,29 @@ func TestEveryPinnableSettingSavesAlone(t *testing.T) {
 	}
 }
 
-// Кнопка замечания на Обзоре ведёт к самой строке, где она известна: роль без модели,
-// сменившийся отпечаток сервера и агента. Метка в адресе кнопки есть, и по адресу экран
-// открывается и несёт элемент с этой меткой.
-func TestOverviewFindingsOpenTheirRow(t *testing.T) {
+// Переход из диагностики выделяет точную строку, требующую внимания.
+func TestSettingsDiagnosticTargetsOpenTheirRow(t *testing.T) {
 	servers, _ := serversFix(t, true)
 	agents := secretsAgentsFix(t)
 	models, _ := modelsFix(t, 20)
-	for name, c := range map[string]struct {
-		s    *Server
-		want string
-	}{"сервер": {servers, "settings:servers@srv-bots^r:host-fp-changed"},
-		"агент":  {agents.S, "settings:agents@рабочая^r:agent-fp-changed"},
-		"модели": {models, "settings:models^r:role-Перевод"}} {
-		doc := mustDoc(t, c.s, "settings")
-		var targets []string
-		var walk func([]Component)
-		walk = func(cs []Component) {
-			for _, r := range cs {
-				if strings.HasPrefix(r.ID, "беда-") && len(r.Actions) == 1 {
-					targets = append(targets, r.Actions[0].Target)
-				}
-				walk(r.Children)
-			}
+	cases := []struct {
+		section settingsSection
+		server  *Server
+		target  string
+	}{
+		{servers.overviewHosts(), servers, "settings:servers@srv-bots^r:host-fp-changed"},
+		{agents.S.overviewAgents(), agents.S, "settings:agents@рабочая^r:agent-fp-changed"},
+		{models.overviewModels(), models, "settings:models^r:role-Перевод"},
+	}
+	for _, c := range cases {
+		if got := c.section.Button.Target; got != c.target {
+			t.Errorf("%s: переход ведёт к %q, ожидается %q", c.section.Title, got, c.target)
+			continue
 		}
-		walk(doc.Components)
-		found := false
-		for _, target := range targets {
-			if target != c.want {
-				continue
-			}
-			found = true
-			addr, mark := splitHighlight(target)
-			screen := mustDoc(t, c.s, addr)
-			if !strings.Contains(html.UnescapeString(stnMarkup(t, screen)), `data-hl="`+mark+`"`) {
-				t.Errorf("%s: экран %s не несёт элемента %s", name, addr, mark)
-			}
-		}
-		if !found {
-			t.Errorf("%s: у замечаний нет кнопки с адресом %q: %v", name, c.want, targets)
+		addr, mark := splitHighlight(c.target)
+		screen := mustDoc(t, c.server, addr)
+		if !strings.Contains(html.UnescapeString(stnMarkup(t, screen)), `data-hl="`+mark+`"`) {
+			t.Errorf("экран %s не несёт элемента %s", addr, mark)
 		}
 	}
 }

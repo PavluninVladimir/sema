@@ -656,3 +656,76 @@ func TestSecretsAndAgentsSettingsNotLost(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentRoleNamesAndInviteCompatibility(t *testing.T) {
+	s, st := testServer(t)
+	address := entityAddr(agentsScreen, agentsNew, "")
+	form := docByID(serverDoc(t, s, address), "agent-invite")
+	if form == nil {
+		t.Fatal("нет формы приглашения")
+	}
+	for _, f := range form.Fields {
+		if f.Name == "role" {
+			if f.Value != "Агент" || strings.Join(f.Options, ",") != "Агент,Шлюз" {
+				t.Errorf("названия типов подключения: %q, %v", f.Value, f.Options)
+			}
+			if !strings.Contains(f.Hint, "на устройстве") || !strings.Contains(f.Hint, "из интернета") {
+				t.Errorf("назначение типов подключения не объяснено: %q", f.Hint)
+			}
+		}
+	}
+
+	for _, tc := range []struct{ name, input, wire, label string }{
+		{"ноутбук", "Агент", engine.RoleResident, "Агент"},
+		{"шлюз", "Шлюз", engine.RoleGateway, "Шлюз"},
+		{"старый", engine.RoleResident, engine.RoleResident, "Агент"},
+	} {
+		back, err := s.execute(actionRequest{Action: "invite_agent", Params: map[string]string{
+			"name": tc.name, "role": tc.input,
+		}})
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		doc := serverDoc(t, s, back)
+		fresh := docByID(doc, "invite-code")
+		if fresh == nil || !strings.Contains(fresh.Caption, "«"+tc.label+"»") {
+			t.Errorf("%s: в выданном коде нет названия %q", tc.name, tc.label)
+		}
+		completed := false
+		invites, err := st.Invites()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, invite := range invites {
+			if invite.Name != tc.name {
+				continue
+			}
+			completed = true
+			if invite.Role != tc.wire {
+				t.Errorf("%s: сохранена роль %q, ожидается %q", tc.name, invite.Role, tc.wire)
+			}
+			row := docByID(doc, "invite-"+invite.Ref())
+			if row == nil || !strings.Contains(row.Caption, "«"+tc.label+"»") {
+				t.Errorf("%s: в списке приглашений нет названия %q", tc.name, tc.label)
+			}
+		}
+		if !completed {
+			t.Errorf("приглашение для %s не сохранилось", tc.name)
+		}
+	}
+
+	fx := secretsAgentsFix(t)
+	for _, addr := range []string{agentsScreen, entityAddr(agentsScreen, "рабочая", ""), entityAddr(agentsScreen, "шлюз", ""), entityAddr(agentsScreen, "рабочая", "caps")} {
+		doc := serverDoc(t, fx.S, addr)
+		if addr != agentsScreen && !strings.HasSuffix(addr, "~caps") {
+			row := docByID(doc, "agent-role")
+			if row == nil || !strings.Contains(row.Caption, "«") {
+				t.Errorf("%s: отсутствует подпись типа подключения", addr)
+			}
+		}
+		if strings.Contains(strings.ToLower(dumpScreen(doc)), "житель") {
+			t.Errorf("%s: в интерфейсе показано протокольное имя", addr)
+		}
+	}
+}

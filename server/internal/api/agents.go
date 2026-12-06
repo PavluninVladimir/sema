@@ -41,6 +41,12 @@ func (s *Server) agentsActions(req actionRequest) (string, error) {
 		// значение формы — иначе кнопка молча переводила бы жителя в
 		// шлюзы тем, что в форме стоит другой вариант
 		role := strings.TrimSpace(req.Params["role"])
+		switch role {
+		case agentResidentLabel:
+			role = engine.RoleResident
+		case agentGatewayLabel:
+			role = engine.RoleGateway
+		}
 		if req.Params["name"] == "" && req.Target != "" {
 			if a, ok := st.Agent(req.Target); ok {
 				role = engine.AgentRole(a)

@@ -1091,7 +1091,7 @@ func (s *Server) programTokens(add func(Component), st *store.Store, tokens []*s
 	}
 	if len(rows) == 0 {
 		rows = append(rows, emptyState("Токенов пока нет",
-			"Токен нужен программе, которая ходит к Сёме по сети без браузера. Claude Code и Codex обходятся без него — они ходят через жителя машины", "key"))
+			"Токен нужен программе, которая ходит к Сёме по сети без браузера. Claude Code и Codex обходятся без него — они подключаются через агент на устройстве", "key"))
 	}
 	add(Component{Type: "section", ID: "access-tokens", Title: fmt.Sprintf("Токены для программ · %d", живых), Children: rows})
 	// новый токен показывается недолго: экран перерисовывается сам, и

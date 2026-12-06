@@ -176,3 +176,33 @@ test('настройки, файлы, модули и задачи уклады�
     expect(ms[2], address + ' медиана пяти запросов, мс').toBeLessThanOrEqual(200);
   }
 });
+
+test('тип подключения выбирается по названию и сохраняется в приглашении', async ({page}) => {
+  await open(page, 'settings:agents@new');
+  const create = page.getByRole('button', {name: 'Создать код'});
+  const form = page.locator('form').filter({has: create});
+  await expect(form.getByRole('radio', {name: 'Агент', exact: true})).toBeChecked();
+  await form.locator('label.segment:has(input[name=role][value="Шлюз"])').click({timeout: 5000});
+  await expect(form.locator('input[name=role][value="Шлюз"]')).toBeChecked();
+  await form.locator('[name=name]').fill('Шлюз Playwright');
+  await create.click();
+  await expect(page.locator('[data-hl="r:invite-code"]')).toContainText('тип «Шлюз»');
+  await page.reload();
+  await expect(page.locator('#sec-invites-waiting')).toContainText('тип «Шлюз»');
+  await expect(page.locator('#feed')).not.toContainText('житель');
+});
+
+test('предложение включить пуши не сдвигает карточки уведомлений', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await open(page, 'notifications');
+  const notices = page.locator('#sec-notify-do');
+  await expect(notices).toBeVisible();
+  const shift = await notices.evaluate(el => {
+    window.sema.offerApply(false);
+    const top = el.getBoundingClientRect().top;
+    window.sema.offerApply(true);
+    return el.getBoundingClientRect().top - top;
+  });
+  await expect(page.locator('#feed .row.offer')).toBeVisible();
+  expect(shift).toBe(0);
+});

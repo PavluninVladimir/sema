@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -32,8 +33,17 @@ func TestSettingsOverviewLeavesRoleNoticeAtBell(t *testing.T) {
 		}
 	}
 	notices, err := s.buildScreen(notifyScreen, "", "", defaultRows)
-	if err != nil || !strings.Contains(dumpScreen(notices), title) {
-		t.Fatalf("в «Уведомлениях» нет карточки роли: %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := docByID(notices, fmt.Sprintf("notify-%d", id))
+	if card == nil || card.Subtitle != title {
+		t.Fatal("в «Уведомлениях» нет карточки роли")
+	}
+	if !slices.ContainsFunc(everyAction(*card), func(a Action) bool {
+		return a.Label == "Открыть модели" && a.Target == modelsScreen
+	}) {
+		t.Error("из уведомления нельзя открыть настройку моделей")
 	}
 	if current, ok := st.OpenNotificationByKey("role:Арбитр"); !ok || current.ID != id {
 		t.Fatal("обзор потерял или пересоздал уведомление")
