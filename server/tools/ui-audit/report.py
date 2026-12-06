@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Build a standalone HTML report from the audit's JSONL files."""
 
 import argparse
@@ -37,7 +38,7 @@ input,select{padding:9px 10px}.tiles{display:grid;grid-template-columns:repeat(a
 nav,article{padding:14px;min-width:0}nav{max-height:75vh;overflow:auto}nav button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #eef0ea;background:white;padding:8px;cursor:pointer;overflow-wrap:anywhere}
 nav button.active{background:#e2eee8;color:#184f37}a{color:#15573b}.table{overflow:auto}table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:8px;vertical-align:top;border-bottom:1px solid #eceee8;overflow-wrap:anywhere}
-td:nth-child(3),td:nth-child(4),td:nth-child(5){white-space:nowrap}.notice{background:#f8edda;padding:9px 12px;border-radius:7px;overflow-wrap:anywhere}
+td:nth-child(3),td:nth-child(4),td:nth-child(5),td:nth-child(6){white-space:nowrap}.notice{background:#f8edda;padding:9px 12px;border-radius:7px;overflow-wrap:anywhere}
 .ok{color:#21624a}.warn{color:#8e5500}.bad{color:#a72922}details{margin:8px 0}summary{cursor:pointer}
 @media(max-width:720px){header,main,.controls{padding:15px}.grid{grid-template-columns:1fr}nav{max-height:215px}}
 </style></head>
@@ -48,7 +49,7 @@ td:nth-child(3),td:nth-child(4),td:nth-child(5){white-space:nowrap}.notice{backg
 <label>Переходы<select id="status"><option value="all">Все</option><option value="slow">От 100 мс</option><option value="failed">Ошибки и ограничения</option></select></label>
 </div>
 <main><div class="tiles" id="totals"></div><div class="grid"><nav id="screens" aria-label="Экраны"></nav><article id="details"></article></div>
-<details><summary>Как читать замеры</summary><p>«Клик → показ» включает ожидание сервера, установку экрана и следующие кадры. Длительность события берётся из Event Timing, если браузер записал подходящее событие. Пропущенная запись показана прочерком. LCP относится к загрузке документа. По Google хороший полевой INP не превышает 200 мс на 75-м процентиле. Здесь показаны лабораторные взаимодействия и бюджет запроса &lt;100 / 100–200 / &gt;200 мс.</p><p><a href="https://web.dev/articles/vitals">Методика Google Web Vitals</a></p></details>
+<details><summary>Как читать замеры</summary><p>«Клик → показ» включает ожидание сервера, установку экрана и следующие кадры. Длительность события берётся из Event Timing, если браузер записал подходящее событие. Пропущенная запись показана прочерком. «Запрос» показывает сетевое время до получения ответа. «Сервер» показывает обработку в Сёме по заголовку Server-Timing. LCP относится к загрузке документа. По Google хороший полевой INP не превышает 200 мс на 75-м процентиле. Здесь показаны лабораторные взаимодействия и бюджет запроса &lt;100 / 100–200 / &gt;200 мс.</p><p><a href="https://web.dev/articles/vitals">Методика Google Web Vitals</a></p></details>
 </main><script id="payload" type="application/json">PAYLOAD</script>
 <script>
 const runs=JSON.parse(document.getElementById('payload').textContent);
@@ -58,7 +59,9 @@ const states={passed:'пройден',redirect:'другой экран',shared:
   'fixture-only':'действие для стенда','not-exposed':'не удалось открыть',obscured:'перекрыт','no-transition':'нет перехода'};
 let selected='';
 for(const [i,run] of runs.entries()){const opt=text('option',run.name);opt.value=i;by('run').append(opt);}
-const stats=o=>o.requestMs!=null?(o.requestMs>200?'bad':o.requestMs>=100?'warn':'ok'):'';
+const stats=ms=>ms!=null?(ms>200?'bad':ms>=100?'warn':'ok'):'';
+const serverMs=o=>o.serverTiming?.find(([name])=>name==='total')?.[1];
+const greenRate=times=>times.length?times.filter(t=>t<100).length+' из '+times.length:'—';
 const ms=x=>x==null?'—':x+' мс';
 function draw() {
   const r=runs[Number(by('run').value)]||{records:[]};
@@ -67,6 +70,8 @@ function draw() {
   const pages=r.records.filter(x=>x.type==='screen');
   const rows=r.records.filter(x=>x.type==='click');
   const duration=rows.filter(x=>x.msToPaint!=null);
+  const requestTimes=rows.map(x=>x.requestMs).filter(Number.isFinite);
+  const serverTimes=rows.map(serverMs).filter(Number.isFinite);
   const visited=new Map(pages.map(x=>[x.from,x]));
   const audited=visited.size;
   for(const click of rows){
@@ -78,7 +83,9 @@ function draw() {
   by('subtitle').textContent=[meta.live?'Рабочая Сёма':'Тестовые данные', meta.origin, meta.version, meta.device, meta.browser||meta.chrome,
     progress].filter(Boolean).join(' · ');
   by('totals').replaceChildren();
-  for(const [name,value] of [['Открытые экраны',visited.size],['Обойдены по элементам',audited],['Клики с замером',duration.length],['Запросы >200 мс',rows.filter(x=>x.requestMs>200).length],
+  for(const [name,value] of [['Открытые экраны',visited.size],['Обойдены по элементам',audited],['Клики с замером',duration.length],
+       ['Запросы <100 мс',greenRate(requestTimes)],['Сервер <100 мс',greenRate(serverTimes)],
+       ['Запросы >200 мс',requestTimes.filter(ms=>ms>200).length],
        ['Без перехода',rows.filter(x=>x.status==='no-transition').length],
        ['Экраны с сообщениями',[...visited.values()].filter(x=>x.errors?.length||x.clientErrors?.length).length]]) {
     const tile=text('div','', 'tile');tile.append(text('b',value), text('span',name));by('totals').append(tile);
@@ -106,7 +113,7 @@ function draw() {
     for(const error of errors)box.append(text('div',error));main.append(box);}
   const filter=by('status').value;
   const wrapper=text('div','', 'table');const table=text('table');
-  const head=text('tr');for(const col of ['Действие','Куда привело','Клик → показ','Запрос','Событие','Статус'])head.append(text('th',col));
+  const head=text('tr');for(const col of ['Действие','Куда привело','Клик → показ','Запрос','Сервер','Событие','Статус'])head.append(text('th',col));
   table.append(head);
   for(const e of records){
     if(filter==='slow'&&(e.requestMs??0)<100&&(e.msToPaint??0)<100)continue;
@@ -117,7 +124,8 @@ function draw() {
       destination.replaceChildren(a);
     }
     const action=text('td',e.label);if(e.form)action.append(text('div',e.form,'muted'));
-    line.append(action,destination,text('td',ms(e.msToPaint)),text('td',ms(e.requestMs),stats(e)),text('td',ms(e.eventMs)),
+    line.append(action,destination,text('td',ms(e.msToPaint)),text('td',ms(e.requestMs),stats(e.requestMs)),
+      text('td',ms(serverMs(e)),stats(serverMs(e))),text('td',ms(e.eventMs)),
       text('td',states[e.status]||e.status));
     table.append(line);
   }

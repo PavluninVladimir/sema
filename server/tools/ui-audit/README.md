@@ -10,7 +10,13 @@ mkdir -p reports
 docker run --rm --init --network none -v "$PWD/reports:/reports" sema-e2e
 ~~~
 
-В GitHub Actions задача запускается на PR и при push в main. Её статус входит в условие выпуска. HTML-отчёт, ошибки и трассы сохраняются в артефакте Playwright.
+В GitHub Actions задача запускается на PR и при push в main. Её статус входит в условие выпуска. HTML-отчёт, ошибки и трассы сохраняются в артефакте `sema-playwright-e2e`.
+
+В том же образе Google Lighthouse проверяет 11 основных экранов в мобильном и настольном профилях. Для каждого сохраняются HTML и JSON. Успешный прогон требует загрузки нужного экрана и прохождения трёх порогов: LCP ≤ 2,5 с, CLS ≤ 0,1 и TBT ≤ 200 мс. TBT измеряется в лаборатории; полевой INP собирается на реальных устройствах.
+
+~~~sh
+docker run --rm --init --network none -v "$PWD/reports:/reports" sema-e2e lighthouse
+~~~
 
 Расширенный обход тестового стенда запускается отдельной командой
 

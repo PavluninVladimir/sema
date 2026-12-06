@@ -7,7 +7,7 @@ case "$command" in
   test)
     exec npm test -- "$@"
     ;;
-  audit)
+  audit|lighthouse)
     SEMA_UI_AUDIT_STAND=127.0.0.1:18766 ui-audit-server \
       -test.run='^TestBrowserUIAuditStand$' -test.v -test.timeout=1h &
     fixture_pid=$!
@@ -21,13 +21,17 @@ case "$command" in
         throw new Error("Стенд не запустился");
       })().catch(error => { console.error(error.message); process.exitCode = 1; });
     '
-    node audit.cjs "$@"
+    if [ "$command" = lighthouse ]; then
+      node lighthouse.cjs
+    else
+      node audit.cjs "$@"
+    fi
     ;;
   live)
     exec node audit.cjs --live "$@"
     ;;
   *)
-    echo 'Укажите test, audit или live' >&2
+    echo 'Укажите test, audit, lighthouse или live' >&2
     exit 2
     ;;
 esac

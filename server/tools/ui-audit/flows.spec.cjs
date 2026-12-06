@@ -114,11 +114,26 @@ test('из предупреждения о застрявшей работе м�
   await expect(failure).toContainText('Тестовая ошибка свёртки');
 });
 
-test('настройки, файлы и задачи укладываются в бюджет тёплого запроса', async ({page}, testInfo) => {
+test('удаление OpenRouter закрывает ценовое уведомление', async ({page}) => {
+  const title = 'Цены · OpenRouter: новых 1';
+  await open(page, 'notifications');
+  await expect(page.getByText(title, {exact: true})).toBeVisible();
+
+  await open(page, 'settings:models@provider:OpenRouter~key');
+  await page.getByRole('button', {name: 'Удалить…', exact: true}).click();
+  await page.getByRole('button', {name: 'Удалить провайдера', exact: true}).click();
+  await expect(screen(page)).toHaveAttribute('data-screen', 'settings:models~providers');
+  await expect(page.locator('#feed').getByText('OpenRouter', {exact: true})).toHaveCount(0);
+
+  await open(page, 'notifications');
+  await expect(page.getByText(title, {exact: true})).toHaveCount(0);
+});
+
+test('настройки, файлы, модули и задачи укладываются в бюджет тёплого запроса', async ({page}, testInfo) => {
   await open(page, 'health');
   const measurements = await page.evaluate(async () => {
     const data = {};
-    for (const address of ['settings', 'files', 'tasks', 'health']) {
+    for (const address of ['settings', 'files', 'modules', 'tasks', 'health']) {
       const ms = [];
       for (let i = 0; i < 6; i++) {
         const start = performance.now();
