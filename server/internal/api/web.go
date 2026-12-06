@@ -103,8 +103,19 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	}
 	t, r := startTiming(r)
 	defer s.stopTiming(t, r)
+	composeForm := r.URL.Query().Get("mail-compose") == "1"
+	if composeForm {
+		r.Body = http.MaxBytesReader(w, r.Body, 24<<20)
+	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		if composeForm {
+			http.Error(w, "проверьте общий размер вложений", http.StatusUnprocessableEntity)
+			return
+		}
 		_ = r.ParseForm()
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
 	}
 	req := actionRequest{
 		Action: r.FormValue("action"),
@@ -167,6 +178,14 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	// выполнить, а не execute: обёртка подписывает правки настроек тем,
 	// кто их сделал. Сохранение полосой идёт этой же дорогой — иначе
 	// половина правок в журнале была бы без имени
+	if req.Action == "mail_draft_save" || req.Action == "mail_draft_send" {
+		files, err := readMailComposeFiles(r.MultipartForm)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		req.mailFiles = files
+	}
 	acted := time.Now()
 	redirect, err := s.executeSigned(r, req)
 	t.action = time.Since(acted)
@@ -182,6 +201,10 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		if composeForm {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
 		s.webError(w, r, req, err)
 		return
 	}

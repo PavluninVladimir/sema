@@ -125,6 +125,9 @@ func (e *Engine) ReplyToMessage(id int64, text string, now bool) (*ReplyOutcome,
 	if !ok {
 		return nil, fmt.Errorf("ящик %q не настроен", m.Account)
 	}
+	if e.MailboxReadOnly(acct.Name) {
+		return nil, fmt.Errorf("ящик работает в режиме «только читать»")
+	}
 	to := replyRecipients(m, acct.Username)
 	if len(to) == 0 {
 		return nil, fmt.Errorf("некому отвечать: у письма нет обратного адреса")

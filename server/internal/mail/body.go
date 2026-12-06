@@ -33,6 +33,10 @@ func (s *Session) FetchRichIn(mailbox string, uids []uint32) (map[uint32]RichBod
 	if _, err := s.c.Select(mailbox, nil).Wait(); err != nil {
 		return nil, err
 	}
+	return s.fetchRichSelected(uids)
+}
+
+func (s *Session) fetchRichSelected(uids []uint32) (map[uint32]RichBody, error) {
 	set := make([]imap.UID, len(uids))
 	for i, u := range uids {
 		set[i] = imap.UID(u)

@@ -137,6 +137,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/action", s.handleAction)
 	// файлы получают и загружают только через сервер: клиенту всё равно, где они лежат
 	mux.HandleFunc("GET /api/files/{id}", s.handleFileGet)
+	mux.HandleFunc("GET /api/mail-drafts/{id}/files/{index}", s.handleMailDraftFile)
+	mux.HandleFunc("GET /api/mail-incoming/{ref}/files/{index}", s.handleIncomingClientFile)
 	// файл по подписанной ссылке — без входа (file-share-links)
 	mux.HandleFunc("GET "+engine.SharePath+"{token}", s.handleShare)
 	mux.HandleFunc("POST /api/files", s.handleFileUpload)
@@ -218,9 +220,10 @@ type actionRequest struct {
 	// Откуда и от кого пришло действие. Выставляет только executeSigned из
 	// запроса, из тела они не читаются (JSON неэкспортируемое не видит):
 	// присланным клиентом адресом возврата OAuth воспользоваться нельзя.
-	origin string // адрес Сёмы, с которого нажали: схема и хост
-	who    string // кто нажал (Identity.Who)
-	ctx    context.Context
+	origin    string // адрес Сёмы, с которого нажали: схема и хост
+	who       string // кто нажал (Identity.Who)
+	ctx       context.Context
+	mailFiles []store.MailDraftFile
 }
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
@@ -334,7 +337,7 @@ func editOrigin(req actionRequest) string {
 
 func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
-		s.mailActions, s.chatsActions, s.scriptsActions,
+		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
@@ -587,6 +590,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		mailTabs = []Filter{{ID: "inbox@" + account, Title: "Письма"}, {ID: "senders@" + account, Title: "Отправители"}}
 	}
 
+	mailTabs = append(mailTabs, Filter{ID: mailClientScreen + "folders", Title: "Папки"},
+		Filter{ID: mailClientScreen + "drafts", Title: "Черновики"},
+		Filter{ID: mailClientScreen + "sent", Title: "Отправленные"})
+
 	// меню, подвал и счётчики готовы — дальше своё у экрана (Server-Timing)
 	if viewer.timing != nil {
 		viewer.timing.menu = time.Since(menuStart)
@@ -600,6 +607,8 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		}
 	}
 	switch {
+	case strings.HasPrefix(screenName, mailClientScreen):
+		err = s.buildMailClient(doc, strings.TrimPrefix(screenName, mailClientScreen), limit)
 	case screenName == "senders" || strings.HasPrefix(screenName, "senders~"):
 		doc.Active = "inbox"
 		doc.Tabs, doc.ActiveTab = mailTabs, mailTabs[1].ID
@@ -740,6 +749,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	default:
 		doc.Tabs, doc.ActiveTab = mailTabs, mailTabs[0].ID
 		err = s.buildInbox(doc, filter, limit, account, search, отсев)
+		newMail := mailClientLink("new", "Написать")
+		newMail.Style = "primary"
+		doc.ToolbarActions = append([]Action{newMail}, doc.ToolbarActions...)
 	}
 	tidyRows(doc.Components)
 	// редкое — в «Тонкую настройку» внизу: проход общий, экраны ничего о нём не знают,
