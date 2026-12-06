@@ -491,6 +491,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	if done, total := s.eng.BackfillProgress(); total > 0 && done < total {
 		footer += fmt.Sprintf("\nГлубокий разбор ящика · %d из %d", done, total)
 	}
+	footer += "\nСборка Сёмы · " + version.String()
 
 	// уровень и счётчик уведомлений стоят в меню дважды (у «Чатов» и у
 	// «Уведомлений») и ещё раз значком приложения — считаются один раз
