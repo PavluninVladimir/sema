@@ -239,3 +239,28 @@ func TestAgentOffWaitsForReturn(t *testing.T) {
 		t.Fatalf("у шлюза текст жителя машины: %q", got[0].Summary)
 	}
 }
+
+// Адрес для браузера агент узнаёт до всяких разрешений: иначе приложение
+// агента открывает экран «Способности» по адресу подключения, где ключ
+// входа домена не работает, и разрешить способности нечем.
+func TestAgentLearnsWebAddressWithoutCapabilities(t *testing.T) {
+	e, st := newTestEngine(t, "модель", &fakeProvider{answer: "ладно"})
+	if err := st.SaveAgent(&store.Agent{Name: "мак", Fingerprint: "aa", State: store.AgentOK,
+		Can: []string{"код", CanMemory, CanNotify}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(store.AuthOrigin.Key, "https://sema.example.org"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	res, err := e.handleAgentAsk(ctx, "мак", CanSelf+".адрес", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.(map[string]any)["адрес"]; got != "https://sema.example.org" {
+		t.Fatalf("адрес: %v", got)
+	}
+	if _, err := e.handleAgentAsk(ctx, "мак", CanSelf+".секреты", nil); err == nil {
+		t.Fatal("под вопросом о себе прошёл другой вопрос")
+	}
+}
