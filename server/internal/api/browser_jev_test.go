@@ -39,30 +39,24 @@ func TestBrowserJevConfiguredFromRoles(t *testing.T) {
 		document.querySelector('#feed').textContent.includes('Скилл «Классификация спама»')`)
 	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
 		const reserve = document.querySelector('#feed select[name="value"]');
+		const model = document.querySelector('#feed select[name="model"]');
 		reserve.value = [...reserve.options].find(o => o.value.startsWith('Резерв Qwen')).value;
-		reserve.dispatchEvent(new Event('input', {bubbles:true}));
-		reserve.dispatchEvent(new Event('change', {bubbles:true}));
+		model.value = 'jev-1.14.0';
+		for (const select of [reserve, model]) {
+			select.dispatchEvent(new Event('input', {bubbles:true}));
+			select.dispatchEvent(new Event('change', {bubbles:true}));
+		}
 	})()`, nil)); err != nil {
 		t.Fatal(err)
 	}
-	workPoll(t, ctx, "видна полоса сохранения запасной модели", `document.getElementById('save-bar')?.hidden === false`)
+	workPoll(t, ctx, "видна полоса сохранения обеих моделей", `
+		document.getElementById('save-bar')?.hidden === false &&
+		document.querySelector('#save-bar .what')?.textContent.includes('Изменено 2')`)
 	stnClick(t, ctx, `#save-bar [data-save="save"]`)
-	workPoll(t, ctx, "запасная модель сохранилась", `
+	workPoll(t, ctx, "обе модели сохранились", `
 		document.getElementById('save-bar')?.hidden &&
 		document.querySelector('#feed select[name="value"] option:checked')?.defaultSelected &&
-		document.querySelector('#feed select[name="value"]')?.value.startsWith('Резерв Qwen')`)
-	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
-		const model = document.querySelector('#feed select[name="model"]');
-		model.value = 'jev-1.14.0';
-		model.dispatchEvent(new Event('input', {bubbles:true}));
-		model.dispatchEvent(new Event('change', {bubbles:true}));
-	})()`, nil)); err != nil {
-		t.Fatal(err)
-	}
-	workPoll(t, ctx, "видна полоса сохранения модели Jev", `document.getElementById('save-bar')?.hidden === false`)
-	stnClick(t, ctx, `#save-bar [data-save="save"]`)
-	workPoll(t, ctx, "модель Jev сохранилась", `
-		document.getElementById('save-bar')?.hidden &&
+		document.querySelector('#feed select[name="value"]')?.value.startsWith('Резерв Qwen') &&
 		document.querySelector('#feed select[name="model"] option:checked')?.defaultSelected &&
 		document.querySelector('#feed select[name="model"]')?.value === 'jev-1.14.0'`)
 	if s.eng.Role(engine.RoleFilter).Model != "Резерв Qwen" || s.eng.JevPolicy().Model != "jev-1.14.0" {
