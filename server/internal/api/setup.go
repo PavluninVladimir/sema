@@ -50,8 +50,7 @@ func (s *Server) buildSetup(doc *Document) error {
 	if !hasModel {
 		var внутри []Component
 		внутри = append(внутри, Component{Type: "text", Style: "secondary",
-			Text: "Без модели Сёма умеет только складывать письма в стопку: решать, спам ли это, " +
-				"читать чеки и отвечать вам — работа модели."})
+			Text: "Почту можно читать и отправлять вручную. Модель нужна, чтобы Сёма сам разбирал спам, читал чеки и отвечал вам."})
 		if url := s.eng.LocalModelServer(context.Background()); url != "" {
 			внутри = append(внутри, Component{Type: "text", Style: "secondary",
 				Text: "На этой машине уже поднят сервер моделей: " + url + " — такая модель сразу доверенная: " +
@@ -65,7 +64,8 @@ func (s *Server) buildSetup(doc *Document) error {
 				"Ключ подошёл — Сёма заберёт весь список моделей провайдера разом, выбирать по одной не придётся. " +
 				"Облачная модель заводится внешней: закрытые ящики и секретное ей не показываются, пока вы не решите иначе."})
 		внутри = append(внутри, Component{Type: "button", Actions: []Action{
-			{Action: "$goto", Target: "settings", Label: "Открыть настройки моделей"},
+			{Action: "$goto", Target: modelsScreen + "~" + modelsTabProviders, Label: "Открыть настройки моделей"},
+			{Action: "$goto", Target: "inbox", Label: "К почте"},
 		}})
 		add(шаг(2, "Модель", "кто будет думать за Сёму", "open", внутри...))
 		add(setupTail())

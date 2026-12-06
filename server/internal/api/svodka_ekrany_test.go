@@ -272,7 +272,7 @@ func TestFirstRunCompletedStep(t *testing.T) {
 		Host: "imap.пример.рф", Port: 993}}); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := s.buildScreen("inbox", "", "", 0)
+	doc, err := s.buildScreen("ask", "", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

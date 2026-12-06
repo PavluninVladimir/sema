@@ -100,7 +100,7 @@ func (e *Engine) RemoveProviderConnection(group string) error {
 	if group == TypeSafeProvider {
 		policy := e.JevPolicy()
 		if policy.Mode != JevOff {
-			policySetting := store.SettingChange{Key: JevPolicyKey, Before: e.store.Setting(JevPolicyKey, "")}
+			policySetting := store.SettingChange{Key: jevPolicyDef.Key, Before: e.store.SettingText(jevPolicyDef)}
 			policy.Mode = JevOff
 			if err := update(&policySetting, policy); err != nil {
 				return err
