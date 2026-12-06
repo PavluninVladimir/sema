@@ -25,6 +25,11 @@ import (
 // на экране «Агенты».
 const CanMemory = "память"
 
+// CanSelf — вопросы о самой Сёме. Это не способность агента и тумблера у
+// неё нет: отвечать «как тебя открыть» знакомому агенту безопасно, а
+// адрес и без того стоит в адресной строке.
+const CanSelf = "сёма"
+
 // agentAskTimeout — сколько Сёма отвечает агенту. Память ходит к модели за
 // эмбеддингом, поэтому срок не секундный, но и не бесконечный: житель
 // машины ждёт ответа, а за ним ждёт человек.
@@ -55,7 +60,8 @@ func (l *link) answerAgent(parent context.Context, e *Engine, name string, id in
 }
 
 // handleAgentAsk — что Сёма умеет отвечать агенту. Список закрытый:
-// память и ничего больше. Неизвестное имя — отказ, а не молчание.
+// свой адрес, память, уведомления и потоки шлюза. Неизвестное имя —
+// отказ, а не молчание.
 func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, params json.RawMessage) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -63,6 +69,17 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 	can, _, ok := strings.Cut(method, ".")
 	if !ok {
 		return nil, fmt.Errorf("непонятный вызов %q", method)
+	}
+	if can == CanSelf {
+		// Сёма о себе: адрес, по которому её открывают в браузере. Без
+		// способности нарочно: приложение агента открывает по нему экран
+		// «Способности», а до разрешения способностей адрес иначе не
+		// узнать — Sema Desk 6 декабря 2026 открыл адрес подключения
+		// (sema.local), и ключ входа, выданный домену, там не сработал.
+		if strings.TrimPrefix(method, CanSelf+".") != "адрес" {
+			return nil, fmt.Errorf("Сёма не отвечает на «%s»", method)
+		}
+		return map[string]any{"адрес": e.WebAddress()}, nil
 	}
 	if can == CanGateway {
 		// шлюз просит открыть поток: соединение под него открывает
