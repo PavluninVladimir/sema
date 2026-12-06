@@ -144,7 +144,15 @@ func TestAgentsListRowsAreThin(t *testing.T) {
 func TestRootCertificateCardIsNotInTheList(t *testing.T) {
 	fx := secretsAgentsFix(t)
 	doc := serverDoc(t, fx.S, agentsScreen)
-	card := saSection(doc, "agents-ca")
+	if saSection(doc, "agents-ca") != nil {
+		t.Error("сертификат виден на рабочем экране агентов")
+	}
+	if link := docByID(doc, "agent-trust-link"); link == nil || len(link.Actions) != 1 || link.Actions[0].Target != agentCAScreen {
+		t.Error("со страницы агентов нет перехода к сертификату")
+	}
+
+	caDoc := serverDoc(t, fx.S, agentCAScreen)
+	card := saSection(caDoc, "agents-ca")
 	if card == nil || card.Title != "Удостоверяющий центр Сёмы" || len(card.Children) != 1 {
 		t.Fatalf("карточка корня: %+v", card)
 	}

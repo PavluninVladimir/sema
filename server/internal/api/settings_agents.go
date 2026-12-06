@@ -46,6 +46,7 @@ import (
 )
 
 const agentsScreen = "settings:agents"
+const agentCAScreen = "settings:agent-ca"
 
 // Внутренние вкладки. У раздела две: Агенты и Шлюз; у агента три: Обзор,
 // Способности, Журнал.
@@ -415,7 +416,11 @@ func (s *Server) buildAgentsSection(doc *Document, tab string) error {
 	}
 	add(Component{Type: "section", ID: "agents-list", Title: "Агенты · " + strconv.Itoa(len(agents)), Children: rows})
 
-	add(s.rootCard())
+	if !doc.guest {
+		add(Component{Type: "row", Layout: "wide", ID: "agent-trust-link",
+			Subtitle: "Удостоверяющий центр",
+			Actions:  []Action{{Action: "$goto", Target: agentCAScreen, Label: "Сертификат и отпечаток"}}})
+	}
 
 	add(Component{Type: "section", ID: "agents-how", Title: "Как это устроено", Collapsed: true, Children: []Component{{Type: "text", Style: "secondary",
 		Text: "Способности объявляет сам агент, а разрешаете вы — каждую отдельно, на экране агента. Новая появляется выключенной, и неразрешённую Сёма не зовёт вовсе. Отзыв действует сразу. " +

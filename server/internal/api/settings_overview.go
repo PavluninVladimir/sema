@@ -68,10 +68,11 @@ var synonyms = map[string]string{
 	learningScreen:       "развитие самообучение черновики судья скиллы из чата",
 	"settings:tools":     "инструменты ocr pdf tesseract офисные файлы песочница",
 	serversScreen:        "серверы ssh команды круги отпечаток sudo хозяин ночная смена суд арбитр судья",
-	agentsScreen:         "агенты житель машины провод сертификат код память шлюз приглашение способности отпечаток корень удостоверяющий центр",
+	agentsScreen:         "агенты житель машины провод связь код память шлюз приглашение способности",
 	mcpScreen:            "интеграции mcp сервисы вебхуки",
 	"settings:storages":  "хранилища файлы папки s3 minio зеркало диск",
 	accessScreen:         "доступ вход пароль passkey ключ токен сессия вход без входа сеть",
+	agentCAScreen:        "сертификат корень ca pki удостоверяющий центр центр сертификации доверие отпечаток агентов",
 	secretsScreen:        "секреты ключи хранилище пароли токены журнал шифрование sema_key ключ шифрования смена ключа служебные выдача модулям",
 	sentScreen:           "что ушло наружу облако класс секретное чувствительное журнал отправок",
 	changesScreen:        "журнал настроек история правок кто когда менял параметр аудит",
@@ -98,14 +99,20 @@ func matchesWords(r settingsSection, req string) bool {
 // все разделы — один список: из него и ищут, и собирают замечания.
 // Порядок тот же, что во вкладках каркаса.
 func (s *Server) allSections() []settingsSection {
-	return []settingsSection{
+	sections := []settingsSection{
 		s.overviewMail(), s.overviewTelegram(), s.overviewMAX(),
 		{Screen: botsScreen, Title: botsTitle, Meta: "Telegram и MAX", Why: "Подключение по токену и проверка связи"},
 		s.overviewTranslate(), s.overviewNotifications(),
 		s.overviewModels(), s.overviewSearch(), s.overviewSkills(), s.overviewLearning(), s.overviewTools(),
-		s.overviewHosts(), s.overviewAgents(), s.overviewIntegrations(), s.overviewStorages(), s.overviewWatch(),
-		s.overviewAccess(), s.overviewSecrets(), s.overviewSent(), s.overviewSettingsLog(),
+		s.overviewAgents(), s.overviewIntegrations(), s.overviewStorages(), s.overviewWatch(),
+		s.overviewAccess(), s.overviewSecrets(),
+		{Screen: agentCAScreen, Title: "Удостоверяющий центр", Meta: "Корневой сертификат и отпечаток", Why: "Проверка доверия между Сёмой и агентами"},
+		s.overviewSent(), s.overviewSettingsLog(),
 	}
+	if _, installed := s.eng.Module(serverSettingsModule); !installed {
+		sections = append(sections, s.overviewHosts())
+	}
+	return sections
 }
 
 // buildSettingsOverview — сводка, частые настройки и каталог всех групп.
@@ -113,7 +120,7 @@ func (s *Server) buildSettingsOverview(doc *Document, search string, limit int) 
 	// заголовок называется как строка колонки: «Обзор» в колонке и «Настройки»
 	// над содержимым читались как два разных места
 	doc.Heading = "Обзор"
-	doc.Subheading = "Что ждёт решения, что подключено и живо ли, что вы меняли сами"
+	doc.Subheading = "Подключения, частые настройки и последние изменения"
 	doc.Layout = "wide"
 	doc.Searchable = true
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
@@ -131,77 +138,11 @@ func (s *Server) buildSettingsOverview(doc *Document, search string, limit int) 
 		return nil
 	}
 
-	s.awaitingDecision(add, doc)
 	s.connections(add)
 	s.handySettings(add)
 	s.recentEdits(add, doc.guest)
 	add(s.settingsOverviewCatalog(doc))
 	return nil
-}
-
-// awaitingDecision — что сломано и чем это чинить. У каждой строки ровно одна
-// кнопка, и она ведёт прямо к настройке, которая беду устраняет: сегодня
-// на «Моделях» четыре замечания занимают весь первый экран, и ни у
-// одного нет действия — человек читает «выберите другую в строке роли
-// ниже» и идёт искать её глазами.
-//
-// Замечания попроще уходят в свёрнутый список: «у пятидесяти моделей не
-// названа цена» не должно стоять вровень с «роль не отвечает». Но и
-// пропадать не должно — у каждого своя строка и своя кнопка.
-func (s *Server) awaitingDecision(add func(Component), doc *Document) {
-	var срочные, попроще []Component
-	строка := func(r settingsSection) Component {
-		title := r.Trouble
-		if title == "" {
-			// раздел с уровнем, но без объяснения: капсула хотя бы
-			// называет, что не так, — молчать нельзя
-			title = r.Title + " · " + r.Pill
-		}
-		кнопка := r.Button
-		if кнопка.Action == "" {
-			кнопка = Action{Action: "$goto", Target: r.Screen, Label: "Открыть"}
-		}
-		кнопка.Style = "primary"
-		// стрелка говорит, что команда уводит на экран настройки, а не
-		// чинит на месте. Глагол оставляем свой у каждого замечания:
-		// «Выбрать модель» и «Подключить ящик» говорят, что произойдёт,
-		// а общее «Исправить» этого не говорит и одинаково для всех бед
-		if !strings.HasSuffix(кнопка.Label, "→") {
-			кнопка.Label += " →"
-		}
-		c := Component{Type: "row", Layout: "wide", ID: "беда-" + r.Screen,
-			Subtitle: title, Caption: r.Meta,
-			Facts:   []Prop{{Label: "Раздел", Value: r.Title}},
-			Actions: []Action{кнопка}}
-		withLevel(&c, r.Level)
-		return c
-	}
-	for _, r := range doc.sections {
-		if r.Level == "" || r.Level == LevelOK || (doc.guest && adminSettingsScreen(r.Screen)) {
-			continue
-		}
-		if r.Plain && r.Level != LevelAlert {
-			попроще = append(попроще, строка(r))
-			continue
-		}
-		срочные = append(срочные, строка(r))
-	}
-	if len(срочные) == 0 && len(попроще) == 0 {
-		add(Component{Type: "shelf", Title: "Ждут решения", Meta: "ничего", Children: []Component{{
-			Type: "row", Layout: "wide", Level: LevelOK, Subtitle: "Всё работает так, как вы оставили",
-			Caption: "сюда попадает только то, что без вас дальше не поедет: роль без модели, сервер со сменившимся отпечатком, команда на подтверждении"}}})
-		return
-	}
-	if len(срочные) > 0 {
-		add(Component{Type: "shelf", Title: "Ждут решения",
-			Meta:     plural(len(срочные), "замечание", "замечания", "замечаний") + " · кнопка открывает саму настройку",
-			Children: срочные})
-	}
-	if len(попроще) > 0 {
-		add(Component{Type: "section", ID: "беды-попроще", Collapsed: len(срочные) > 0,
-			Title:    "Ещё " + plural(len(попроще), "замечание попроще", "замечания попроще", "замечаний попроще"),
-			Children: попроще})
-	}
 }
 
 // foundInSettings — разделы настроек по запросу: название, назначение,

@@ -5,7 +5,6 @@ package api
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -49,10 +48,10 @@ var settingsGroups = []settingsGroup{
 	}},
 	{ID: settingsSystem, Legacy: "settings:система", Name: "Система", Icon: "server.rack", Blocks: []settingsBlock{
 		{Title: "Инфраструктура", Sections: []string{serversScreen, storagesScreen, mcpScreen}},
-		{Title: "Выполнение", Sections: []string{agentsScreen, toolsScreen, watchScreen}},
+		{Title: "Агенты и инструменты", Sections: []string{agentsScreen, toolsScreen, watchScreen}},
 	}},
 	{ID: settingsSecurity, Legacy: "settings:безопасность", Name: "Безопасность", Icon: "lock", Blocks: []settingsBlock{
-		{Title: "Учётная запись", Sections: []string{accessScreen, secretsScreen}},
+		{Title: "Учётная запись", Sections: []string{accessScreen, secretsScreen, agentCAScreen}},
 		{Title: "Аудит", Sections: []string{sentScreen, changesScreen}},
 	}},
 }
@@ -87,6 +86,7 @@ var sectionTitle = map[string]string{
 	learningScreen:       "Развитие",
 	serversScreen:        "Серверы",
 	agentsScreen:         "Агенты",
+	agentCAScreen:        "Удостоверяющий центр",
 	mcpScreen:            "Интеграции",
 	storagesScreen:       "Хранилища",
 	toolsScreen:          "Инструменты",
@@ -152,11 +152,8 @@ func (s *Server) sectionIndex(doc *Document) map[string]settingsSection {
 }
 
 // sectionMarks — пометки по разделам для колонки и для корня на телефоне.
-// У Обзора счётчик — число разделов с замечаниями, цвет — худшее из них:
-// «Ждут решения» на нём считается по тем же разделам.
 func (s *Server) sectionMarks(doc *Document) map[string]sectionMark {
 	marks := map[string]sectionMark{}
-	troubled, worst := 0, ""
 	for addr, section := range s.sectionIndex(doc) {
 		if doc.guest && adminSettingsScreen(addr) {
 			continue
@@ -165,23 +162,13 @@ func (s *Server) sectionMarks(doc *Document) map[string]sectionMark {
 			continue
 		}
 		marks[addr] = sectionMark{Count: section.Count, Level: section.Level}
-		troubled++
-		if worst != LevelAlert {
-			worst = section.Level
-		}
-	}
-	if troubled > 0 {
-		marks[settingsRoot] = sectionMark{Count: troubled, Level: worst}
 	}
 	return marks
 }
 
 // settingsPanel — общий список групп. Счётчики разделов стоят в каталогах.
-func settingsPanel(mark sectionMark) []PanelItem {
-	overview := PanelItem{ID: settingsRoot, Title: sectionTitle[settingsRoot], Icon: "house", Level: mark.Level}
-	if mark.Count > 0 {
-		overview.Meta = strconv.Itoa(mark.Count)
-	}
+func settingsPanel() []PanelItem {
+	overview := PanelItem{ID: settingsRoot, Title: sectionTitle[settingsRoot], Icon: "house"}
 	panel := []PanelItem{overview}
 	for _, group := range settingsGroups {
 		panel = append(panel, PanelItem{ID: group.ID, Title: group.Name, Icon: group.Icon})
@@ -191,6 +178,19 @@ func settingsPanel(mark sectionMark) []PanelItem {
 
 // settingsFrame добавляет общий поиск и обратный путь после сборки экрана.
 func (s *Server) settingsFrame(doc *Document, screen string, phone bool) {
+	if baseScreen(screen) == serversScreen {
+		if _, installed := s.eng.Module(serverSettingsModule); installed {
+			doc.Active, doc.ActiveTab = "modules", ""
+			savingBar(doc.Components)
+			if parseServersAddr(screen).Host == "" {
+				back := Component{Type: "crumb", Actions: []Action{{Action: "$goto",
+					Target: moduleCodeAddr(serverSettingsModule), Label: "‹ Серверы под присмотром"}}}
+				doc.Components = append([]Component{back}, doc.Components...)
+			}
+			return
+		}
+	}
+
 	group, section, ok := settingsSectionOf(screen)
 	if !ok {
 		return
@@ -208,7 +208,7 @@ func (s *Server) settingsFrame(doc *Document, screen string, phone bool) {
 	if group.ID != "" {
 		doc.ActivePanel = group.ID
 	}
-	doc.Panel = settingsPanel(s.sectionMarks(doc)[settingsRoot])
+	doc.Panel = settingsPanel()
 	if group.ID == "" || section == group.ID {
 		return
 	}

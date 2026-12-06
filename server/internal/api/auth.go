@@ -1608,7 +1608,7 @@ var limitedActions = map[string]bool{
 func adminSettingsScreen(screen string) bool {
 	screen, _ = splitHighlight(screen)
 	return strings.HasPrefix(screen, mailClientScreen) || strings.HasPrefix(screen, accessScreen) || strings.HasPrefix(screen, wechatScreen) ||
-		strings.HasPrefix(screen, maxScreen) || strings.HasPrefix(screen, botsScreen) || screen == watchScreen+"~"+workTabUpdates
+		strings.HasPrefix(screen, maxScreen) || strings.HasPrefix(screen, botsScreen) || screen == agentCAScreen || screen == watchScreen+"~"+workTabUpdates
 }
 
 func (s *Server) allowScreen(w http.ResponseWriter, r *http.Request, screen string) bool {
