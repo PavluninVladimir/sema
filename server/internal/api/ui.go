@@ -37,10 +37,13 @@ type Document struct {
 	// ссылается на набор по имени (Select.OptionsRef).
 	OptionSets map[string][]string `json:"optionSets,omitempty"`
 	// "wide" — экран занимает всю ширину окна (письмо, задачи)
-	Layout         string   `json:"layout,omitempty"`
-	Title          string   `json:"title"`
-	Heading        string   `json:"heading,omitempty"`        // крупный заголовок в шапке экрана
-	Subheading     string   `json:"subheading,omitempty"`     // строка под ним
+	Layout     string `json:"layout,omitempty"`
+	Title      string `json:"title"`
+	Heading    string `json:"heading,omitempty"`    // крупный заголовок в шапке экрана
+	Subheading string `json:"subheading,omitempty"` // строка под ним
+	// Status — состояние экрана капсулой у заголовка («Здоровье: плохо»),
+	// а не словом в конце подписи (ux-audit-fixes 8.4)
+	Status         *Badge   `json:"status,omitempty"`
 	ToolbarActions []Action `json:"toolbarActions,omitempty"` // кнопки справа в шапке
 	Notice         *Notice  `json:"notice,omitempty"`         // плашка внизу экрана
 

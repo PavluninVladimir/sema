@@ -408,9 +408,11 @@ func TestFindingShowsCommand(t *testing.T) {
 			t.Errorf("у замечания «%s» действий %d, а нужно ровно одно", б.Subtitle, len(б.Actions))
 			continue
 		}
+		// залита одна команда на раздел (ux-audit-fixes 8.1), остальные —
+		// обычные кнопки, но кнопки: «plain» у перехода
 		д := б.Actions[0]
-		if д.Style != "primary" {
-			t.Errorf("команда замечания «%s» не главная: %q", б.Subtitle, д.Style)
+		if д.Style != "primary" && д.Style != "plain" {
+			t.Errorf("команда замечания «%s» не кнопка: %q", б.Subtitle, д.Style)
 		}
 		if !strings.HasSuffix(д.Label, "→") {
 			t.Errorf("команда «%s» не показывает, что уводит на экран настройки", д.Label)

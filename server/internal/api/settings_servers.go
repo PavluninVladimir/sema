@@ -176,7 +176,9 @@ func (s *Server) buildServersSection(doc *Document, tab, filter string, limit in
 		empty.Actions = []Action{{Action: "$goto", Target: entityAddr(serversScreen, serversNew, ""), Label: "Добавить сервер", Style: "primary"}}
 		rows = append(rows, empty)
 	}
-	add(Component{Type: "section", Title: "Машины · " + strconv.Itoa(len(hosts)), Children: rows})
+	// без заголовка: вкладка над списком уже говорит «Машины 4», и второй
+	// «Машины · 4» на телефоне стоил строки первого экрана (ux-audit-fixes 8.3)
+	add(Component{Type: "section", ID: "servers-hosts", Children: rows})
 	add(Component{Type: "section", ID: "servers-how", Title: "Как это устроено", Collapsed: true, Children: []Component{{Type: "text", Style: "secondary",
 		Text: "Паролей Сёма не хранит и не умеет — только ключи из хранилища; приватная часть не выдаётся ни модулю, ни модели, а каждое её чтение видно в журнале ключа. " +
 			"Отпечаток сервера запоминается при первом входе, и если он сменится — Сёма откажется входить, пока вы не подтвердите новый. " +

@@ -25,6 +25,7 @@ import (
 type Screen struct {
 	Title      string
 	Subheading string
+	Status     *Pill    // состояние капсулой у заголовка
 	Width      string   // read — узкая колонка для чтения
 	Addr       string   // текущий адрес экрана
 	Breadcrumb []Button // обратный путь над заголовком: «‹ Настройки · Почта»
@@ -655,6 +656,11 @@ func attrs(btn Button) template.HTMLAttr {
 	}
 	// групповое действие: цель «$selected» сервер заменяет на номера
 	// отмеченных строк, а отметки приходят полем «выбрано»
+	// «все, кроме отмеченных» берёт те же отметки, но видна всегда: ничего
+	// не отмечено — значит все
+	if strings.HasPrefix(btn.Target, "$except") {
+		b.WriteString(` hx-include=".row-check input:checked"`)
+	}
 	if btn.Target == "$selected" {
 		b.WriteString(` hx-include=".row-check input:checked"`)
 		// признак для клиента: такую кнопку он переносит в полосу выбора,

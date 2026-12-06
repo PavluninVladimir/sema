@@ -579,10 +579,10 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 	doc.Heading = "Задачи"
 	doc.Subheading = "по расписанию и друг за другом; сердцебиение не выключается"
+	// сброс расписаний — не рядом с «Новая задача», а в «Опасном» внизу
+	// (ux-audit-fixes 8.2): в шапке он стоял на расстоянии пальца от
+	// главной кнопки и перетирал расписания, поставленные руками
 	doc.ToolbarActions = []Action{
-		{Action: "reset_tasks", Label: "Вернуть задачи по умолчанию",
-			Confirm:   "Вернуть встроенные задачи с их обычным расписанием? Ваши задачи не тронутся.",
-			ConfirmOK: "Вернуть"},
 		{Action: "new_task_form", Label: "Новая задача", Style: "primary"},
 	}
 	doc.Subheading = "по расписанию и друг за другом; сердцебиение не выключается"
@@ -681,11 +681,13 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 			fails++
 		}
 	}
-	add(Component{Type: "cards", Children: []Component{
-		{Type: "metric", Title: "Работают", Text: strconv.Itoa(working), Caption: "по расписанию"},
-		{Type: "metric", Title: "Выключены", Text: strconv.Itoa(off), Caption: "только по кнопке"},
-		{Type: "metric", Title: "Отказы", Text: strconv.Itoa(fails), Caption: "за последние проходы"},
-		{Type: "metric", Title: "Всего", Text: strconv.Itoa(len(tasks)), Caption: "вместе с корневой"},
+	// строкой чисел, а не четырьмя плитками: на телефоне плитки вставали
+	// 2×2 и уносили первую задачу за край экрана (ux-audit-fixes 8.3)
+	add(Component{Type: "figs", ID: "tasks-figs", Children: []Component{
+		{Text: strconv.Itoa(working), Title: plural2(working, "работает", "работают", "работают")},
+		{Text: strconv.Itoa(off), Title: plural2(off, "выключена", "выключены", "выключено")},
+		{Text: strconv.Itoa(fails), Title: plural2(fails, "отказ", "отказа", "отказов")},
+		{Text: strconv.Itoa(len(tasks)), Title: "всего"},
 	}})
 
 	// поручения — работа «до готовности»: что идёт и что ждёт человека
@@ -727,6 +729,12 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 				{Action: "$more", Label: fmt.Sprintf("Показать ещё · %d из %d", len(mine), всего)}}})
 		}
 	}
+	add(Component{Type: "section", ID: "tasks-danger", Title: "Опасное", Style: "danger", Children: []Component{{
+		Type: "row", Layout: "wide", ID: "tasks-reset", Subtitle: "Вернуть задачи по умолчанию",
+		Caption: "встроенные задачи получат обычное расписание и включённость; ваши задачи не тронутся",
+		Actions: []Action{{Action: "reset_tasks", Label: "Вернуть", Style: "destructive",
+			Confirm:   "Вернуть встроенные задачи с их обычным расписанием? Расписания, которые вы меняли руками, вернутся к обычным; ваши задачи не тронутся.",
+			ConfirmOK: "Вернуть"}}}}})
 	return nil
 }
 

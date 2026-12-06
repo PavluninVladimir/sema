@@ -124,6 +124,10 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	}
 	// «$selected» — групповое действие над отмеченными строками: браузер
 	// присылает их поле «выбрано» столько раз, сколько отмечено
+	if rest, ok := strings.CutPrefix(req.Target, "$except"); ok {
+		req.Target = strings.TrimPrefix(rest, ":")
+		req.Params["except"] = strings.Join(r.Form["выбрано"], ",")
+	}
 	if req.Target == "$selected" {
 		req.Target = strings.Join(r.Form["выбрано"], ",")
 		if req.Target == "" {
@@ -324,6 +328,15 @@ func clearFragmentSearch(cs []Component) {
 	}
 }
 
+// toStatus — капсула состояния у заголовка; без уровня капсулы нет: цвет
+// без слова и слово без цвета одинаково непонятны.
+func toStatus(b *Badge) *web.Pill {
+	if b == nil || b.Text == "" || b.Level == "" {
+		return nil
+	}
+	return &web.Pill{Text: b.Text, Level: b.Level}
+}
+
 func toScreen(d *Document) web.Screen {
 	if d.Searchable {
 		clearFragmentSearch(d.Components)
@@ -331,6 +344,7 @@ func toScreen(d *Document) web.Screen {
 	э := web.Screen{
 		Title:      d.Heading,
 		Subheading: d.Subheading,
+		Status:     toStatus(d.Status),
 		Width:      d.Layout,
 		Addr:       d.Screen,
 		Active:     d.ActivePanel,
@@ -910,7 +924,7 @@ func toBlock(к Component) web.Block {
 			// замечания нет: человек должен видеть команду, а не
 			// догадываться, что строка куда-то ведёт. Кликается при этом
 			// по-прежнему и вся строка — кнопка её не отменяет
-			if д.Style == "primary" {
+			if д.Style == "primary" || д.Style == "plain" {
 				б.Buttons = append(б.Buttons, toButton(д))
 				if б.GoTo == "" {
 					б.GoTo = д.Target

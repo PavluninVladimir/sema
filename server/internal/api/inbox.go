@@ -109,7 +109,7 @@ func (s *Server) buildInbox(doc *Document, filter string, limit int, account, se
 	if len(pending) > 0 {
 		// список отправителей, а не писем: сорок одинаковых «Ваш чек +
 		// (1) подарок» от Ozon становятся одной строкой с числом
-		for _, c := range s.spamBySender(pending, limit) {
+		for _, c := range s.spamBySender(pending, limit, account) {
 			add(c)
 		}
 	} else {
@@ -176,7 +176,9 @@ func (s *Server) buildInbox(doc *Document, filter string, limit int, account, se
 	if recent, err := st.ByStatusAccount(store.StatusAutoMoved, account, отсев, 8); err == nil && len(recent) > 0 && len(pending) == 0 {
 		rows := make([]Component, 0, len(recent))
 		for _, m := range recent {
-			rows = append(rows, msgRowIn(m, nil, account))
+			// решение Сёмы обратимо одной кнопкой: так порог «уносить
+			// самому» не страшно включать (ux-audit-fixes 8.5)
+			rows = append(rows, msgRowIn(m, []Action{{Action: "not_spam", Target: strconv.FormatInt(m.ID, 10), Label: "Не спам"}}, account))
 		}
 		add(Component{Type: "section", Title: "Последнее, что Сёма отправил в спам", Children: rows})
 	}

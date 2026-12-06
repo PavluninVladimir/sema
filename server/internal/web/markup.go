@@ -142,7 +142,7 @@ const markupTemplate = `
       {{end}}
       {{/* tabindex=-1: после смены экрана фокус переходит сюда, и скринридер
            объявляет новый экран; табом на заголовок не попасть */}}
-      <h1 tabindex="-1">{{.Title}}</h1>
+      <h1 tabindex="-1">{{.Title}}{{if .Status}} <span class="pill {{.Status.Level}} heading-status">{{.Status.Text}}</span>{{end}}</h1>
       {{if .Subheading}}<div class="label">{{.Subheading}}</div>{{end}}
     </div>
     {{if .Tabs}}
@@ -598,6 +598,9 @@ const markupTemplate = `
              изменены»: человек видит, стоит ли раскрывать */}}
         <summary class="section-heading"><span role="heading" aria-level="2">{{.Title}}</span>{{if eq .Style "fine"}}{{if .Caption}}<span class="fine-note">{{.Caption}}</span>{{end}}{{if .Meta}}<span class="fine-state{{if eq .Level "info"}} changed{{end}}">{{.Meta}}</span>{{end}}{{end}}</summary>
         <div class="section-card">
+          {{/* решение пачкой над ленивым списком («Запомнить все, кроме
+               отмеченных»): в свёрнутом заголовке кнопке места нет */}}
+          {{if .Buttons}}<div class="section-actions">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
           {{if .FragmentSearch}}<label class="search-box fragment-search">{{icon "magnifyingglass" "search-icon"}}<input class="search" type="search" placeholder="{{.FragmentSearch}}" aria-label="{{.FragmentSearch}}" autocomplete="off"></label>{{end}}
           {{/* id нужен htmx: подмену он делает только по селектору, элемент
                целью не принимает — с элементом тело молча оставалось пустым */}}
@@ -608,6 +611,7 @@ const markupTemplate = `
       <details class="fold" {{if .Open}}open{{end}}{{if .ID}} id="fold-{{.ID}}"{{end}}>
         <summary class="section-heading"><span role="heading" aria-level="2">{{.Title}}</span></summary>
         {{if .Children}}<div class="{{if eq .Style "thread"}}rail{{else}}section-card{{end}}">
+          {{if .Buttons}}<div class="section-actions">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
           {{range .Children}}{{template "block" .}}{{end}}
         </div>{{end}}
       </details>

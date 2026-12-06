@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"sort"
 	"strconv"
@@ -24,6 +25,30 @@ const (
 	memReviewBatchKey = "memory.review_batch" // сколько записей за проход
 )
 
+// memReviewAutoAboveKey — уверенность (в процентах), с которой Сёма сам
+// решает запись, ждущую человека (ux-audit-fixes 8.5): «оставить» или
+// «забыть». 0 — не решает никогда, как до 6 декабря 2026: области с
+// режимом «спросить» человек завёл нарочно, и порог включает он же.
+// Живёт на экране «Память» рядом с тумблером разбора, как и он сам.
+const memReviewAutoAboveKey = "memory.review_auto_above"
+
+// MemoryReviewAutoAbove — порог «Сёма решает сам», 0 — выключено.
+func (e *Engine) MemoryReviewAutoAbove() int {
+	v, err := strconv.Atoi(e.store.Setting(memReviewAutoAboveKey, "0"))
+	if err != nil || v < 0 || v > 100 {
+		return 0
+	}
+	return v
+}
+
+// SetMemoryReviewAutoAbove — порог от 0 до 100.
+func (e *Engine) SetMemoryReviewAutoAbove(v int) error {
+	if v < 0 || v > 100 {
+		return fmt.Errorf("порог — от 0 до 100 %%")
+	}
+	return e.store.SetSetting(memReviewAutoAboveKey, strconv.Itoa(v))
+}
+
 func (e *Engine) MemoryReviewOn() bool { return e.store.Setting(memReviewKey, "1") == "1" }
 
 func (e *Engine) SetMemoryReview(on bool) error {
@@ -43,7 +68,8 @@ func (e *Engine) memoryReviewBatch() int {
 }
 
 const reviewPrompt = "Ты сам ведёшь свою память и решаешь судьбу записи. " +
-	"Ответь ТОЛЬКО JSON: {\"verdict\": \"keep|fix|forget\", \"text\": \"новый текст, если fix\", \"why\": \"причина одной строкой, по-русски\"}.\n" +
+	"Ответь ТОЛЬКО JSON: {\"verdict\": \"keep|fix|forget\", \"text\": \"новый текст, если fix\", \"why\": \"причина одной строкой, по-русски\", \"sure\": 0-100}.\n" +
+	"sure — насколько ты уверен в решении, в процентах.\n" +
 	"keep — запись пригодится в будущих разговорах, оставить навсегда.\n" +
 	"fix — мысль верная, но написана мутно или слишком длинно: перепиши одним предложением, по-русски, без воды.\n" +
 	"forget — сиюминутное, дубль, пересказ разговора, обрывок команды или то, что не понадобится: забыть.\n" +
@@ -53,6 +79,7 @@ type memVerdict struct {
 	Verdict string `json:"verdict"`
 	Text    string `json:"text"`
 	Why     string `json:"why"`
+	Sure    int    `json:"sure"`
 }
 
 // reviewMemories — разбор пачкой: остался для кнопки «Разобрать сейчас»,
@@ -68,7 +95,7 @@ func (e *Engine) reviewMemories(ctx context.Context) int {
 	e.parseDoubtfulPlaces()
 
 	list, err := e.store.MemoriesForReview(e.memoryReviewBatch())
-	if err != nil || len(list) == 0 {
+	if err != nil {
 		return 0
 	}
 	n := 0
@@ -83,6 +110,47 @@ func (e *Engine) reviewMemories(ctx context.Context) int {
 			return n // модель недоступна: записи ждут следующего прохода
 		}
 		e.applyVerdict(ctx, m, v)
+		n++
+	}
+	return n + e.reviewPendingAuto(ctx)
+}
+
+// reviewPendingAuto — записи, ждущие человека, которые Сёма уверенно решает
+// сам: уверенность модели не ниже порога memory.review_auto_above и решение
+// «оставить» или «забыть». Остальные ждут кнопки, как раньше; каждое
+// решение Сёмы — строка журнала памяти «Сёма решил сам».
+func (e *Engine) reviewPendingAuto(ctx context.Context) int {
+	порог := e.MemoryReviewAutoAbove()
+	if порог <= 0 {
+		return 0
+	}
+	list, err := e.store.PendingForReview(e.memoryReviewBatch())
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, m := range list {
+		v, err := e.askVerdict(ctx, m, false)
+		if err != nil {
+			return n
+		}
+		_ = e.store.SetMemoryReviewed(m.ID)
+		verdict := strings.ToLower(strings.TrimSpace(v.Verdict))
+		if v.Sure < порог || (verdict != "keep" && verdict != "forget") {
+			continue // не уверен — решает человек
+		}
+		detail := clip(m.Text, 80) + " · уверенность " + strconv.Itoa(v.Sure) + " % · " + clip(v.Why, 60)
+		if verdict == "forget" {
+			e.store.LogMemory(store.MemoryLogEntry{Consumer: "Сёма решил сам", Area: m.Area, Action: "forget",
+				Detail: detail, Granted: true})
+			_ = e.store.DeleteMemory(m.ID)
+		} else {
+			if e.ConfirmMemory(ctx, m.ID, "") != nil {
+				continue
+			}
+			e.store.LogMemory(store.MemoryLogEntry{Consumer: "Сёма решил сам", Area: m.Area, Action: "remember",
+				Detail: detail, Granted: true})
+		}
 		n++
 	}
 	return n
@@ -174,7 +242,7 @@ func (e *Engine) noteReviewRun(n int) {
 
 // verifyPlacesWithCode — жив ли ещё символ, на который показывает запись.
 // Спрашивает житель машины: файлы репозитория видит только он, Сёма живёт
-// в контейнере и о коде знает лишь то, что ей рассказали.
+// в контейнере и о коде знает лишь то, что ему рассказали.
 //
 // Ответ «не знаю» ничего не меняет. Языкового сервера может не быть,
 // ноутбук может спать, папка — переехать; снять координату по молчанию

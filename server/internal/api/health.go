@@ -225,7 +225,7 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 	doc.Heading = "Здоровье"
 	doc.Subheading = "Что с Сёмой и кто сколько съел: каждый вызов модели и запуск кода записан по потребителю"
 	if level != "" && level != "ok" {
-		doc.Subheading += " · " + levelTitle(level)
+		doc.Status = &Badge{Text: levelTitle(level), Level: cardLevel(level)}
 	}
 	// Тревога и телеметрия — разные вещи, и стоять они должны врозь.
 	// До 10 сентября 2026 «наружу ушло 514 отправок, из них 247

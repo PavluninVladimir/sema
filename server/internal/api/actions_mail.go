@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
+	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 // Действия почты: разбор спама, отправители, ящики, папки, задачи ящика.
@@ -21,6 +22,31 @@ func (s *Server) mailActions(req actionRequest) (string, error) {
 		ids, err := msgIDs()
 		if err != nil {
 			return "", err
+		}
+		return "", s.eng.ConfirmSpam(ids)
+	case "confirm_spam_except":
+		// все ждущие решения письма ящика (цель — ящик, пусто — все),
+		// кроме отмеченных строк: письма и целые отправители
+		кроме, err := s.messagesByTarget(req.Params["except"])
+		if err != nil {
+			return "", err
+		}
+		мимо := map[int64]bool{}
+		for _, id := range кроме {
+			мимо[id] = true
+		}
+		ждут, err := s.eng.Store().ByStatusAccount(store.StatusPending, req.Target, nil, 5000)
+		if err != nil {
+			return "", err
+		}
+		var ids []int64
+		for _, m := range ждут {
+			if !мимо[m.ID] {
+				ids = append(ids, m.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return "", fmt.Errorf("отмечено всё — подтверждать нечего")
 		}
 		return "", s.eng.ConfirmSpam(ids)
 	case "not_spam":
@@ -349,6 +375,12 @@ func (s *Server) mailActions(req actionRequest) (string, error) {
 				}
 			} else if strings.TrimSpace(req.Params["server_votes"]) != "" {
 				return "", fmt.Errorf("порог писем от провайдера — целое число от 0 до 50")
+			}
+		}
+		if _, ok := req.Params["auto_above"]; ok {
+			if err := s.saveSettings(req, settingParam{Param: "auto_above", Key: engine.SpamAutoAboveKey,
+				What: "Порог «уносить в спам самому»"}); err != nil {
+				return "", err
 			}
 		}
 		if v, ok := req.Params["send_auto_to"]; ok {

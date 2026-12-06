@@ -995,6 +995,47 @@ func tidyRows(cs []Component) {
 			tidyRow(&cs[i])
 		}
 		tidyRows(cs[i].Children)
+		if cs[i].Type == "section" || cs[i].Type == "shelf" {
+			onePrimary(cs[i].Children)
+		}
+	}
+}
+
+// onePrimary — одна главная кнопка на список (ux-audit-fixes 8.1): заливку
+// сохраняет одна строка раздела — самая срочная по уровню, при равных
+// первая; у остальных та же кнопка становится обычной и остаётся на месте.
+// Десять залитых «Открыть» подряд не говорят, с чего начать; одна — говорит.
+// Переход теряет заливку, но не кнопку (Style «plain»): у замечания человек
+// должен видеть команду, а не догадываться, что строка куда-то ведёт.
+func onePrimary(rows []Component) {
+	rank := map[string]int{LevelAlert: 3, LevelWarn: 2}
+	keep, best := -1, -1
+	isRow := func(c Component) bool { return c.Type == "row" || c.Type == "" }
+	for i := range rows {
+		if !isRow(rows[i]) {
+			continue
+		}
+		for _, a := range rows[i].Actions {
+			if a.Style == "primary" && rank[rows[i].Level] > best {
+				keep, best = i, rank[rows[i].Level]
+				break
+			}
+		}
+	}
+	for i := range rows {
+		if i == keep || !isRow(rows[i]) {
+			continue
+		}
+		for j := range rows[i].Actions {
+			a := &rows[i].Actions[j]
+			if a.Style != "primary" {
+				continue
+			}
+			a.Style = ""
+			if a.Action == "$goto" {
+				a.Style = "plain"
+			}
+		}
 	}
 }
 

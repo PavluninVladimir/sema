@@ -1782,10 +1782,11 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
   /* переключатели не переносятся на третий ряд, а прокручиваются вбок:
      иначе шапка на телефоне вырастает выше самого списка */
   .filters-bar { flex-wrap: wrap; }
-  /* на телефоне шапка ужимается: подпись в одну строку, полосы вплотную.
-     Вкладки в своей полосе прибавили ряд, и до содержимого стало 182 точки
-     из 844 — порог 150 держит TestБраузерТелефонШапкаНеСъедаетЭкран */
-  .header .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* на телефоне шапка ужимается: полосы вплотную. Подпись переносится, а
+     не режется многоточием (ux-audit-fixes 8.3): обрезанная фраза «по
+     расписанию и друг за…» не говорит ничего. Порог высоты шапки держит
+     TestБраузерТелефонШапкаНеСъедаетЭкран */
+  .header .label { white-space: normal; }
   /* на телефоне полоса делит ряд с кнопками шапки: свой ряд стоил 44 точки.
      Вкладки при этом прижаты влево и не двигаются, ходит только кнопка */
   .tabs-bar { order: 0; flex: 1 1 0; min-width: 0; padding-top: 0; align-self: center; }
@@ -1832,10 +1833,7 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
      стоят вкладки, кнопки и многоточие. */
   .header { padding: 6px var(--side-phone) 4px; gap: 6px; }
   .header h1 { font-size: var(--fs-title); line-height: 1.15; }
-  .header .label {
-    font-size: var(--fs-meta); line-height: 1.35; margin-top: 2px;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  }
+  .header .label { font-size: var(--fs-meta); line-height: 1.35; margin-top: 2px; }
   /* ряд управления — общий и прокручиваемый: вкладки, кнопки и «ещё»
      стоят в одну строку, а не занимают две, одна из которых пустая */
   .header .controls {
@@ -3087,3 +3085,7 @@ dialog.sheet .row-wrap > .expansion-wrap, dialog.sheet .row-wrap > .cmds { displ
 dialog.sheet .sheet-actions { display: flex; gap: 8px; margin-top: 14px; }
 dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-align: center; text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .row.notify, .section.undo { transition: none; } }
+
+/* состояние экрана капсулой у заголовка (ux-audit-fixes 8.4) */
+.header h1 .heading-status { font-size: var(--fs-meta); font-weight: 600; letter-spacing: 0; vertical-align: middle; margin-left: 8px; position: relative; top: -2px; }
+.section-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--border); }
