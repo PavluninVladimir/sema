@@ -106,6 +106,8 @@ func (s *Server) buildModules(doc *Document) error {
 // moduleCodeAddr — экран модуля с его кодом: «modules@<имя>».
 func moduleCodeAddr(name string) string { return "modules@" + name }
 
+const serverSettingsModule = "servery"
+
 // buildModuleCode — экран одного модуля: та же строка, что в списке, и код,
 // раскрытый сразу. Код живёт здесь, а не в списке (perf-pass 5.2).
 func (s *Server) buildModuleCode(doc *Document, name string) error {
@@ -125,7 +127,11 @@ func (s *Server) buildModuleCode(doc *Document, name string) error {
 	row := s.moduleRow(m, s.buildUsage())
 	var acts []Action
 	for _, a := range row.Actions {
-		if a.Action != "$goto" {
+		switch {
+		case a.Target == serversScreen:
+			a.Style = "primary"
+			doc.ToolbarActions = append(doc.ToolbarActions, a)
+		case a.Action != "$goto":
 			acts = append(acts, a)
 		}
 	}
@@ -301,6 +307,9 @@ func (s *Server) moduleRow(m *engine.Module, usage *screenUsage) Component {
 					Prompt: "Имя копии (латиницей)", Value: m.Name + "-my"},
 			}
 		}
+	}
+	if m.Name == serverSettingsModule {
+		row.Actions = append([]Action{{Action: "$goto", Target: serversScreen, Label: "Настройки серверов"}}, row.Actions...)
 	}
 	return row
 }

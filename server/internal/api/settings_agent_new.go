@@ -14,8 +14,6 @@ package api
 //
 // Войти агент может только этим кодом: это единственная дверь без сертификата.
 
-import "github.com/PavluninVladimir/sema/server/internal/engine"
-
 func (s *Server) buildAgentNew(doc *Document) error {
 	st := s.eng.Store()
 	doc.Heading = "Пригласить агента"
@@ -34,7 +32,7 @@ func (s *Server) buildAgentNew(doc *Document) error {
 		add(Component{Type: "section", ID: "invite-fresh", Title: "Код для «" + fresh.Name + "»", Children: []Component{{
 			Type: "row", Layout: "wide", ID: "invite-code", Level: LevelWarn, Dot: levelDot(LevelWarn),
 			Subtitle: fresh.Code,
-			Caption: "роль «" + fresh.Role + "» · действует до " + shortTime(until) + " · одноразовый · показан один раз: " +
+			Caption: "тип «" + agentRoleLabel(fresh.Role) + "» · действует до " + shortTime(until) + " · одноразовый · показан один раз: " +
 				"скопируйте его сейчас и вставьте на машине агента",
 			Actions: []Action{{Action: "$copy", Target: fresh.Code, Label: "Скопировать", Style: "primary"}}}}})
 	}
@@ -42,11 +40,10 @@ func (s *Server) buildAgentNew(doc *Document) error {
 	add(Component{Type: "form", ID: "agent-invite", Style: formRows,
 		Fields: []Field{
 			{Type: "text", Name: "name", Label: "Как назвать", Hint: "мак, рабочая, шлюз; по имени строится адрес экрана, поэтому «new» и «~» нельзя"},
-			{Type: "segments", Name: "role", Label: "Роль", Value: engine.RoleResident,
-				Options: []string{engine.RoleResident, engine.RoleGateway},
-				Hint: "житель машины — карточки кода, память и уведомления у часов; шлюз — вход к Сёме из интернета. " +
-					"Роли не совмещаются: житель читает ваши репозитории, шлюз стоит лицом к интернету. " +
-					"Роль закрепляется за агентом, и сменить её можно только новым приглашением"},
+			{Type: "segments", Name: "role", Label: "Тип подключения", Value: agentResidentLabel,
+				Options: []string{agentResidentLabel, agentGatewayLabel},
+				Hint: "Агент работает на устройстве и подключает код, память и уведомления. " +
+					"Шлюз даёт доступ к Сёме из интернета. Чтобы сменить тип подключения, создайте новое приглашение."},
 			{Type: "segments", Name: "update", Label: "Обновлять", Value: "по кнопке", Options: agentUpdateModes, More: true,
 				Hint: "«сам» — агент ставит новый выпуск, как только его найдёт; «по кнопке» — новый выпуск приходит карточкой. " +
 					"Поменять можно потом на экране агента"},
@@ -57,10 +54,9 @@ func (s *Server) buildAgentNew(doc *Document) error {
 	if invites, err := st.Invites(); err == nil && len(invites) > 0 {
 		var lines []Component
 		for _, i := range invites {
-			role, _ := engine.KnownRole(i.Role)
 			lines = append(lines, Component{Type: "row", Layout: "wide", ID: "invite-" + i.Ref(), Level: LevelInfo, Dot: levelDot(LevelInfo),
 				Subtitle: "Для «" + i.Name + "»",
-				Caption:  "роль «" + role + "» · действует до " + shortTime(i.Until) + " · одноразовый · код был показан при выдаче",
+				Caption:  "тип «" + agentRoleLabel(i.Role) + "» · действует до " + shortTime(i.Until) + " · одноразовый · код был показан при выдаче",
 				// отмена не разрушает ничего ценного: код одноразовый и живёт минуты,
 				// новый выпишется за секунду — поэтому кнопка видна, а не под «···»
 				Actions: []Action{{Action: "drop_invite", Target: i.Ref(), Label: "Отменить"}}})

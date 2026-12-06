@@ -97,7 +97,7 @@ func (e *Engine) AgentOnline(name string) bool {
 func (e *Engine) deliverMac(n *store.Notification) {
 	agents := e.notifyAgents()
 	if len(agents) == 0 {
-		e.noteMacFail("некому показать: житель машины не на связи или способность «уведомления» не разрешена")
+		e.noteMacFail("агент на устройстве не на связи или у него выключены уведомления")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), notifyAskTimeout)
@@ -156,12 +156,12 @@ func (e *Engine) MacChannelNote() string {
 			}
 		}
 		if len(names) == 0 {
-			return "показывать некому: житель машины не подключён"
+			return "показывать некому: агент на устройстве не подключён"
 		}
 		return "показывать некому: у агентов " + strings.Join(names, ", ") +
 			" не разрешена способность «уведомления» или они не на связи"
 	}
-	note := "показывает житель машины: " + strings.Join(agents, ", ")
+	note := "показывает агент на устройстве: " + strings.Join(agents, ", ")
 	if last := e.store.Setting("notify.mac_last_err", ""); last != "" {
 		note += " · последний отказ: " + last
 	}

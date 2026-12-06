@@ -285,7 +285,7 @@ func (s *Server) integrationsActions(req actionRequest) (string, error) {
 			return "", fmt.Errorf("сервера %q нет", req.Target)
 		}
 		if m.Agent != "" {
-			return "", fmt.Errorf("сервер жителя машины чату не открывается: у него инструменты кода")
+			return "", fmt.Errorf("инструменты кода от агента на устройстве доступны только агентам разработки")
 		}
 		m.Chat = !m.Chat
 		return stayMCP(req, mcpScreen), st.SaveMCPServer(m)
@@ -295,7 +295,7 @@ func (s *Server) integrationsActions(req actionRequest) (string, error) {
 			return "", fmt.Errorf("сервера %q нет", req.Target)
 		}
 		if m.Agent != "" {
-			return "", fmt.Errorf("сервер жителя машины чату не открывается: у него инструменты кода")
+			return "", fmt.Errorf("инструменты кода от агента на устройстве доступны только агентам разработки")
 		}
 		class := strings.TrimSpace(req.Params["class"])
 		switch class {

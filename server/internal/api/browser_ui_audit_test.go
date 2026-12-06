@@ -45,6 +45,15 @@ func TestBrowserUIAuditStand(t *testing.T) {
 	if _, err := s.eng.Notify(&store.Notification{Key: "price:OpenRouter", Title: "Цены · OpenRouter: новых 1", Level: "info"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.eng.InstallModule(&engine.Module{Name: serverSettingsModule, Title: "Серверы под присмотром", Instructions: "Серверный модуль"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.eng.Notify(&store.Notification{
+		Key: "role:Арбитр", Title: "Роль «Арбитр»: модель не отвечает", Level: "warn",
+		Actions: []store.NotifyAction{{Kind: "goto", Label: "Открыть модели", Screen: modelsScreen}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)

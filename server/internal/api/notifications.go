@@ -135,12 +135,6 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		return nil
 	}
 
-	// предложение подписаться на пуши — наверху главного списка: сюда ведёт и
-	// значок, и пуш, и нижняя полоса телефона (pushOffer)
-	if filter == "" {
-		add(pushOffer())
-	}
-
 	list := visible
 	if filter == "servers" {
 		// по серверу — последний отчёт, даже принятый к сведению: сколько
@@ -238,6 +232,10 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		Text: fmt.Sprintf("Решение уходит туда, где родился запрос, а здесь остаётся история — вкладка «История». "+
 			"Старые записи Сёма чистит сам через %s. Точка у пункта меню загорается с уровня «стоит посмотреть» — "+
 			"порог и каналы доставки в «Настройки → Уведомления».", plural(s.eng.NotifyKeepDays(), "день", "дня", "дней"))})
+	// Проверка подписки асинхронна. Плашка в конце не сдвигает карточки.
+	if filter == "" {
+		add(pushOffer())
+	}
 	return nil
 }
 

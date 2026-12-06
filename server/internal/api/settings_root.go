@@ -27,6 +27,9 @@ func catalogBlocks(group settingsGroup, idx map[string]settingsSection, marks ma
 			if guest && adminSettingsScreen(addr) {
 				continue
 			}
+			if _, indexed := idx[addr]; addr == serversScreen && !indexed {
+				continue
+			}
 			row := Component{Type: "row", Style: "catalog-link", Layout: "wide", ID: "catalog-" + addr,
 				Subtitle: sectionTitle[addr], Caption: idx[addr].Meta,
 				Actions: []Action{{Action: "$goto", Target: addr, Label: sectionTitle[addr]}}}

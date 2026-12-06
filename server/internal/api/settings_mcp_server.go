@@ -301,7 +301,7 @@ func (s *Server) mcpOverview(add func(Component), m *store.MCPServer, view engin
 	} else {
 		add(Component{Type: "section", ID: "mcp-chat-agent", Title: "В чате", Children: []Component{{
 			Type: "row", Layout: "wide", ID: "mcp-chat-no", Subtitle: "Чату не открывается",
-			Caption: "У сервера жителя машины инструменты кода: их зовут агенты разработки, а не чат Сёмы"}}})
+			Caption: "Инструменты кода от агента на устройстве доступны агентам разработки"}}})
 	}
 
 	// ---- подсказки инструментов ----
