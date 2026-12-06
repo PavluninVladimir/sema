@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -100,7 +101,7 @@ func TestGitHubReleaseSettings(t *testing.T) {
 	local := "127.0.0.1:5000"
 	get := doRequest(s, http.MethodGet, path, "", local, "")
 	for _, want := range []string{"Webhook GitHub", "example/sema", "https://sema.example.org" + releaseWebhookPath,
-		"Ожидает настройки службы", "Проверять обновление сразу по webhook"} {
+		"Ожидает настройки службы", "Проверять обновление сразу по webhook", "Интервал проверки"} {
 		if !strings.Contains(get.Body.String(), want) {
 			t.Errorf("на экране нет %q", want)
 		}
@@ -112,7 +113,7 @@ func TestGitHubReleaseSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const change = `{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"immediate":"false"}}`
+	const change = `{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"immediate":"false","interval":"30"}}`
 	if response := doRequest(s, http.MethodPost, "/api/action", change, снаружиАдрес, guest); response.Code != http.StatusForbidden {
 		t.Fatalf("ограниченный токен изменил настройку: HTTP %d", response.Code)
 	}
@@ -122,4 +123,95 @@ func TestGitHubReleaseSettings(t *testing.T) {
 	if response := doRequest(s, http.MethodPost, "/api/action", change, local, ""); response.Code != http.StatusOK || st.SettingFlag(releaseImmediate) {
 		t.Fatalf("владелец не выключил немедленную проверку: HTTP %d", response.Code)
 	}
+	if got := st.SettingInt(releaseInterval); got != 30 {
+		t.Fatalf("интервал не сохранён: %d", got)
+	}
+	path = filepath.Join(s.eng.DataDir(), releaseScheduleFile)
+	checkInterval := func(want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(got)) != want {
+			t.Fatalf("интервал установщика: %q, ошибка: %v, ожидался %s", got, err, want)
+		}
+	}
+	checkInterval("30")
+	const invalid = `{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"scheduled":"false","interval":"0"}}`
+	if response := doRequest(s, http.MethodPost, "/api/action", invalid, local, ""); response.Code == http.StatusOK {
+		t.Fatal("недопустимый интервал принят")
+	}
+	if !st.SettingFlag(releaseSchedule) || st.SettingInt(releaseInterval) != 30 {
+		t.Fatal("ошибочный запрос изменил настройки расписания")
+	}
+	checkInterval("30")
+}
+
+func TestNativeGitHubReleaseAndScheduleSwitch(t *testing.T) {
+	s, st := testServer(t)
+	key := strings.Repeat("x", 32)
+	t.Setenv("SEMA_RELEASE_WEBHOOK_SECRET", key)
+	t.Setenv("SEMA_RELEASE_REPOSITORY", "example/sema")
+	dir := filepath.Join(s.eng.DataDir(), releaseSignalDir)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	post := func(event, body string, status int) {
+		t.Helper()
+		mac := hmac.New(sha256.New, []byte(key))
+		mac.Write([]byte(body))
+		req := httptest.NewRequest(http.MethodPost, releaseWebhookPath, strings.NewReader(body))
+		req.Header.Set("X-GitHub-Event", event)
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s: HTTP %d вместо %d, %s", event, w.Code, status, w.Body.String())
+		}
+	}
+	noSignal := func() {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(dir, "request")); !os.IsNotExist(err) {
+			t.Fatalf("появился сигнал до публикации: %v", err)
+		}
+	}
+	post("ping", `{"repository":{"full_name":"example/sema"}}`, http.StatusNoContent)
+	post("release", `{"action":"edited","repository":{"full_name":"example/sema"}}`, http.StatusNoContent)
+	post("ping", `{"repository":{"full_name":"another/sema"}}`, http.StatusBadRequest)
+	noSignal()
+	version := "build-" + strings.Repeat("c", 40)
+	at := time.Now().UTC().Format(time.RFC3339)
+	payload := fmt.Sprintf(`{"action":"published","repository":{"full_name":"example/sema"},"release":{"tag_name":%q,"published_at":%q,"draft":false,"prerelease":false}}`, version, at)
+	post("release", strings.Replace(payload, "prerelease\":false", "prerelease\":true", 1), http.StatusBadRequest)
+	noSignal()
+	post("release", payload, http.StatusNoContent)
+	if _, err := os.Stat(filepath.Join(dir, "request")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.OpenNotificationByKey("github-release:" + version); !ok {
+		t.Fatal("извещение не записано")
+	}
+
+	local := "127.0.0.1:5000"
+	toggle := func(value string, want bool, minutes string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"scheduled":%q}}`, value)
+		res := doRequest(s, http.MethodPost, "/api/action", body, local, "")
+		if res.Code != http.StatusOK || st.SettingFlag(releaseSchedule) != want {
+			t.Fatalf("переключатель расписания: %d %s", res.Code, res.Body)
+		}
+		if raw, err := os.ReadFile(filepath.Join(s.eng.DataDir(), releaseScheduleFile)); err != nil || strings.TrimSpace(string(raw)) != minutes {
+			t.Fatalf("интервал установщика: %q, ошибка: %v, ожидался %s", raw, err, minutes)
+		}
+		if !st.SettingFlag(releaseImmediate) {
+			t.Fatal("настройка расписания изменила webhook")
+		}
+	}
+	toggle("false", false, "0")
+	const update = `{"action":"set_release_webhook","screen":"settings:watch~updates","params":{"interval":"45"}}`
+	if res := doRequest(s, http.MethodPost, "/api/action", update, local, ""); res.Code != http.StatusOK || st.SettingInt(releaseInterval) != 45 {
+		t.Fatalf("не удалось изменить интервал выключенного расписания: %d %s", res.Code, res.Body)
+	}
+	if raw, err := os.ReadFile(filepath.Join(s.eng.DataDir(), releaseScheduleFile)); err != nil || strings.TrimSpace(string(raw)) != "0" {
+		t.Fatalf("изменение интервала включило выключенное расписание: %q, %v", raw, err)
+	}
+	toggle("true", true, "45")
 }
