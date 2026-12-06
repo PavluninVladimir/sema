@@ -41,8 +41,10 @@ func TestClassifierRoleAvailableWithoutTypeSafe(t *testing.T) {
 	doc := mustDoc(t, s, mailClassifierScreen)
 	raw, err := json.Marshal(doc)
 	screen := string(raw)
+	jev := findByID(doc.Components, "mail-classifier-jev-setup")
 	if err != nil || !strings.Contains(screen, "mail-classifier-model") ||
-		!strings.Contains(screen, "Подключить TypeSafe") || strings.Contains(screen, "jev-mail-policy") {
+		!strings.Contains(screen, "Подключить TypeSafe") || strings.Contains(screen, "refresh_jev_catalog") ||
+		jev == nil || !jev.Collapsed {
 		t.Fatalf("для работы классификатора не должен требоваться ключ: %v", err)
 	}
 }

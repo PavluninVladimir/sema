@@ -33,18 +33,12 @@ func (s *Server) buildMailClassifier(doc *Document) {
 	add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-skill", Subtitle: "Скилл «Классификация спама»",
 		Actions: []Action{{Action: "$goto", Target: engine.SkillScreen(engine.MailSpamSkill), Label: "Открыть скилл", Style: "plain"}}})
 
-	_, keySet := s.eng.ProviderKeySet(engine.TypeSafeProvider)
-	if !keySet {
-		add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
-			Caption: "Можно подключить для теневой проверки и сравнения моделей.",
-			Actions: []Action{{Action: "$goto", Target: providerAddr(engine.TypeSafeProvider, providerTabKey), Label: "Подключить TypeSafe", Style: "plain"}}})
-		return
-	}
 	s.mailClassifierJev(add)
 }
 
 func (s *Server) mailClassifierJev(add func(Component)) {
 	p := s.eng.JevPolicy()
+	_, keySet := s.eng.ProviderKeySet(engine.TypeSafeProvider)
 	defaultMode := jevModes[0]
 	mode := defaultMode
 	switch p.Mode {
@@ -70,9 +64,7 @@ func (s *Server) mailClassifierJev(add func(Component)) {
 	models = append(models, p.Model)
 	slices.Sort(models)
 	models = slices.Compact(models)
-	add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
-		Caption: catalogNote, Actions: []Action{{Action: "refresh_jev_catalog", Label: "Обновить модели"}}})
-	add(Component{Type: "form", ID: "jev-mail-policy", Title: "Настройки Jev", Style: formRows,
+	form := Component{Type: "form", ID: "jev-mail-policy", Title: "Настройки Jev", Style: formRows,
 		Caption: "Теневой режим сравнивает решения на письмах с разрешённой передачей. Для запуска укажите дневной бюджет и лимит на попытку.",
 		Fields: []Field{
 			{Type: "picker", Name: "model", Label: "Модель Jev", Value: p.Model, Options: models},
@@ -91,7 +83,19 @@ func (s *Server) mailClassifierJev(add func(Component)) {
 			decimal(thresholdsGroup, "missed", "Допустимая доля пропущенного спама, %", p.MaxMissedSpamPercent),
 			number(thresholdsGroup, "p95", "Допустимая полная задержка p95, мс", p.MaxP95MS, "95 из 100 проверок должны уложиться в этот срок."),
 			{Type: "toggle", Group: thresholdsGroup, Name: "agreed", Label: "Пороги согласованы до прогона", Value: strconv.FormatBool(p.ThresholdsAgreed)},
-		}, Submit: &Action{Action: "save_jev_policy", Label: "Сохранить", Style: "primary"}})
+		}, Submit: &Action{Action: "save_jev_policy", Label: "Сохранить", Style: "primary"}}
+
+	if !keySet {
+		add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
+			Caption: "Можно подключить для теневой проверки и сравнения моделей.",
+			Actions: []Action{{Action: "$goto", Target: providerAddr(engine.TypeSafeProvider, providerTabKey), Label: "Подключить TypeSafe", Style: "plain"}}})
+		form.Title = ""
+		add(Component{Type: "section", ID: "mail-classifier-jev-setup", Title: "Настройки Jev", Collapsed: true, Children: []Component{form}})
+		return
+	}
+	add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
+		Caption: catalogNote, Actions: []Action{{Action: "refresh_jev_catalog", Label: "Обновить модели"}}})
+	add(form)
 
 	add(Component{Type: "text", Style: "secondary",
 		Text: "Для сравнения подготовьте отдельную русскоязычную выборку с ручными метками. Запустите semacheck jev-evaluate с JSON-файлом выборки."})

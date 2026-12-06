@@ -268,21 +268,11 @@ func TestRoleCounterMatchesRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	строк := 0
-	var walk func([]Component)
-	walk = func(cs []Component) {
-		for _, c := range cs {
-			// роль — строка таблицы с тремя списками в ячейках и «последним ответом»
-			if c.Type == "row" && len(c.Cells) == 4 && c.Cells[0].Select != nil {
-				строк++
-			}
-			walk(c.Children)
-		}
-	}
-	walk(doc.Components)
-	if строк == 0 {
+	table := findByID(doc.Components, "roles-table")
+	if table == nil || len(table.Children) == 0 {
 		t.Fatal("строк ролей нет вовсе")
 	}
+	строк := len(table.Children)
 	want := fmt.Sprintf("%d ролей", строк)
 	if !strings.Contains(doc.Subheading, want) && !strings.Contains(doc.Subheading, fmt.Sprintf("%d роли", строк)) {
 		t.Errorf("подпись «%s» не сходится с %d строками ролей", doc.Subheading, строк)
