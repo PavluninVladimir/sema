@@ -219,7 +219,9 @@ window.sema = {
   //
   // Мигания нет: состояние помнится между перерисовками экрана и лежит
   // классом на body (см. offerApply).
-  offerWants(code) { return code === 'off' || code === 'resub' || code === 'ios-tab' || code === 'denied'; },
+  // «denied» — устройство уже решило (отказало): плашка не возвращается, а
+  // подписка остаётся строкой в «Настройки → Уведомления» (ux-audit-fixes 7.11)
+  offerWants(code) { return code === 'off' || code === 'resub' || code === 'ios-tab'; },
 
   // «Не предлагать на этом устройстве» — решение этого браузера, на сервер не ходит
   offerDismissed() {
@@ -240,6 +242,10 @@ window.sema = {
   // рисуется уже открытой — без всякого обработчика (так и пропало мигание)
   offerApply(open) {
     document.body.classList.toggle('push-offer', !!open);
+    // помним решение до следующего запуска: плашка рисуется сразу в своём
+    // месте, а не въезжает после проверки подписки и не двигает список
+    // (сдвиг раскладки на «Уведомлениях», ux-audit-fixes 7.15)
+    try { localStorage.setItem('sema.push.offer.open', open ? '1' : '0'); } catch (e) { /* приватное окно */ }
   },
 
   // нарисовать состояние во всех строках пушей: в «Настройки → Уведомления» и
@@ -3878,3 +3884,147 @@ document.addEventListener('keydown', (evt) => {
   });
   sema.jump = open;
 })();
+
+// Уведомления на ощупь (ux-audit-fixes 2.8, 7.5, 7.12).
+//
+// «Закрыто · Вернуть» живёт пять секунд и уходит само; смахивание строки
+// влево — «Готово», вправо — «Позже» (первый срок из меню); на телефоне
+// строка короткая, а касание открывает шторку с полным текстом и всеми
+// действиями записи.
+(() => {
+  const phone = window.matchMedia('(max-width: 720px)');
+  const undo = () => {
+    document.querySelectorAll('#feed .section.undo:not([data-timed])').forEach((sec) => {
+      sec.setAttribute('data-timed', '1');
+      sema.announce('Запись закрыта. «Вернуть» — пять секунд');
+      setTimeout(() => {
+        sec.classList.add('gone');
+        setTimeout(() => sec.remove(), 220);
+      }, 5000);
+    });
+  };
+  document.body.addEventListener('htmx:after:swap', undo);
+  document.addEventListener('DOMContentLoaded', undo);
+
+  // ---- смахивание ----
+  let sx = 0, sy = 0, row = null, dx = 0, swiped = null, locked = '';
+  const reset = () => {
+    if (row) { row.style.transform = ''; row.classList.remove('swiping', 'swipe-left', 'swipe-right'); }
+    row = null; dx = 0; locked = '';
+  };
+  document.addEventListener('touchstart', (ev) => {
+    swiped = null;
+    if (ev.touches.length !== 1) { reset(); return; }
+    const r = ev.target.closest && ev.target.closest('#feed .row.notify');
+    if (!r || (ev.target.closest && ev.target.closest('details, button, a.action, input, textarea, select'))) return;
+    // у самого края палец — это «назад» (свайп от края), не строка
+    if (ev.touches[0].clientX < 24) return;
+    row = r; sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; dx = 0; locked = '';
+  }, { passive: true });
+  document.addEventListener('touchmove', (ev) => {
+    if (!row) return;
+    const t = ev.touches[0];
+    const mx = t.clientX - sx, my = t.clientY - sy;
+    if (!locked) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      locked = Math.abs(mx) > Math.abs(my) * 1.5 ? 'x' : 'y';
+    }
+    if (locked !== 'x') { reset(); return; }
+    const wrap = row.closest('.row-wrap') || row;
+    const side = mx < 0 ? 'left' : 'right';
+    if (!wrap.querySelector('[data-swipe="' + side + '"]')) { dx = 0; row.style.transform = ''; return; }
+    dx = mx;
+    row.classList.add('swiping');
+    row.classList.toggle('swipe-left', mx < 0);
+    row.classList.toggle('swipe-right', mx > 0);
+    row.style.transform = 'translateX(' + Math.max(-120, Math.min(120, mx)) + 'px)';
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!row) return;
+    const r = row, d = dx;
+    reset();
+    if (Math.abs(d) < 72) return;
+    const wrap = r.closest('.row-wrap') || r;
+    const btn = wrap.querySelector('[data-swipe="' + (d < 0 ? 'left' : 'right') + '"]');
+    if (!btn) return;
+    // щелчок от того же касания приходит сразу и по той же строке; позже
+    // или по другому месту — уже новое нажатие
+    swiped = r;
+    setTimeout(() => { if (swiped === r) swiped = null; }, 400);
+    if (navigator.vibrate) navigator.vibrate(8);
+    btn.click();
+  }, { passive: true });
+  document.addEventListener('touchcancel', reset, { passive: true });
+  // щелчок, родившийся из смахивания, не уводит на экран строки
+  document.addEventListener('click', (ev) => {
+    if (!swiped) return;
+    if (ev.target.closest && ev.target.closest('[data-swipe]')) return;
+    const inside = swiped.contains(ev.target);
+    swiped = null;
+    if (!inside) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+  }, true);
+
+  // ---- шторка на телефоне ----
+  let sheet = null;
+  const close = () => { if (sheet && sheet.open) sheet.close(); };
+  const open = (wrap) => {
+    if (!sheet) {
+      sheet = document.createElement('dialog');
+      sheet.className = 'sheet notify-sheet';
+      sheet.setAttribute('aria-label', 'Уведомление');
+      document.body.appendChild(sheet);
+      sheet.addEventListener('click', (ev) => { if (ev.target === sheet) close(); });
+      // действие из шторки перерисует экран — шторка своё отслужила
+      sheet.addEventListener('htmx:before:request', () => setTimeout(close, 0));
+    }
+    const back = document.activeElement;
+    sheet.textContent = '';
+    const grip = document.createElement('div');
+    grip.className = 'sheet-grip';
+    grip.setAttribute('aria-hidden', 'true');
+    const copy = wrap.cloneNode(true);
+    copy.removeAttribute('data-hl');
+    copy.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    copy.querySelectorAll('details').forEach((d) => { d.open = !d.classList.contains('row-menu'); });
+    const goto = wrap.querySelector('.row[data-goto]');
+    const bar = document.createElement('div');
+    bar.className = 'sheet-actions';
+    if (goto) {
+      const a = document.createElement('a');
+      a.className = 'action primary';
+      a.href = '#screen=' + encodeURIComponent(goto.getAttribute('data-goto'));
+      a.textContent = 'Открыть';
+      a.addEventListener('click', () => setTimeout(close, 0));
+      bar.appendChild(a);
+    }
+    const shut = document.createElement('button');
+    shut.type = 'button';
+    shut.className = 'action';
+    shut.textContent = 'Закрыть';
+    shut.addEventListener('click', close);
+    bar.appendChild(shut);
+    sheet.append(grip, copy, bar);
+    if (window.htmx) htmx.process(sheet, true);
+    sheet.showModal();
+    sheet.addEventListener('close', () => { if (back && back.focus) back.focus(); }, { once: true });
+  };
+  document.addEventListener('click', (ev) => {
+    if (!phone.matches) return;
+    const r = ev.target.closest && ev.target.closest('#feed .row.notify');
+    if (!r || (ev.target.closest && ev.target.closest('button, details, input, textarea, select, .row-check'))) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    open(r.closest('.row-wrap') || r);
+  }, true);
+  document.body.addEventListener('htmx:after:swap', (evt) => {
+    const ctx = evt.detail && evt.detail.ctx;
+    if (ctx && ctx.target && ctx.target.id === 'window') close();
+  });
+  sema.notifySheet = open;
+})();
+
+// Плашка о пушах встаёт на своё место с первого кадра: решение прошлого
+// запуска лежит в браузере, проверка подписки только подтверждает его.
+try {
+  if (localStorage.getItem('sema.push.offer.open') === '1' && !sema.offerDismissed()) document.body.classList.add('push-offer');
+} catch (e) { /* приватное окно */ }

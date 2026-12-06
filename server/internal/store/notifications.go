@@ -52,6 +52,12 @@ type Notification struct {
 	Created   string
 	Updated   string
 	Delivered string // JSON: канал → время
+	// Kind — что нужно от человека: «решить» (кнопка решения держит
+	// работу), «сделать» (дело вне Сёмы: ответить, оплатить, войти) или
+	// «знать» (отчёт). Считается при записи (NotifyKindOf), а не хранится
+	// по слову источника: счётчик «Ждут вас» читает его SQL-запросом
+	// (ux-audit-fixes 7.1, 7.2)
+	Kind string
 }
 
 const (
@@ -62,6 +68,51 @@ const (
 )
 
 var notifyLevels = map[string]int{"ok": 0, "info": 1, "warn": 2, "alert": 3}
+
+// Виды записи по тому, что нужно от человека.
+const (
+	NotifyKindDecide = "decide" // «Решить»: без кнопки работа не поедет
+	NotifyKindDo     = "do"     // «Сделать»: дело вне Сёмы, у него есть срок
+	NotifyKindKnow   = "know"   // «Знать»: отчёт, ничего делать не нужно
+)
+
+// notifyDoKeys — семьи ключей, за которыми стоит дело человека вне Сёмы,
+// даже без срока: добавить ключ на машину, войти на сервер MCP, пополнить
+// счёт, переподписать устройство, починить роль или очередь, проверить счёт.
+var notifyDoKeys = []string{"home-host", "mcp_login:", "balance:", "push:resub:", "budget:",
+	"role:", "queue-stuck:", "queue:", "bill:", "nobill:", "msg-later:", "reminder:", "tg-wait:", "wechat-wait:",
+	"дело:", "noreply:"}
+
+// notifyAckOps — операции ядра, которые ничего не решают, а только
+// закрывают запись по-своему: «Готово» у бюджета, «Не отвечать» в Telegram.
+var notifyAckOps = map[string]bool{"reset_budget": true, "tg_wait_skip": true, "tg_wait_off": true}
+
+// NotifyKindOf — вид записи. Решение — у записи есть действие, без
+// которого работа стоит (команда, отпечаток, права, скилл, модуль); дело —
+// есть срок, ключ из семьи дел или тревога без кнопки решения; остальное —
+// к сведению.
+func NotifyKindOf(n *Notification) string {
+	for _, a := range n.Actions {
+		switch {
+		case a.Kind == "ssh" || a.Kind == "module":
+			return NotifyKindDecide
+		case a.Kind == "core" && !notifyAckOps[a.Op]:
+			return NotifyKindDecide
+		}
+	}
+	if n.Due != "" {
+		return NotifyKindDo
+	}
+	for _, p := range notifyDoKeys {
+		if strings.HasPrefix(n.Key, p) {
+			return NotifyKindDo
+		}
+	}
+	if n.Level == "alert" {
+		return NotifyKindDo
+	}
+	return NotifyKindKnow
+}
 
 // LevelRank — порядок уровней для сортировки и порогов.
 func LevelRank(level string) int { return notifyLevels[level] }
@@ -119,6 +170,16 @@ func (s *Store) migrateNotifications() error {
 		// история — по времени, без сортировки всех закрытых: их тысячи, а
 		// показывается полсотни (ux-audit-fixes 9.2)
 		`CREATE INDEX IF NOT EXISTS idx_notifications_closed ON notifications(updated DESC) WHERE state <> 'open'`,
+		// «Не показывать такие»: что заглушено человеком — отправитель
+		// («sender:<адрес>») или семья ключей («key:<ключ>»); notif — запись,
+		// на которой нажали, чтобы «Вернуть» снял и тишину (ux-audit-fixes 7.4)
+		`CREATE TABLE IF NOT EXISTS notify_mutes (
+			what    TEXT PRIMARY KEY,
+			title   TEXT NOT NULL DEFAULT '',
+			notif   INTEGER NOT NULL DEFAULT 0,
+			by      TEXT NOT NULL DEFAULT '',
+			created TEXT NOT NULL
+		)`,
 		`CREATE TABLE IF NOT EXISTS notify_rules (
 			id      TEXT PRIMARY KEY,
 			title   TEXT NOT NULL,
@@ -154,16 +215,42 @@ func (s *Store) migrateNotifications() error {
 			return fmt.Errorf("уведомления: %w", err)
 		}
 	}
+	if !s.hasColumn("notifications", "kind") {
+		if _, err := s.db.Exec(`ALTER TABLE notifications ADD COLUMN kind TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("уведомления: вид записи: %w", err)
+		}
+	}
+	// вид досчитывается у открытых записей, у которых его ещё нет: счётчик
+	// «Ждут вас» читает только его
+	if err := s.fillNotifyKinds(); err != nil {
+		return err
+	}
+	// история без заменённых: «Сделано» — это решения человека, а не
+	// отчёты, которые сменились свежими (ux-audit-fixes 9.2)
+	_, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_notifications_history ON notifications(updated DESC) WHERE state IN ('done', 'dismissed')`)
+	return err
+}
+
+func (s *Store) fillNotifyKinds() error {
+	open, err := s.notificationsWhere(`kind = '' AND state = 'open'`)
+	if err != nil {
+		return err
+	}
+	for _, n := range open {
+		if _, err := s.db.Exec(`UPDATE notifications SET kind = ? WHERE id = ?`, NotifyKindOf(n), n.ID); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-const notifCols = `id, key, source, title, level, summary, fields, actions, due, remind_at, state, decided_by, decided_at, ref, created, updated, delivered`
+const notifCols = `id, key, source, title, level, summary, fields, actions, due, remind_at, state, decided_by, decided_at, ref, created, updated, delivered, kind`
 
 func scanNotification(r rowScanner) (*Notification, error) {
 	n := &Notification{}
 	var fields, actions string
 	err := r.Scan(&n.ID, &n.Key, &n.Source, &n.Title, &n.Level, &n.Summary, &fields, &actions, &n.Due, &n.RemindAt,
-		&n.State, &n.DecidedBy, &n.DecidedAt, &n.Ref, &n.Created, &n.Updated, &n.Delivered)
+		&n.State, &n.DecidedBy, &n.DecidedAt, &n.Ref, &n.Created, &n.Updated, &n.Delivered, &n.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -203,9 +290,10 @@ func (s *Store) PutNotification(n *Notification) (int64, error) {
 	if n.Key != "" {
 		_, _ = s.db.Exec(`UPDATE notifications SET state = ?, updated = ? WHERE key = ? AND state = 'open'`, NotifyReplaced, now, n.Key)
 	}
-	res, err := s.db.Exec(`INSERT INTO notifications (key, source, title, level, summary, fields, actions, due, remind_at, state, decided_by, decided_at, ref, created, updated, delivered)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		n.Key, n.Source, n.Title, n.Level, n.Summary, string(fields), string(actions), n.Due, n.RemindAt, n.State, n.DecidedBy, n.DecidedAt, n.Ref, n.Created, n.Updated, n.Delivered)
+	n.Kind = NotifyKindOf(n)
+	res, err := s.db.Exec(`INSERT INTO notifications (key, source, title, level, summary, fields, actions, due, remind_at, state, decided_by, decided_at, ref, created, updated, delivered, kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.Key, n.Source, n.Title, n.Level, n.Summary, string(fields), string(actions), n.Due, n.RemindAt, n.State, n.DecidedBy, n.DecidedAt, n.Ref, n.Created, n.Updated, n.Delivered, n.Kind)
 	if err != nil {
 		return 0, err
 	}
@@ -307,6 +395,28 @@ func (s *Store) CountOpenNotifications(minLevel string) int {
 	return n
 }
 
+// CountWaitingNotifications — счётчик «Ждут вас»: решения и дела, срок
+// которых наступил (дело без срока ждёт уже сейчас). Отложенное и «к
+// сведению» не считаются: пять отчётов и два решения — это «2», а не «7»
+// (ux-audit-fixes 7.2).
+func (s *Store) CountWaitingNotifications() int {
+	now := time.Now().Format(time.RFC3339)
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE state = 'open' AND
+		(remind_at = '' OR remind_at <= ?) AND
+		(kind = 'decide' OR (kind = 'do' AND (due = '' OR due <= ?)))`, now, now).Scan(&n)
+	return n
+}
+
+// WaitingByKind — сколько ждёт решений и дел (для строки в главном чате).
+func (s *Store) WaitingByKind() (decide, do int) {
+	now := time.Now().Format(time.RFC3339)
+	_ = s.db.QueryRow(`SELECT
+		COALESCE(SUM(kind = 'decide'), 0), COALESCE(SUM(kind = 'do' AND (due = '' OR due <= ?)), 0)
+		FROM notifications WHERE state = 'open' AND (remind_at = '' OR remind_at <= ?)`, now, now).Scan(&decide, &do)
+	return
+}
+
 // SnoozeNotification — «не сейчас, вернись потом». Срок напоминания
 // переносится, а тревога опускается до предупреждения: задача «Сроки»
 // поднимает обратно только то, что ниже alert, иначе отложенное не
@@ -351,8 +461,10 @@ func (s *Store) CloseNotificationByKey(key, state, by string) {
 
 // UpdateNotificationFields — поднять уровень, сменить срок, отметить доставку.
 func (s *Store) UpdateNotificationLevel(id int64, level, summary string) error {
-	_, err := s.db.Exec(`UPDATE notifications SET level = ?, summary = CASE WHEN ? = '' THEN summary ELSE ? END, updated = ? WHERE id = ?`,
-		level, summary, summary, time.Now().Format(time.RFC3339), id)
+	// тревога без кнопки решения — дело человека (NotifyKindOf)
+	_, err := s.db.Exec(`UPDATE notifications SET level = ?, summary = CASE WHEN ? = '' THEN summary ELSE ? END,
+		kind = CASE WHEN ? = 'alert' AND kind IN ('', 'know') THEN 'do' ELSE kind END, updated = ? WHERE id = ?`,
+		level, summary, summary, level, time.Now().Format(time.RFC3339), id)
 	if err == nil {
 		s.touch(ScreenNotifications)
 	}
@@ -400,8 +512,9 @@ func (s *Store) AddNotificationAction(id int64, a NotifyAction) error {
 			return nil
 		}
 	}
-	raw, _ := json.Marshal(append(n.Actions, a))
-	_, err := s.db.Exec(`UPDATE notifications SET actions = ? WHERE id = ?`, string(raw), id)
+	n.Actions = append(n.Actions, a)
+	raw, _ := json.Marshal(n.Actions)
+	_, err := s.db.Exec(`UPDATE notifications SET actions = ?, kind = ? WHERE id = ?`, string(raw), NotifyKindOf(n), id)
 	if err == nil {
 		s.touch(ScreenNotifications)
 	}
@@ -409,8 +522,13 @@ func (s *Store) AddNotificationAction(id int64, a NotifyAction) error {
 }
 
 func (s *Store) SetNotificationDue(id int64, due, remindAt string) error {
-	_, err := s.db.Exec(`UPDATE notifications SET due = ?, remind_at = ?, state = 'open', decided_by = '', decided_at = '', updated = ? WHERE id = ?`,
-		due, remindAt, time.Now().Format(time.RFC3339), id)
+	kind := NotifyKindKnow
+	if n, ok := s.Notification(id); ok {
+		n.Due = due
+		kind = NotifyKindOf(n)
+	}
+	_, err := s.db.Exec(`UPDATE notifications SET due = ?, remind_at = ?, kind = ?, state = 'open', decided_by = '', decided_at = '', updated = ? WHERE id = ?`,
+		due, remindAt, kind, time.Now().Format(time.RFC3339), id)
 	if err == nil {
 		s.touch(ScreenNotifications)
 	}
@@ -555,7 +673,14 @@ func (s *Store) ClosedNotifications(limit int) ([]*Notification, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	return s.notificationsWhere(`state <> 'open' ORDER BY updated DESC LIMIT ?`, limit)
+	return s.notificationsWhere(`state IN ('done', 'dismissed') ORDER BY updated DESC LIMIT ?`, limit)
+}
+
+// RecentlyClosedBy — записи, которые закрыл человек после since: экран
+// показывает на их месте строку «Закрыто · Вернуть» (ux-audit-fixes 7.5).
+func (s *Store) RecentlyClosedBy(by, since string) []*Notification {
+	out, _ := s.notificationsWhere(`state IN ('done', 'dismissed') AND decided_by = ? AND decided_at >= ? ORDER BY updated DESC LIMIT 5`, by, since)
+	return out
 }
 
 // ServerNotifications — записи серверов (ключ «server:…») от новых к старым,
@@ -586,8 +711,75 @@ func (s *Store) notificationsWhere(where string, args ...any) ([]*Notification, 
 
 func (s *Store) CountClosedNotifications() int {
 	var n int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE state <> 'open'`).Scan(&n)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE state IN ('done', 'dismissed')`).Scan(&n)
 	return n
+}
+
+// ---- тишина «Не показывать такие» ----
+
+// NotifyMute — что человек попросил больше не показывать.
+type NotifyMute struct {
+	What, Title, By, Created string
+	Notif                    int64
+}
+
+// MuteNotify — заглушить отправителя или семью ключей. notif — запись, на
+// которой нажали: «Вернуть» на ней снимает и тишину.
+func (s *Store) MuteNotify(what, title string, notif int64, by string) error {
+	_, err := s.db.Exec(`INSERT INTO notify_mutes (what, title, notif, by, created) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(what) DO UPDATE SET title = excluded.title, notif = excluded.notif, by = excluded.by`,
+		what, title, notif, by, time.Now().Format(time.RFC3339))
+	if err == nil {
+		s.touch(ScreenNotifications)
+	}
+	return err
+}
+
+// UnmuteNotify — снять тишину по её имени.
+func (s *Store) UnmuteNotify(what string) error {
+	_, err := s.db.Exec(`DELETE FROM notify_mutes WHERE what = ?`, what)
+	if err == nil {
+		s.touch(ScreenNotifications)
+	}
+	return err
+}
+
+// UnmuteByNotification — «Вернуть»: тишина, заведённая этой записью, снимается.
+func (s *Store) UnmuteByNotification(id int64) {
+	if _, err := s.db.Exec(`DELETE FROM notify_mutes WHERE notif = ?`, id); err == nil {
+		s.touch(ScreenNotifications)
+	}
+}
+
+// NotifyMuted — заглушено ли хоть одно из имён.
+func (s *Store) NotifyMuted(whats ...string) bool {
+	for _, w := range whats {
+		if w == "" {
+			continue
+		}
+		var n int
+		if s.db.QueryRow(`SELECT COUNT(*) FROM notify_mutes WHERE what = ?`, w).Scan(&n) == nil && n > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// NotifyMutes — список тишины для экрана настроек.
+func (s *Store) NotifyMutes() []NotifyMute {
+	rows, err := s.db.Query(`SELECT what, title, notif, by, created FROM notify_mutes ORDER BY created DESC`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []NotifyMute
+	for rows.Next() {
+		var m NotifyMute
+		if rows.Scan(&m.What, &m.Title, &m.Notif, &m.By, &m.Created) == nil {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // PurgeNotifications убирает закрытые старше срока.

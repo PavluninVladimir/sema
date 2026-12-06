@@ -160,6 +160,8 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		// срок HSTS читает охрана страницы в api (page_guard.go) тем же
 		// реестром: движку он не нужен
 		store.WebHSTSDays.Key: func() string { return strconv.Itoa(int(st.SettingInt(store.WebHSTSDays))) },
+		NotifyCounterAllKey:   func() string { return flagString(e.NotifyCounterAll()) },
+		OwnAliasesKey:         func() string { return st.SettingText(ownAliasesDef) },
 	}
 	seen := map[string]bool{}
 	for _, def := range store.SettingDefs() {

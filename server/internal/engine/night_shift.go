@@ -581,7 +581,7 @@ func (e *Engine) nightReport(sh NightShift) {
 		Fields:  fields,
 		Actions: []store.NotifyAction{
 			{Label: "Открыть журнал", Kind: "goto", Screen: ServerScreen(sh.Host, "log"), Style: "primary"},
-			{Label: "Понял", Kind: "dismiss"},
+			{Label: "Скрыть", Kind: "dismiss"},
 		},
 	})
 }

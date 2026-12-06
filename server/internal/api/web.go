@@ -455,11 +455,15 @@ func hasDeferred(блоки []web.Block) bool {
 }
 
 func toButton(д Action) web.Button {
-	return web.Button{
+	b := web.Button{
 		Action: д.Action, Target: д.Target, Name: д.Label, Kind: д.Style,
 		Prompt: д.Prompt, Confirm: д.Confirm, Masked: д.Secure, Value: д.Value, ConfirmOK: д.ConfirmOK,
-		Deferrable: д.Deferrable,
+		Deferrable: д.Deferrable, Swipe: д.Swipe,
 	}
+	for _, o := range д.Options {
+		b.Options = append(b.Options, toButton(o))
+	}
+	return b
 }
 
 func toList(с Select) web.Select {

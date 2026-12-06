@@ -10,6 +10,11 @@ component divider
 component bubble
 component button
 component row
+# у действия строки бывают варианты (Action.options — «Позже» с меню сроков,
+# рисуется кнопкой с выпадашкой) и смахивание (Action.swipe: left | right —
+# строка уведомления смахивается пальцем). Старый клиент нарисует «Позже»
+# обычной кнопкой без вариантов — вреда нет, поднимается только UIDictVersion
+# (32). Раздел со Style «undo» — «Закрыто · Вернуть», клиент убирает его сам
 component section
 component cards
 component card

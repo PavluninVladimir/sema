@@ -465,7 +465,7 @@ func (e *Engine) checkRulesGateway() {
 		Summary: trouble,
 		Actions: []store.NotifyAction{
 			{Label: "Открыть «Вход и доступ»", Kind: "goto", Screen: "settings:access", Style: "primary"},
-			{Label: "Понял", Kind: "dismiss"},
+			{Label: "Скрыть", Kind: "dismiss"},
 		},
 	})
 }

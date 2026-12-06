@@ -182,7 +182,7 @@ func (s *Server) buildChat(doc *Document, chatID int64, limit int) error {
 	// его ставить нельзя — цифру рядом с чатом читают как непрочитанное
 	if main {
 		if n := s.eng.NotifyCounter(); n > 0 {
-			facts = append([]string{plural(n, "ждёт решения", "ждут решения", "ждут решения")}, facts...)
+			facts = append([]string{plural(n, "ждёт вас", "ждут вас", "ждут вас")}, facts...)
 		}
 	}
 	doc.Subheading = strings.Join(facts, " · ")
@@ -2486,51 +2486,26 @@ func replyRecipient(m *store.Message) string {
 	return strings.TrimSpace(m.FromAddr)
 }
 
-// waitingInFeed — открытые записи уведомлений внизу разговора с Сёмой.
-// Пункта «Ждут вас» в меню больше нет: всё, что ждёт человека, приходит
-// туда, где он отвечает. Спокойные записи (ok) сворачиваются в одну
-// строку — четыре ночные смены не должны занимать четыре карточки.
+// waitingInFeed — внизу разговора с Сёмой одна строка «2 решения и 1 дело
+// ждут вас» с переходом на «Уведомления» (ux-audit-fixes 7.10). Раньше
+// здесь стояла карточка на каждую открытую запись — девятнадцать карточек
+// с девятнадцатью главными кнопками; решения, рождённые в разговоре, и так
+// лежат в переписке своими карточками.
 func (s *Server) waitingInFeed(doc *Document, chat *store.Chat) {
 	if chat.Kind != store.ChatKindAssistant {
 		return
 	}
-	list, err := s.eng.Store().Notifications(true, 100)
-	if err != nil || len(list) == 0 {
+	decide, do := s.eng.Store().WaitingByKind()
+	if decide+do == 0 {
 		return
 	}
-	var спокойных int
-	var последняя *store.Notification
-	for _, n := range list {
-		if n.Level == "ok" {
-			спокойных++
-			if последняя == nil {
-				последняя = n
-			}
-			continue
-		}
-		doc.Components = append(doc.Components, s.notifyRow(n, false))
+	level := LevelInfo
+	if decide > 0 {
+		level = LevelWarn
 	}
-	if спокойных == 0 {
-		return
-	}
-	итог := последняя.Title
-	if спокойных > 1 {
-		итог = "Сёма сделал сам · " + strconv.Itoa(спокойных)
-	}
-	doc.Components = append(doc.Components, Component{
-		Type: "section", ID: "спокойные-записи", Collapsed: true,
-		Title: итог, Subtitle: "решать нечего", Children: s.calmRows(list),
-	})
-}
-
-func (s *Server) calmRows(list []*store.Notification) []Component {
-	var rows []Component
-	for _, n := range list {
-		if n.Level == "ok" {
-			rows = append(rows, s.notifyRow(n, false))
-		}
-	}
-	return rows
+	doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", ID: "waiting-line",
+		Level: level, Dot: levelDot(level), Subtitle: waitingChatLine(decide, do),
+		Actions: []Action{{Action: "$goto", Target: notifyScreen, Label: "Открыть", Style: "primary"}}})
 }
 
 // unreadConversations — сколько разговоров ждут прочтения. Это и

@@ -524,6 +524,13 @@ func (s *Server) mailCommonTab(add func(Component), accounts []config.Mail) {
 				"Свой срок у ящика — на его вкладке «Хранение»",
 		}},
 		Submit: &Action{Action: "save_automation", Label: "Сохранить"}}}})
+	// свои адреса кроме ящиков: письмо от них не «ждёт ответа» (ux-audit-fixes 7.7)
+	add(Component{Type: "section", ID: "общее-свои-раздел", Title: "Ваши адреса", Children: []Component{{
+		Type: "form", ID: "общее-свои", Style: formRows,
+		Fields: []Field{s.settingField(engine.OwnAliasesKey, "own_aliases", "Ваши другие адреса",
+			"через запятую: псевдонимы и старые адреса. Письмо от них и от самих ящиков Сёма не считает "+
+				"«ждёт ответа»; варианты с «+метка», Gmail без точек и домены Яндекса узнаются сами", "")},
+		Submit: &Action{Action: "save_own_aliases", Label: "Сохранить"}}}})
 	s.purgedFromServer(add, "")
 	s.dangerousRetention(add)
 }

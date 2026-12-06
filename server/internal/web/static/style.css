@@ -3043,3 +3043,47 @@ dialog.jump::backdrop { background: rgba(0, 0, 0, 0.35); }
 .jump-empty { padding: 12px 10px; color: var(--text-secondary); font-size: var(--fs-row); }
 .jump-hint { padding: 8px 14px; border-top: 1px solid var(--border); font-size: var(--fs-meta); color: var(--text-secondary); }
 @media (max-width: 720px) { .jump-hint { display: none; } dialog.jump { margin-top: calc(env(safe-area-inset-top, 0px) + 12px); } }
+
+/* ---- Уведомления (ux-audit-fixes 2.8, 7.3, 7.5, 7.12) ---- */
+/* «Позже» — кнопка с меню сроков: выглядит как обычная кнопка */
+details.action-options { position: relative; display: inline-flex; }
+details.action-options > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
+details.action-options > summary::-webkit-details-marker { display: none; }
+details.action-options > summary::after { content: "▾"; margin-left: 4px; font-size: var(--fs-meta); opacity: 0.7; }
+/* «Закрыто · Вернуть» — пять секунд и уходит */
+.section.undo { transition: opacity 0.2s ease; }
+.section.undo.gone { opacity: 0; }
+.section.undo .row { background: var(--info-bg); border-radius: var(--control-radius); }
+/* смахивание: строка едет за пальцем, под ней — подсказка цветом */
+.row.notify.swiping { transition: none; }
+.row.notify { transition: transform 0.18s ease; }
+.row-wrap:has(> .row.notify.swipe-left) { background: var(--ok-bg, rgba(40, 200, 64, 0.16)); }
+.row-wrap:has(> .row.notify.swipe-right) { background: var(--info-bg); }
+.row.notify.swiping { background: var(--bg); }
+@media (max-width: 720px) {
+  /* строка — 72–88 px: заголовок до двух строк, почему и срок одной; кнопки
+     и подробности — в шторке по касанию */
+  .row.notify { min-height: 72px; max-height: 88px; overflow: hidden; align-items: flex-start; padding-top: 10px; padding-bottom: 10px; cursor: pointer; }
+  .row.notify .name-line .title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+  .row.notify .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.notify .right-side > .action, .row.notify .right-side > .row-menu, .row.notify .right-side > details { display: none; }
+  .row-wrap:has(> .row.notify) > .expansion-wrap, .row-wrap:has(> .row.notify) > .cmds { display: none; }
+}
+/* шторка: снизу, во всю ширину, с полным текстом записи */
+dialog.sheet {
+  position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: 100%; max-height: 85vh;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px)); border: 0; border-radius: 16px 16px 0 0;
+  background: var(--bg); color: var(--text); overflow-y: auto; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.25);
+}
+dialog.sheet:not([open]) { display: none; }
+dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.35); }
+dialog.sheet .sheet-grip { width: 36px; height: 5px; border-radius: 3px; background: var(--border); margin: 0 auto 10px; }
+dialog.sheet .row.notify { max-height: none; overflow: visible; min-height: 0; flex-wrap: wrap; }
+dialog.sheet .row.notify .caption { white-space: normal; }
+dialog.sheet .row.notify .name-line .title { -webkit-line-clamp: unset; display: block; }
+dialog.sheet .row.notify .right-side { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin-top: 10px; }
+dialog.sheet .row.notify .right-side > .action, dialog.sheet .row.notify .right-side > details { display: inline-flex; }
+dialog.sheet .row-wrap > .expansion-wrap, dialog.sheet .row-wrap > .cmds { display: block; }
+dialog.sheet .sheet-actions { display: flex; gap: 8px; margin-top: 14px; }
+dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-align: center; text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }
+@media (prefers-reduced-motion: reduce) { .row.notify, .section.undo { transition: none; } }

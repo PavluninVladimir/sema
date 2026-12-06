@@ -588,7 +588,7 @@ const markupTemplate = `
   {{end}}
 
   {{if eq .Kind "раздел"}}
-  <div class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
+  <div class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}{{if eq .Style "undo"}} undo{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
     {{if .Fragment}}
       {{/* содержимое приедет при раскрытии: тело пустое, поле поиска и
            кнопка «ещё» просят у сервера часть, а не весь экран */}}
@@ -849,7 +849,7 @@ const markupTemplate = `
           {{if .OptionSet}}<option value="{{.Value}}" selected>{{.Value}}</option>{{else}}{{$val := .Value}}{{range .Options}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}{{end}}
         </select></label>
         {{end}}
-        {{range .Buttons}}{{if ne .Name "toggle"}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+        {{range .Buttons}}{{if ne .Name "toggle"}}{{template "action-button" .}}{{end}}{{end}}
         {{if .Menu}}
         <details class="row-menu">
           <summary class="more" aria-label="Ещё действия"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></summary>
@@ -911,6 +911,11 @@ const markupTemplate = `
 
 {{/* управление строки: тумблер, списки, кнопки, меню. Вынесено, чтобы
      строка таблицы управлялась ровно тем же, чем строка списка */}}
+{{/* Кнопка действия. С вариантами (Options) — короткое меню: «Позже» →
+     через час, завтра в 9, в понедельник; варианты — те же кнопки и
+     смахиванием строки находятся так же */}}
+{{define "action-button"}}{{if .Options}}<details class="row-menu action-options"><summary class="action {{.Kind}}"{{if .Swipe}} data-swipe-menu="{{.Swipe}}"{{end}}>{{.Name}}</summary><div class="dropdown">{{range .Options}}<button class="menu-item" {{attrs .}}>{{.Name}}</button>{{end}}</div></details>{{else}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+
 {{define "row-controls"}}
   {{$row := .}}
   {{if .Toggle}}
@@ -919,7 +924,7 @@ const markupTemplate = `
     {{end}}{{end}}
   {{end}}
   {{range .Selects}}{{template "select" .}}{{end}}
-  {{range .Buttons}}{{if ne .Name "toggle"}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+  {{range .Buttons}}{{if ne .Name "toggle"}}{{template "action-button" .}}{{end}}{{end}}
   {{if .Menu}}
   <details class="row-menu">
     <summary class="more" aria-label="Ещё действия"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></summary>

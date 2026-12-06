@@ -788,7 +788,7 @@ func (s *Server) serversActions(req actionRequest) (string, error) {
 		}
 		_, _ = s.eng.Notify(&store.Notification{
 			Key: "home-host", Source: "core", Level: "info",
-			Title:   "Хозяин Сёмы: добавьте ключ на машину",
+			Title:   "Хозяин Сёмы: нужен ключ на машине",
 			Summary: "На машине хозяина выполните от пользователя «" + user + "»: echo '" + public + "' >> ~/.ssh/authorized_keys — и нажмите «Проверить связь» у сервера «хозяин» на «Серверах». Адрес " + addr + " — это хозяин, каким его видит Сёма из контейнера.",
 			Fields:  []store.NotifyField{{Label: "Публичный ключ", Value: public}, {Label: "Адрес", Value: addr + ":22"}, {Label: "Пользователь", Value: user}},
 			Actions: []store.NotifyAction{{Label: "Серверы", Kind: "goto", Ref: entityAddr(serversScreen, engine.HostOwnerName, "")}},

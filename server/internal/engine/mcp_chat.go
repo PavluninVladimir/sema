@@ -220,7 +220,7 @@ func (e *Engine) notifyConsentMCP(server string) {
 	}
 	_, _ = e.Notify(&store.Notification{
 		Key: "consent:" + sender, Source: "core", Level: "info",
-		Title:   "Отдавать облачной модели ответы сервера «" + server + "»?",
+		Title:   "Сервер MCP «" + server + "»: отдавать его ответы облачной модели?",
 		Summary: "данные сервера помечены чувствительными. Сейчас модель их не получает: в промпт идёт строка «скрыто»",
 		Fields:  []store.NotifyField{{Label: "Сервер MCP", Value: server}},
 		Actions: []store.NotifyAction{

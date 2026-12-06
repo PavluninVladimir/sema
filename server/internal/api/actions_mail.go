@@ -304,6 +304,9 @@ func (s *Server) mailActions(req actionRequest) (string, error) {
 			}
 		}
 		return "", nil
+	case "save_own_aliases":
+		return entityAddr(mailScreen, "", mailTabCommon), s.saveSettings(req,
+			settingParam{Param: "own_aliases", Key: engine.OwnAliasesKey, What: "Ваши другие адреса"})
 	case "save_automation":
 		// общие настройки разъехались по четырём формам разных вкладок, и
 		// каждая шлёт только свои поля. Непришедшее поле значит «эту

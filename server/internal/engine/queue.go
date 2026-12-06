@@ -433,7 +433,7 @@ func (e *Engine) tellStuckReason(kind, why string) {
 	held, _ := e.store.WorkList(kind, store.WorkHeld, 200)
 	_, _ = e.Notify(&store.Notification{
 		Key: "queue-stuck:" + kind, Source: "core", Level: "warn",
-		Title:   "Очередь · " + title + ": работа встала",
+		Title:   "Очередь · " + title + ": работа не идёт",
 		Summary: clip(why, 200),
 		Fields: []store.NotifyField{
 			{Label: "Причина", Value: clip(why, 300), Level: "warn"},
@@ -442,7 +442,7 @@ func (e *Engine) tellStuckReason(kind, why string) {
 		},
 		Actions: []store.NotifyAction{
 			{Label: "Открыть очередь", Kind: "goto", Screen: "queue", Style: "primary"},
-			{Label: "Понял", Kind: "done"},
+			{Label: "Готово", Kind: "done"},
 		},
 	})
 }
@@ -456,7 +456,7 @@ func (e *Engine) notifyHeldWork(w *store.WorkItem, err error) {
 	held, _ := e.store.WorkList(w.Kind, store.WorkHeld, 50)
 	_, _ = e.Notify(&store.Notification{
 		Key: "queue:" + w.Kind, Source: "core", Level: "warn",
-		Title:   "Очередь · " + title + ": работа застряла",
+		Title:   "Очередь · " + title + ": одна работа не выполняется",
 		Summary: fmt.Sprintf("не далась после %d попыток · всего застряло %d", w.Attempts+1, len(held)),
 		Fields: []store.NotifyField{
 			{Label: "Объект", Value: w.Ref},
@@ -465,7 +465,7 @@ func (e *Engine) notifyHeldWork(w *store.WorkItem, err error) {
 		},
 		Actions: []store.NotifyAction{
 			{Label: "Открыть очередь", Kind: "goto", Screen: "queue", Style: "primary"},
-			{Label: "Понял", Kind: "done"},
+			{Label: "Готово", Kind: "done"},
 		},
 	})
 }

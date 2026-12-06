@@ -428,7 +428,7 @@ func (e *Engine) countRoleFail(roleName, model string, err error) {
 	}
 	actions := []store.NotifyAction{
 		{Label: "Открыть модели", Kind: "goto", Screen: modelsScreenName, Style: "primary"},
-		{Label: "Понял", Kind: "done"},
+		{Label: "Готово", Kind: "done"},
 	}
 	if denial {
 		// запасная у роли уже назначена человеком — поставить её основной

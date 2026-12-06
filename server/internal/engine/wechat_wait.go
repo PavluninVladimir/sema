@@ -44,7 +44,7 @@ func (e *Engine) wechatWaitPass(ctx context.Context, account string) error {
 		// Напоминание видно в Сёме. Имя, идентификатор и текст чата
 		// остаются на закрытом экране WeChat.
 		_, err = e.store.PutNotification(&store.Notification{
-			Key: key, Source: "core", Level: level, Title: "Ждёт ответа · WeChat",
+			Key: key, Source: "core", Level: level, Title: "Собеседник в WeChat ждёт ответа",
 			Summary: "В одной из подписок есть сообщения без ответа",
 			Actions: []store.NotifyAction{{Label: "Открыть WeChat", Kind: "goto", Ref: "settings:wechat"}},
 		})

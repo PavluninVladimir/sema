@@ -241,7 +241,7 @@ func (e *Engine) Enroll(code string, pubDER []byte, can []string) (certPEM, root
 		},
 		Actions: []store.NotifyAction{
 			{Label: "Решить про способности", Kind: "goto", Screen: AgentScreen(inv.Name, agentTabCaps), Style: "primary"},
-			{Label: "Понял", Kind: "dismiss"},
+			{Label: "Скрыть", Kind: "dismiss"},
 		},
 	})
 	return certPEM, root.CertPEM, role, nil

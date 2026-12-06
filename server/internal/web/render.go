@@ -202,6 +202,10 @@ type Button struct {
 	// сообщения в чат и прикрепление файла; всё остальное без связи не
 	// откладывается и в снимке не показывается вовсе.
 	Deferrable bool
+	// Options — варианты действия: кнопка открывает меню из них
+	Options []Button
+	// Swipe — смахивание строки выполняет действие: left | right
+	Swipe string
 }
 
 type Select struct {
@@ -639,6 +643,9 @@ func attrs(btn Button) template.HTMLAttr {
 		return template.HTMLAttr(b.String())
 	}
 	fmt.Fprintf(&b, ` hx-post="/do" hx-target="#window" hx-swap="innerHTML"`)
+	if btn.Swipe == "left" || btn.Swipe == "right" {
+		fmt.Fprintf(&b, ` data-swipe="%s"`, btn.Swipe)
+	}
 	// откладываемое действие клиент узнаёт по признаку от сервера, а не по
 	// имени действия и не по виду элемента разметки: имя — предметная
 	// область, которой клиент не знает, а вид элемента разошёлся бы с

@@ -286,7 +286,7 @@ func (e *Engine) askShowImage(path, why string) {
 	// файла полем, а рядом — ссылку открыть её целиком
 	rec := &store.Notification{
 		Key: key, Source: "core", Level: "info",
-		Title:   "Показать картинку модели?",
+		Title:   "Картинка: показать модели?",
 		Summary: fmt.Sprintf("Файл «%s»: %s. Пока не показывал — решайте вы.", show, why),
 		Fields:  []store.NotifyField{{Label: "Файл", Value: show}},
 		Actions: []store.NotifyAction{
