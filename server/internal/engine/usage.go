@@ -315,6 +315,8 @@ func (e *Engine) pulsePass(ctx context.Context) string {
 		e.store.PruneUsage(time.Duration(e.UsageKeepDays())*24*time.Hour,
 			time.Duration(e.UsageKeepRunDays())*24*time.Hour)
 		e.SettingsLogPurgePass()
+		// замеры скорости экрана живут столько же, сколько журнал расхода
+		e.store.PruneVitals(now.Add(-time.Duration(e.UsageKeepDays()) * 24 * time.Hour))
 		// закрытые находки: открытые не трогаем никогда, сколько бы им ни
 		// было лет — незакрытая находка это незаконченное дело
 		e.store.RemoveOldFindings(e.WatchKeepDays())

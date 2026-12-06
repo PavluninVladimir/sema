@@ -4028,3 +4028,66 @@ document.addEventListener('keydown', (evt) => {
 try {
   if (localStorage.getItem('sema.push.offer.open') === '1' && !sema.offerDismissed()) document.body.classList.add('push-offer');
 } catch (e) { /* приватное окно */ }
+
+// Скорость экрана с живых заходов (ux-audit-fixes 9.6). Браузер сам меряет
+// первый экран (LCP), сдвиг раскладки (CLS), отклик на нажатие (INP) и
+// «касание → экран» — от последнего нажатия до кадра с новым экраном — и
+// шлёт пачкой на /api/vitals: при смене экрана и когда вкладку прячут. В
+// пачке только имя экрана, вид устройства и числа; группу экрана без
+// сущности и номера сервер выделяет сам.
+(() => {
+  if (!('PerformanceObserver' in window) || !navigator.sendBeacon) return;
+  const phone = window.matchMedia('(max-width: 720px)').matches;
+  const queue = [];
+  let screen = screenNow(), lastInput = 0, cls = 0, inp = 0, lcp = 0, lcpSent = false, lcpScreen = '';
+  const push = (metric, value, where) => {
+    if (!where || !(value >= 0) || !isFinite(value)) return;
+    queue.push({ screen: where, metric, value: Math.round(metric === 'cls' ? value * 1000 : value) / (metric === 'cls' ? 1000 : 1) });
+  };
+  const flush = () => {
+    if (!queue.length) return;
+    const items = queue.splice(0, 40);
+    try { navigator.sendBeacon('/api/vitals', JSON.stringify({ device: phone ? 'phone' : 'desk', items })); } catch (e) { /* нет сети */ }
+  };
+  const sendLCP = () => {
+    if (lcpSent || !lcp) return;
+    lcpSent = true;
+    push('lcp', lcp, lcpScreen || screen);
+  };
+  const observe = (type, fn, extra) => {
+    try { new PerformanceObserver((list) => list.getEntries().forEach(fn)).observe(Object.assign({ type, buffered: true }, extra || {})); } catch (e) { /* браузер не умеет */ }
+  };
+  observe('largest-contentful-paint', (e) => { if (!lcpSent) { lcp = e.startTime; lcpScreen = lcpScreen || screenNow(); } });
+  observe('layout-shift', (e) => { if (!e.hadRecentInput) cls += e.value; });
+  observe('event', (e) => { if (e.interactionId && e.duration > inp) inp = e.duration; }, { durationThreshold: 16 });
+  const input = () => { lastInput = performance.now(); sendLCP(); };
+  addEventListener('pointerdown', input, true);
+  addEventListener('keydown', input, true);
+  // экран сменился: замеры прежнего уходят пачкой, «касание → экран» — у
+  // нового, если перед этим было нажатие (живое обновление — не касание)
+  document.body.addEventListener('htmx:after:swap', () => {
+    const now = screenNow();
+    if (!now || now === screen) return;
+    const touchedAt = lastInput;
+    if (inp) push('inp', inp, screen);
+    push('cls', cls, screen);
+    sendLCP();
+    screen = now; cls = 0; inp = 0;
+    // кадр с новым экраном нарисован — тогда и счёт, и пачка
+    requestAnimationFrame(() => setTimeout(() => {
+      if (touchedAt && performance.now() - touchedAt < 10000) push('tap', performance.now() - touchedAt, now);
+      lastInput = 0;
+      flush();
+    }, 0));
+  });
+  const leave = () => {
+    sendLCP();
+    if (inp) push('inp', inp, screen);
+    if (cls) push('cls', cls, screen);
+    cls = 0; inp = 0;
+    flush();
+  };
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
+  addEventListener('pagehide', leave);
+  sema.vitalsFlush = leave;
+})();

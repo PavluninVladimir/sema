@@ -673,8 +673,15 @@ func (s *Store) ClosedNotifications(limit int) ([]*Notification, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	return s.notificationsWhere(`state IN ('done', 'dismissed') ORDER BY updated DESC LIMIT ?`, limit)
+	return s.notificationsQuery(sqlClosedNotifications, limit)
 }
+
+// sqlClosedNotifications — «История»: только закрытые человеком или
+// источником, без заменённых, свежие первыми. Индекс назван явно: без
+// статистики SQLite брал индекс по state и сортировал всю историю на
+// каждом открытии экрана (ux-audit-fixes 9.2, держит план в тесте).
+var sqlClosedNotifications = `SELECT ` + notifCols + ` FROM notifications INDEXED BY idx_notifications_history
+	WHERE state IN ('done', 'dismissed') ORDER BY updated DESC LIMIT ?`
 
 // RecentlyClosedBy — записи, которые закрыл человек после since: экран
 // показывает на их месте строку «Закрыто · Вернуть» (ux-audit-fixes 7.5).
@@ -693,7 +700,11 @@ func (s *Store) ServerNotifications(limit int) ([]*Notification, error) {
 }
 
 func (s *Store) notificationsWhere(where string, args ...any) ([]*Notification, error) {
-	rows, err := s.db.Query(`SELECT `+notifCols+` FROM notifications WHERE `+where, args...)
+	return s.notificationsQuery(`SELECT `+notifCols+` FROM notifications WHERE `+where, args...)
+}
+
+func (s *Store) notificationsQuery(query string, args ...any) ([]*Notification, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

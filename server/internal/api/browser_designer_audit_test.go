@@ -57,3 +57,30 @@ func TestBrowserPhoneFirstScreen(t *testing.T) {
 		t.Error("под вкладкой «Машины» второй заголовок «Машины · N»")
 	}
 }
+
+// Замер с живой сессии (ux-audit-fixes 9.6): нажатие в меню открывает
+// экран, и в таблице появляется «касание → экран» этого экрана.
+func TestBrowserVitalsRecordedAfterNavigation(t *testing.T) {
+	uxSkip(t)
+	s, st := testServer(t)
+	ctx, done := navDesk(t, s)
+	defer done()
+	if err := chromedp.Run(ctx, chromedp.Click(`#menu .item[hx-get="/ui?screen=tasks"]`, chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, ctx, "tasks")
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		screens, err := st.VitalTapScreens(time.Now().Add(-time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if screens["tasks"] > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("после перехода замера «tasks» нет: %v", screens)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}

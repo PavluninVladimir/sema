@@ -64,6 +64,8 @@ type Server struct {
 	// индекс настроек для поиска, журнала и «Под рукой»: под своим замком, без
 	// данных запроса (settings_index.go)
 	index indexCache
+	// счётчики меню между переходами (menu_cache.go)
+	menu menuCache
 }
 
 // scriptRun — результат запуска скрипта для показа в интерфейсе.
@@ -113,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	// пуши в браузер: ключ для подписки и сама подписка. Всё под входом
 	mux.HandleFunc("POST "+cspReportPath, s.handleCSPReport)
+	mux.HandleFunc("POST "+vitalsPath, s.handleVitals)
 	mux.HandleFunc("GET /api/push/key", s.handlePushKey)
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
@@ -298,6 +301,9 @@ func (s *Server) executeSigned(r *http.Request, req actionRequest) (string, erro
 	req.origin, req.who = s.requestOrigin(r), s.auth.Identify(r).Who
 	req.ctx = r.Context()
 	redirect, err := s.execute(req)
+	// счётчики меню устарели: действие могло поменять ящики, полосу
+	// телефона, подключения — у этого сигналов хранилища нет
+	s.dropMenu()
 	st.SignChanges(метка, whoActs(s.auth.Identify(r)), editOrigin(req))
 	// после действия человека индекс настроек мог устареть: завели сервер,
 	// переименовали ящик, поменяли значение, которое поиск показывает
@@ -445,26 +451,31 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// счётчик узла «Почта» — по всем ящикам всегда: на «inbox@ящик» он
 	// показывал число одного ящика, на «Отправителях» — общее, и цифра в
 	// меню прыгала 16 → 48 от одного нажатия вкладки (13 сентября 2026)
-	badge := ""
-	if n, err := s.eng.Store().CountByStatus(store.StatusPending); err == nil && n > 0 {
-		badge = strconv.Itoa(n)
+	// счётчики меню — из кэша, пока ничего не изменилось (menu_cache.go);
+	// экраны чатов читают список заново
+	chatScreen := screenName == "ask" || screenName == allChatsScreen || strings.HasPrefix(screenName, "chat:")
+	md := s.menuDataFor(chatScreen || snapshot)
+	if chatScreen {
+		// разговор, открытый этим запросом, станет прочитанным — следующему
+		// экрану счётчик непрочитанных нужен свежий
+		defer s.dropMenu()
 	}
-	accounts := s.eng.Accounts()
+	badge := ""
+	if md.pending > 0 {
+		badge = strconv.Itoa(md.pending)
+	}
 	var boxes []Screen
-	if len(accounts) > 1 { // «Все ящики» имеет смысл, только когда их несколько
-		all := Screen{ID: "inbox", Title: "Все ящики", Icon: "tray.full", Tint: "grey"}
-		if n, err := s.eng.Store().CountByStatus(store.StatusPending); err == nil && n > 0 {
-			all.Badge = strconv.Itoa(n)
-		}
+	if len(md.boxes) > 1 { // «Все ящики» имеет смысл, только когда их несколько
+		all := Screen{ID: "inbox", Title: "Все ящики", Icon: "tray.full", Tint: "grey", Badge: badge}
 		boxes = append(boxes, all)
 	}
 	dots := mailboxDots
-	for i, a := range accounts {
-		буква, оттенок := accountTile(s.eng.MailConf(a.Name).Host)
-		b := Screen{ID: "inbox@" + a.Name, Title: a.Name, Dot: dots[i%len(dots)],
+	for i, a := range md.boxes {
+		буква, оттенок := accountTile(a.host)
+		b := Screen{ID: "inbox@" + a.name, Title: a.name, Dot: dots[i%len(dots)],
 			Tile: true, Initials: буква, Tint: оттенок}
-		if n, err := s.eng.Store().CountByStatusAccount(store.StatusPending, a.Name, nil); err == nil && n > 0 {
-			b.Badge = strconv.Itoa(n)
+		if a.pending > 0 {
+			b.Badge = strconv.Itoa(a.pending)
 		}
 		boxes = append(boxes, b)
 	}
@@ -480,7 +491,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		}
 		footer += " · " + s.eng.ActiveProvider()
 	}
-	if missing, total := s.eng.ArchiveProgress(); missing > 0 {
+	if missing, total := md.archMissing, md.archTotal; missing > 0 {
 		footer += fmt.Sprintf("\nАрхив писем · %d из %d", total-missing, total)
 	}
 	if done, total := s.eng.BackfillProgress(); total > 0 && done < total {
@@ -489,10 +500,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 
 	// уровень и счётчик уведомлений стоят в меню дважды (у «Чатов» и у
 	// «Уведомлений») и ещё раз значком приложения — считаются один раз
-	notifyLvl, notifyCnt := s.notifyLevel(), s.notifyBadge()
+	notifyLvl, notifyCnt := md.notifyLvl, md.notifyCnt
 	// список чатов — тоже один раз: он нужен и счётчику, и дереву разговоров
 	st := s.eng.Store()
-	allChats, chatsErr := st.Chats()
+	allChats, chatsErr := md.chats, md.chatsErr
 	if screenName == "ask" {
 		if chatsErr != nil {
 			return nil, chatsErr
@@ -530,7 +541,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 				// значит это и должно быть число непрочитанных разговоров.
 				// Сколько ждёт решения, говорит точка уровня и подпись
 				// самого разговора с Сёмой
-				Badge: s.unreadConversations(allChats), Level: notifyLvl, Children: s.chatScreens(screen, allChats, notifyLvl, !viewer.guest && !snapshot), Open: true,
+				Badge: s.unreadConversations(allChats), Level: notifyLvl, Children: s.chatScreens(screen, allChats, notifyLvl, !viewer.guest && !snapshot, md), Open: true,
 				// Адрес «ask» на широком экране открывает разговор из «Моих чатов».
 				NoSelf: true,
 				// новый чат — прямо из строки «Чатов»: кнопка жила над панелью
@@ -548,7 +559,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			// ящик один — «Все ящики» не рисуется, и строка «Обзор» стала бы
 			// двойником этого единственного ящика
 			{ID: "inbox", Title: "Почта", Icon: "envelope", Tint: "blue", Badge: badge, Children: boxes,
-				NoSelf: len(accounts) <= 1,
+				NoSelf: len(md.boxes) <= 1,
 				Words:  "почта письма ящик спам архив разбор"},
 			{ID: "files", Title: "Файлы", Icon: "doc", Tint: "grey", Divider: true, Words: "файлы вложения документы сканы чеки pdf"},
 			{ID: "tasks", Title: "Задачи", Icon: "clock", Tint: "blue", Group: "Сёма сам", Words: "задачи расписание воркеры сердцебиение очередь"},
@@ -577,10 +588,8 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 
 	// нижняя полоса телефона и чей это Сёма — в шапку меню
-	doc.PhoneTabs = barTabs(doc.Screens, s.eng.PhoneTabs(), screen)
-	if len(accounts) > 0 {
-		doc.Owner = accounts[0].Username
-	}
+	doc.PhoneTabs = barTabs(doc.Screens, md.phoneTabs, screen)
+	doc.Owner = md.owner
 	// число ждущих уведомлений для значка приложения: то же, что на пункте меню
 	doc.Wait = notifyCnt
 

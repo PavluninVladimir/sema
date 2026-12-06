@@ -243,6 +243,7 @@ func (s *Server) dropSettingsIndex() {
 func liveServer(eng *engine.Engine) *Server {
 	s := New(eng)
 	s.index.background = true
+	s.menu.on = true
 	time.AfterFunc(5*time.Second, func() {
 		s.index.mu.Lock()
 		s.scheduleIndexLocked(0)

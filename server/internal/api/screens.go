@@ -2548,8 +2548,7 @@ func nameInGroup(title string) string {
 // меню при каждом переходе между группами.
 // notifyLvl — уровень уведомлений, уже посчитанный меню. Список chats — общий
 // с соседями по меню: его элементы здесь не правятся.
-func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl string, owner bool) []Screen {
-	st := s.eng.Store()
+func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl string, owner bool, md *menuData) []Screen {
 	открыт, _ := strconv.ParseInt(strings.TrimPrefix(screen, "chat:"), 10, 64)
 	kids := map[int64][]*store.Chat{}
 	var roots []*store.Chat
@@ -2560,7 +2559,7 @@ func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl strin
 		}
 		roots = append(roots, c)
 	}
-	черновики := st.TGDraftCounts()
+	черновики := md.drafts
 	пункт := func(c *store.Chat, g string) Screen {
 		if c.Kind == store.ChatKindAssistant {
 			return Screen{ID: "chat:" + strconv.FormatInt(c.ID, 10), Title: c.Title, Level: notifyLvl,
@@ -2620,7 +2619,7 @@ func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl strin
 	for _, g := range chatChips {
 		if g == "WeChat" {
 			if owner {
-				if wechat := s.wechatMenu(); wechat != nil {
+				if wechat := md.wechat; wechat != nil {
 					out = append(out, *wechat)
 				}
 			}
