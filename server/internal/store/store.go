@@ -1024,24 +1024,6 @@ func (s *Store) Thread(normSubject string, limit int) ([]*Message, error) {
 	return out, rows.Err()
 }
 
-// KnownUIDs — UID всех писем, которые уже есть в базе (для глубокого разбора).
-func (s *Store) KnownUIDs(account string) (map[uint32]bool, error) {
-	rows, err := s.db.Query(`SELECT uid FROM messages WHERE account = ? OR account = ''`, account)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[uint32]bool{}
-	for rows.Next() {
-		var uid uint32
-		if err := rows.Scan(&uid); err != nil {
-			return nil, err
-		}
-		out[uid] = true
-	}
-	return out, rows.Err()
-}
-
 func (s *Store) KnownMessage(messageID string) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE message_id = ?`, messageID).Scan(&n)

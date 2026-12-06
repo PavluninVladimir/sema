@@ -60,6 +60,14 @@ func TestClientFoldersIMAP(t *testing.T) {
 	if err != nil || len(entries) != 2 || entries[0].UID <= entries[1].UID {
 		t.Fatalf("письма: %+v, %v", entries, err)
 	}
+	inboxValidity, uids, err := s.InboxUIDs()
+	if err != nil || inboxValidity != validity || len(uids) != 2 || uids[0] != imap.UID(entries[0].UID) {
+		t.Fatalf("позиции INBOX: %d, %v, %v", inboxValidity, uids, err)
+	}
+	headers, err := s.InboxEnvelopes(uids[:1])
+	if err != nil || len(headers) != 1 || headers[0].MessageID != entries[0].MessageID || headers[0].Snippet != "" {
+		t.Fatalf("конверт INBOX: %+v, %v", headers, err)
+	}
 	uid := entries[1].UID
 	if err := s.ChangeFolderFlag("INBOX", uid, validity, "star"); err != nil {
 		t.Fatal(err)
