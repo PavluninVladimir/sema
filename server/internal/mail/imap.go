@@ -133,21 +133,39 @@ func (s *Session) FetchInbox() ([]*Fetched, error) {
 	return s.FetchByUIDs(sr.AllUIDs())
 }
 
-// AllInboxUIDs — все UID писем в INBOX, от новых к старым.
-func (s *Session) AllInboxUIDs() ([]imap.UID, error) {
-	if _, err := s.c.Select("INBOX", nil).Wait(); err != nil {
-		return nil, fmt.Errorf("select INBOX: %w", err)
+// InboxUIDs возвращает поколение UID и список позиций во «Входящих».
+func (s *Session) InboxUIDs() (uint32, []imap.UID, error) {
+	selected, err := s.c.Select("INBOX", nil).Wait()
+	if err != nil {
+		return 0, nil, fmt.Errorf("select INBOX: %w", err)
 	}
 	sr, err := s.c.UIDSearch(&imap.SearchCriteria{}, nil).Wait()
 	if err != nil {
-		return nil, fmt.Errorf("search all: %w", err)
+		return 0, nil, fmt.Errorf("search all: %w", err)
 	}
 	uids := sr.AllUIDs()
-	// UID растут со временем — разворачиваем, чтобы идти от свежих
 	for i, j := 0, len(uids)-1; i < j; i, j = i+1, j-1 {
 		uids[i], uids[j] = uids[j], uids[i]
 	}
-	return uids, nil
+	return selected.UIDValidity, uids, nil
+}
+
+// InboxEnvelopes получает идентификаторы без текста и вложений. INBOX выбрана InboxUIDs.
+func (s *Session) InboxEnvelopes(uids []imap.UID) ([]*Fetched, error) {
+	if len(uids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true}).Collect()
+	if err != nil {
+		return nil, fmt.Errorf("fetch inbox envelopes: %w", err)
+	}
+	out := make([]*Fetched, 0, len(rows))
+	for _, row := range rows {
+		if row.Envelope != nil {
+			out = append(out, fetchedEnvelope(row))
+		}
+	}
+	return out, nil
 }
 
 // FetchByUIDs скачивает конверты и фрагменты тел; крупные наборы бьются на
@@ -185,32 +203,37 @@ func (s *Session) FetchByUIDs(uids []imap.UID) ([]*Fetched, error) {
 			if m.Envelope == nil {
 				continue
 			}
-			f := &Fetched{
-				UID:       uint32(m.UID),
-				MessageID: m.Envelope.MessageID,
-				Subject:   m.Envelope.Subject,
-				Date:      m.Envelope.Date,
-				Snippet:   cleanSnippet(string(m.FindBodySection(section))),
-			}
-			if len(m.Envelope.From) > 0 {
-				f.FromAddr = m.Envelope.From[0].Addr()
-				f.FromName = m.Envelope.From[0].Name
-			}
-			f.InReplyTo = cleanIDs(m.Envelope.InReplyTo)
-			f.To = addrList(m.Envelope.To)
-			f.Cc = addrList(m.Envelope.Cc)
-			if r := addrList(m.Envelope.ReplyTo); len(r) > 0 {
-				f.ReplyTo = r[0]
-			}
+			f := fetchedEnvelope(m)
+			f.Snippet = cleanSnippet(string(m.FindBodySection(section)))
 			f.Refs, f.ListUnsub = parseHeader(string(m.FindBodySection(header)))
-			if f.MessageID == "" {
-				// без Message-ID дедупликация невозможна — синтезируем стабильный ключ
-				f.MessageID = fmt.Sprintf("<sema-%d-%s>", f.UID, f.FromAddr)
-			}
 			out = append(out, f)
 		}
 	}
 	return out, nil
+}
+
+func fetchedEnvelope(m *imapclient.FetchMessageBuffer) *Fetched {
+	f := &Fetched{
+		UID:       uint32(m.UID),
+		MessageID: m.Envelope.MessageID,
+		Subject:   m.Envelope.Subject,
+		Date:      m.Envelope.Date,
+	}
+	if len(m.Envelope.From) > 0 {
+		f.FromAddr = m.Envelope.From[0].Addr()
+		f.FromName = m.Envelope.From[0].Name
+	}
+	f.InReplyTo = cleanIDs(m.Envelope.InReplyTo)
+	f.To = addrList(m.Envelope.To)
+	f.Cc = addrList(m.Envelope.Cc)
+	if r := addrList(m.Envelope.ReplyTo); len(r) > 0 {
+		f.ReplyTo = r[0]
+	}
+	if f.MessageID == "" {
+		// без Message-ID дедупликация невозможна — синтезируем стабильный ключ
+		f.MessageID = fmt.Sprintf("<sema-%d-%s>", f.UID, f.FromAddr)
+	}
+	return f
 }
 
 // addrList — список адресов конверта строками. Имена отбрасываем: в базе
