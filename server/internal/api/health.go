@@ -273,6 +273,8 @@ func (s *Server) buildHealth(doc *Document, filter string, limit int) error {
 	if len(cardRows) > 0 {
 		add(Component{Type: "cards", Children: cardRows})
 	}
+	add(Component{Type: "section", ID: slowRequestsPart, Title: "Долгие запросы",
+		Collapsed: true, Lazy: slowRequestsPart})
 	// проверка новой версии: выключена, пока человек не задал адрес и не
 	// включил задачу; здесь сказано, что уходит наружу и что ловят суммы
 	add(Component{Type: "form", ID: "update-check", Title: "Проверка новой версии",

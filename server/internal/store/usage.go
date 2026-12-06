@@ -6,6 +6,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -129,7 +130,7 @@ func (s *Store) AddUsage(r *UsageRow) error {
 // окна разной длины («сутки», «неделя», «с полуночи») расходятся на часы и не
 // путаются. Свежим ответ считается usageFresh; старше — экран получает
 // прежние цифры сразу, а пересчёт с началом из этого запроса идёт в фоне,
-// один на запись; дальше usageStale — считается на месте.
+// один на запись; дальше usageStale — считается на месте общим запросом.
 func (s *Store) UsageBy(field string, since time.Time, kind string) ([]*UsageSum, error) {
 	key := field + "|" + kind
 	s.usageMu.Lock()
@@ -150,13 +151,46 @@ func (s *Store) UsageBy(field string, since time.Time, kind string) ([]*UsageSum
 			return cached.sums, nil
 		}
 	}
-	s.usageMu.Unlock()
-	sums, err := s.usageBy(field, since, kind)
-	if err != nil {
-		return nil, err
+	var nearest *usageLoad
+	bestDistance := usageStale + time.Nanosecond
+	for _, pending := range s.usageLoads[key] {
+		if distance := pending.since.Sub(since).Abs(); distance < bestDistance {
+			nearest, bestDistance = pending, distance
+		}
 	}
-	s.keepUsage(key, since, since, sums)
-	return sums, nil
+	if nearest != nil {
+		s.usageMu.Unlock()
+		<-nearest.done
+		return nearest.sums, nearest.err
+	}
+	load := &usageLoad{since: since, done: make(chan struct{})}
+	if s.usageLoads == nil {
+		s.usageLoads = make(map[string][]*usageLoad)
+	}
+	s.usageLoads[key] = append(s.usageLoads[key], load)
+	s.usageMu.Unlock()
+
+	load.sums, load.err = s.usageBy(field, since, kind)
+	if load.err == nil {
+		s.keepUsage(key, since, since, load.sums)
+	}
+	s.usageMu.Lock()
+	pending := slices.DeleteFunc(s.usageLoads[key], func(other *usageLoad) bool { return other == load })
+	if len(pending) == 0 {
+		delete(s.usageLoads, key)
+	} else {
+		s.usageLoads[key] = pending
+	}
+	close(load.done)
+	s.usageMu.Unlock()
+	return load.sums, load.err
+}
+
+type usageLoad struct {
+	since time.Time
+	done  chan struct{}
+	sums  []*UsageSum
+	err   error
 }
 
 const (
@@ -169,10 +203,7 @@ const (
 func (s *Store) nearUsage(key string, since time.Time) int {
 	best, bestD := -1, usageStale+time.Nanosecond
 	for i, c := range s.usageCache[key] {
-		d := c.since.Sub(since)
-		if d < 0 {
-			d = -d
-		}
+		d := c.since.Sub(since).Abs()
 		if d < bestD {
 			best, bestD = i, d
 		}

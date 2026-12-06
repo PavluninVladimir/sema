@@ -873,8 +873,8 @@ const markupTemplate = `
         {{/* картинка — картинкой, а не рамкой: файл отдаётся с запретом
              встраивания, и в рамке человек видел «сайт не позволяет
              установить соединение» вместо своей картинки */}}
-        {{if .InlinePNG}}<span class="row-image"><img src="{{pngDataURL .InlinePNG}}" alt="{{.Title}}"></span>
-        {{else if .ImageURL}}<a class="row-image" href="{{.ImageURL}}" target="_blank" rel="noopener"><img src="{{.ImageURL}}" alt="{{if .Title}}{{.Title}}{{else if .Name}}{{.Name}}{{else}}Картинка{{end}}" loading="lazy"></a>{{end}}
+        {{if .InlinePNG}}<span class="row-image"><img src="{{pngDataURL .InlinePNG}}" alt="{{if .Title}}{{.Title}}{{else if .Name}}{{.Name}}{{else}}Изображение{{end}}"></span>
+        {{else if .ImageURL}}<a class="row-image" href="{{.ImageURL}}" target="_blank" rel="noopener"><img src="{{.ImageURL}}" alt="{{if .Title}}{{.Title}}{{else if .Name}}{{.Name}}{{else}}Открыть изображение{{end}}" loading="lazy"></a>{{end}}
         {{if .FrameURL}}
         {{/* письмо как есть: чужая разметка живёт в своём документе и в
              песочнице, а не в адресе Сёмы. Текстовый вариант лежит рядом

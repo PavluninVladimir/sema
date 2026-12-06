@@ -33,7 +33,8 @@ type Server struct {
 	live              liveConns // сколько проводов живого обновления держит каждая сессия
 	// порог медленного запроса, прочитанный не чаще раза в slowLimitTTL:
 	// настройка — тоже запрос к базе, а нужна она после каждого экрана
-	slowSQL slowLimit
+	slowSQL      slowLimit
+	slowRequests slowRequestQueue
 	// цвета областей памяти на время сборки экрана (areaPalette)
 	areaColorsMu  sync.Mutex
 	areaColorsMap map[string]string
@@ -165,6 +166,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(pprofPath, s.handlePprof)
 	mux.HandleFunc("GET /ui", s.handleWebUI)
 	mux.HandleFunc("POST /do", s.handleWebDo)
+	mux.HandleFunc("POST "+browserTimingPath, s.handleBrowserTiming)
 	mux.HandleFunc("POST /upload", s.handleWebUpload)
 	// оболочка (страница, стиль, htmx, работник) — из бинарника
 	// неизвестный путь под /api — честный отказ, а не оболочка: клиент,
@@ -623,7 +625,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 	var err error
 	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) {
-		if screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
+		manualMail := mail && (screenName == "inbox" || screenName == "senders" || screenName == purgedScreen ||
+			strings.HasPrefix(screenName, "senders~") || strings.HasPrefix(screenName, "msg:") ||
+			strings.HasPrefix(screenName, mailClientScreen) || strings.HasPrefix(screenName, "account-sync:"))
+		if !manualMail && screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
 			doc.Active = "setup"
 			return doc, s.buildSetup(doc)
 		}

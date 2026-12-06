@@ -18,15 +18,19 @@ import (
 	"testing"
 )
 
-// settingsDoor — функции хранилища, которым позволено менять таблицу
-// `settings`. Обе пишут журнал правок.
-var settingsDoor = map[string]bool{"setSetting": true, "DeleteSettingKey": true}
+// Прямой вызов writeSetting разрешён только писателям, которые ведут журнал.
+var settingsDoor = map[string]bool{"writeSetting": true, "DeleteSettingKey": true}
+var loggedSettingWriters = map[string]string{
+	"setSetting": "store.go", "DeleteSettingKey": "store.go",
+	"ApplyProviderRemoval": "provider_removal.go",
+}
 
 func TestOnlyDoorWritesSettings(t *testing.T) {
 	root := ".."
 	// SQL, меняющий таблицу настроек. Миграции заводят её саму (CREATE) —
 	// это не правка значения и журналу не нужно.
 	re := regexp.MustCompile(`(?i)(INSERT\s+INTO\s+settings|UPDATE\s+settings|DELETE\s+FROM\s+settings)\b`)
+	write := regexp.MustCompile(`\bwriteSetting\(`)
 	var outsiders []string
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -38,13 +42,14 @@ func TestOnlyDoorWritesSettings(t *testing.T) {
 		}
 		text := string(raw)
 		for i, line := range strings.Split(text, "\n") {
-			if !re.MatchString(line) {
+			rawSQL, writerCall := re.MatchString(line), write.MatchString(line)
+			if !rawSQL && !writerCall {
 				continue
 			}
-			if settingsDoor[funcAtLine(text, i)] {
-				continue
+			name := funcAtLine(text, i)
+			if (rawSQL && !settingsDoor[name]) || (writerCall && name != "writeSetting" && loggedSettingWriters[name] == "") {
+				outsiders = append(outsiders, path+":"+strconv.Itoa(i+1)+": "+strings.TrimSpace(line))
 			}
-			outsiders = append(outsiders, path+":"+strconv.Itoa(i+1)+": "+strings.TrimSpace(line))
 		}
 		return nil
 	})
@@ -62,15 +67,14 @@ func TestOnlyDoorWritesSettings(t *testing.T) {
 // перестала записывать. Одного списка мест мало — молчащая дверь
 // выглядит точно так же, как работающая.
 func TestDoorKeepsLog(t *testing.T) {
-	raw, err := os.ReadFile("store.go")
-	if err != nil {
-		t.Fatalf("store.go: %v", err)
-	}
-	text := string(raw)
-	for name := range settingsDoor {
-		body := funcBody(text, name)
+	for name, file := range loggedSettingWriters {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		body := funcBody(string(raw), name)
 		if body == "" {
-			t.Fatalf("функции %s в store.go больше нет: дверь переехала — перенесите и проверку", name)
+			t.Fatalf("функции %s в %s больше нет: дверь переехала — перенесите и проверку", name, file)
 		}
 		if !strings.Contains(body, "logSettingChange(") {
 			t.Fatalf("%s меняет настройку и не пишет журнал правок", name)

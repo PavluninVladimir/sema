@@ -33,6 +33,7 @@ const serverTimingHeader = "Server-Timing"
 
 type screenTiming struct {
 	start   time.Time
+	section string
 	menu    time.Duration // меню и подвал: одинаковы для всех экранов
 	menuSQL int           // запросов к базе на меню
 	action  time.Duration // само действие (у /do)
@@ -45,7 +46,7 @@ type timingKey struct{}
 
 // startTiming заводит счёт на запрос и кладёт его в контекст: сборка
 // экрана и writeWeb находят его там, а не в параметрах каждой функции.
-// Stop — в defer обработчика.
+// Подведение итогов в defer обработчика.
 func startTiming(r *http.Request) (*screenTiming, *http.Request) {
 	t := &screenTiming{start: time.Now(), sql: store.TraceSQL()}
 	return t, r.WithContext(context.WithValue(r.Context(), timingKey{}, t))
@@ -73,12 +74,18 @@ func (s *Server) slowSQLLimit() time.Duration {
 	return s.slowSQL.limit
 }
 
-// stopTiming — конец счёта запроса и строка в журнал сервера про самый
-// долгий запрос к базе, если он дольше порога. В строке — шаблон запроса
-// (значений в нём нет) и кто его позвал: этого хватает, чтобы найти место.
+// stopTiming записывает долгую сборку в историю «Здоровья». Самый долгий
+// запрос SQLite также попадает в журнал сервера, если превышен его порог.
 func (s *Server) stopTiming(t *screenTiming, r *http.Request) {
+	duration := time.Since(t.start).Milliseconds()
 	t.stop()
 	slow := t.sql.Slowest()
+	if t.section != "" && duration >= slowRequestWarnMS && r.Header.Get("X-Sema-Prefetch") != "1" {
+		s.recordSlowRequest(store.SlowRequest{At: time.Now(), Source: "server", Section: t.section, Method: r.Method,
+			TotalMS: duration, ServerMS: duration, SQLMS: t.sql.Stats().D.Milliseconds(), SQLMaxMS: slow.D.Milliseconds(),
+			ActionMS: t.action.Milliseconds(), MenuMS: t.menu.Milliseconds(), BuildMS: max(0, t.build-t.menu).Milliseconds(),
+			RenderMS: t.render.Milliseconds()})
+	}
 	if slow.D <= 0 {
 		return
 	}
@@ -115,6 +122,13 @@ func timingOf(r *http.Request) *screenTiming {
 func timedBy(t *screenTiming) screenOpt { return func(o *screenOptions) { o.timing = t } }
 
 func ms(d time.Duration) string { return fmt.Sprintf("%.1f", float64(d)/float64(time.Millisecond)) }
+
+func (t *screenTiming) writeHeader(w http.ResponseWriter) {
+	w.Header().Set(serverTimingHeader, t.header())
+	if t.section != "" {
+		w.Header().Set(timingSectionHeader, t.section)
+	}
+}
 
 // header — значение заголовка. Меню входит в сборку, но показывается
 // отдельно и из неё вычитается: «build» — то, что своё у экрана.

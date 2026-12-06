@@ -346,7 +346,7 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 	if info.HasConf && info.Conf.NeedKey {
 		created, set := s.eng.ProviderKeySet(info.Group)
 		row := Component{Type: "row", Layout: "wide", ID: "provkey-" + info.Group, Subtitle: "Ключ API",
-			Caption: "одним ключом работают все модели провайдера; значение не показывается — только заменяется"}
+			Caption: "одним ключом работают все модели провайдера. Значение скрыто"}
 		if info.Conf.Hint != "" {
 			row.Caption += " · " + info.Conf.Hint
 		}
@@ -392,20 +392,38 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 	}
 	if info.HasConf && info.Conf.Kind == "typesafe" {
 		s.providerJev(add)
-		return
+	} else {
+		s.providerModels(add, info, limit)
 	}
-	s.providerModels(add, info, limit)
 	if line := s.lastCheckLine(info.Group); line != "" {
 		add(Component{Type: "text", Style: "secondary", Text: line})
 	}
+	var danger []Component
+	if names, selection := s.eng.MissingProviderSelection(info.Group); len(names) > 0 {
+		confirm := "Удалить пропавшие модели «" + info.Group + "»? " + strings.Join(names, ", ") + "."
+		if roles := s.eng.RolesOnMissing(names); len(roles) > 0 {
+			confirm += " Затронутые роли: " + strings.Join(roles, ", ") + "."
+		}
+		danger = append(danger, Component{Type: "row", Layout: "wide", ID: "danger-remove-missing-provider-models",
+			Subtitle: "Пропавшие модели", Caption: "Нет в последнем каталоге · " + plural(len(names), "модель", "модели", "моделей"),
+			Actions: []Action{{Action: "remove_missing_provider_models", Target: info.Group + "|" + selection,
+				Label: "Удалить пропавшие модели", Style: "destructive", Confirm: confirm,
+				ConfirmOK: "Удалить пропавшие модели"}}})
+	}
 	if info.HasConf && len(info.Cards) > 0 {
-		add(Component{Type: "section", ID: "provider-danger", Title: "Опасное", Style: "danger", Children: []Component{{
+		danger = append(danger, Component{
 			Type: "row", Layout: "wide", ID: "danger-remove-models", Subtitle: "Отключить все модели",
 			Caption: "ключ останется, модели можно подключить снова одной кнопкой",
 			Actions: []Action{{Action: "remove_provider_models", Target: info.Group, Label: "Отключить…", Style: "destructive",
 				Confirm:   "Отключить все модели «" + info.Group + "»? Ключ останется, модели можно подключить снова одной кнопкой.",
-				ConfirmOK: "Отключить"}}}}})
+				ConfirmOK: "Отключить"}}})
 	}
+	danger = append(danger, Component{Type: "row", Layout: "wide", ID: "danger-remove-provider",
+		Subtitle: "Удалить провайдера", Caption: "Подключение, его модели и ключи будут удалены из Сёмы.",
+		Actions: []Action{{Action: "remove_provider", Target: info.Group, Label: "Удалить…", Style: "destructive",
+			Confirm:   "Удалить провайдера «" + info.Group + "» вместе с его моделями и сохранёнными ключами?",
+			ConfirmOK: "Удалить провайдера"}}})
+	add(Component{Type: "section", ID: "provider-danger", Title: "Опасное", Style: "danger", Children: danger})
 }
 
 // noKeyWhy — почему ключ не нужен: модель на своей машине или клиент по

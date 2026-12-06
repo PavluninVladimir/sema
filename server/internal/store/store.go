@@ -73,6 +73,7 @@ type Store struct {
 	// память сводок расхода: см. UsageBy
 	usageMu    sync.Mutex
 	usageCache map[string][]usageCacheEntry
+	usageLoads map[string][]*usageLoad
 
 	// база в обёртке: запросы попадают в счёт Server-Timing (sqltrace.go)
 	db countedDB
@@ -385,6 +386,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 	}
 	// журнал расхода и снимки процесса
 	if err := s.migrateUsage(); err != nil {
+		return err
+	}
+	if err := s.migrateSlowRequests(); err != nil {
 		return err
 	}
 	// скорость экрана с живых заходов (ux-audit-fixes 9.6)
@@ -1441,15 +1445,21 @@ func (s *Store) SetSetting(key, value string) error {
 	return s.setSetting(key, value, false)
 }
 
+func writeSetting(conn interface {
+	Exec(string, ...any) (sql.Result, error)
+}, key, value string) error {
+	_, err := conn.Exec(`
+INSERT INTO settings (key, value) VALUES (?, ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
 // setSetting — общая дверь. `секрет` ставит тот, кто заведомо кладёт
 // закрытое значение: без ключа шифрования `seal` отдаёт открытый текст, и
 // по виду такое значение от обычной настройки не отличить.
 func (s *Store) setSetting(key, value string, secret bool) error {
 	before := s.Setting(key, "")
-	_, err := s.db.Exec(`
-INSERT INTO settings (key, value) VALUES (?, ?)
-ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
-	if err != nil {
+	if err := writeSetting(s.db, key, value); err != nil {
 		return err
 	}
 	// версия растёт и на записи «того же самого»: два писателя одного

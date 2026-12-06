@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -138,5 +139,60 @@ func waitUsageRefresh(t *testing.T, st *Store) {
 			t.Fatal("фоновый пересчёт сводки не кончился")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestUsageBySharesConcurrentColdWindow(t *testing.T) {
+	st := testStore(t)
+	now := time.Now()
+	if err := st.AddUsage(&UsageRow{At: now.Add(-time.Hour), Consumer: "chat:1", Model: "test", OK: true}); err != nil {
+		t.Fatal(err)
+	}
+	st.db.SetMaxOpenConns(1)
+	conn, err := st.db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	const callers = 8
+	type result struct {
+		queries int
+		sums    []*UsageSum
+		err     error
+	}
+	results := make(chan result, callers)
+	ready := make(chan struct{}, callers)
+	for i := range callers {
+		go func() {
+			trace := TraceSQL()
+			ready <- struct{}{}
+			rows, err := st.UsageBy("consumer", now.Add(-30*24*time.Hour+time.Duration(i)*time.Second), "")
+			trace.Stop()
+			results <- result{trace.Stats().N, rows, err}
+		}()
+	}
+	for range callers {
+		<-ready
+	}
+	deadline := time.Now().Add(time.Second)
+	for st.db.Stats().WaitCount == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if st.db.Stats().WaitCount == 0 {
+		t.Fatal("пересчёт не дошёл до базы")
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	queries := 0
+	for range callers {
+		got := <-results
+		if got.err != nil || len(got.sums) != 1 || got.sums[0].Calls != 1 {
+			t.Fatalf("неверная сводка: %+v", got)
+		}
+		queries += got.queries
+	}
+	if queries != 1 {
+		t.Fatalf("запросов SQLite за один период: %d, ждали 1", queries)
 	}
 }

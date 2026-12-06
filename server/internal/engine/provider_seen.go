@@ -53,7 +53,10 @@ func (e *Engine) RememberCatalog(provider string, model []CatalogModel) error {
 // спрашивали ли вообще: «не спрашивали» и «провайдер ничего не отдал» —
 // разные вещи, и путать их значит объявить живые модели пропавшими.
 func (e *Engine) ProviderCatalog(provider string) (ProviderSeen, bool) {
-	raw := e.store.Setting(seenKey+provider, "")
+	return decodeProviderCatalog(e.store.Setting(seenKey+provider, ""))
+}
+
+func decodeProviderCatalog(raw string) (ProviderSeen, bool) {
 	if strings.TrimSpace(raw) == "" {
 		return ProviderSeen{}, false
 	}
@@ -72,6 +75,10 @@ func (e *Engine) GoneAtProvider(provider string) []string {
 	if !has {
 		return nil
 	}
+	return e.goneAtProvider(provider, v)
+}
+
+func (e *Engine) goneAtProvider(provider string, v ProviderSeen) []string {
 	live := map[string]bool{}
 	for _, id := range v.Names {
 		live[id] = true

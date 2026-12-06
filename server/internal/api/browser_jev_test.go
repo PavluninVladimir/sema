@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
@@ -56,5 +57,23 @@ func TestBrowserTypeSafeProviderWorkflow(t *testing.T) {
 		 document.querySelector('#feed select[name="mode"]')?.value === 'Тень'`)
 	if policy := s.eng.JevPolicy(); policy.Mode != engine.JevShadow || policy.DailyMicros != 1000 || policy.AttemptMicros != 100 {
 		t.Fatalf("режим и пределы не дошли до сервера: %+v", policy)
+	}
+
+	const remove = `#sec-provider-danger button[data-confirm]`
+	stnClick(t, ctx, remove)
+	workPoll(t, ctx, "подтверждение называет провайдера", `document.querySelector('dialog#confirm[open]')?.textContent.includes('TypeSafe')`)
+	workPoll(t, ctx, "фокус на отмене", `document.activeElement?.matches('dialog#confirm button.cancel')`)
+	if err := chromedp.Run(ctx, chromedp.KeyEvent(kb.Enter)); err != nil {
+		t.Fatal(err)
+	}
+	workPoll(t, ctx, "подтверждение закрыто", `!document.querySelector('dialog#confirm[open]')`)
+	if s.eng.ProviderKey(engine.TypeSafeProvider) != testKey {
+		t.Fatal("отмена удалила ключ")
+	}
+	stnClick(t, ctx, remove)
+	stnClick(t, ctx, `dialog#confirm button.primary.danger`)
+	waitScreen(t, ctx, modelsScreen+"~"+modelsTabProviders)
+	if s.eng.ProviderKey(engine.TypeSafeProvider) != "" || s.eng.JevPolicy().Mode != engine.JevOff {
+		t.Fatal("после удаления TypeSafe остался подключён")
 	}
 }

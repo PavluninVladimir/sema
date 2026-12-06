@@ -370,9 +370,7 @@ func TestBrowserModelsPhoneTable(t *testing.T) {
 			t.Errorf("%s на телефоне ездит вбок: %d при %d", screen, v.SW, v.CW)
 		}
 	}
-	// у списка моделей на телефоне видно поле поиска моделей над списком. Поле
-	// одно на экран — верхнее, в панели разделов («Один поиск на экран»), а
-	// не своё в полосе фильтров
+	// Поиск у списка один, в панели разделов над списком.
 	karkasOpen(t, ctx, modelsScreen+"~"+modelsTabList)
 	modelsPoll(t, ctx, "у списка на телефоне есть поле поиска", `(() => { const s = document.getElementById('search');
 	  const row = document.querySelector('#feed .row'); if (!s || !row) return false;

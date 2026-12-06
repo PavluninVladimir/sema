@@ -473,19 +473,24 @@ func (a *Auth) Identify(r *http.Request) Identity {
 		candidates = append(candidates, c.Value)
 	}
 	for _, v := range candidates {
-		switch {
-		case strings.HasPrefix(v, SessionPrefix):
+		sessionFormat := strings.HasPrefix(v, SessionPrefix)
+		if sessionFormat {
 			if se, ok := a.st.SessionByToken(v, SessionTTL); ok {
 				return Identity{Kind: "session", Who: fmt.Sprintf("session:%d", se.PasskeyID), Session: se}
 			}
-		case strings.HasPrefix(v, TokenPrefix):
+		}
+		// Префиксы пересекаются. Тип действующего пропуска подтверждает
+		// хранилище, чтобы отзыв токена завершал его живое соединение.
+		if strings.HasPrefix(v, TokenPrefix) {
 			if t, ok := a.st.TokenByValue(v); ok {
 				if !t.Revoked.IsZero() {
 					return Identity{Kind: "none", Who: "token:" + t.Name + " (отозван)"}
 				}
 				return Identity{Kind: "token", Who: "token:" + t.Name, Token: t}
 			}
-			return Identity{Kind: "none", Who: "token:неизвестный"}
+			if !sessionFormat {
+				return Identity{Kind: "none", Who: "token:неизвестный"}
+			}
 		}
 	}
 	if a.LocalOpen() && IsLocal(r) {
