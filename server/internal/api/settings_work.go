@@ -24,6 +24,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
 
 // Вкладки раздела. Первая без хвоста: адрес `settings:watch` ведёт туда же,
@@ -54,6 +56,7 @@ var workLiveParams = []settingParam{
 
 // workChatParams — поля вкладки «Чаты и ветки».
 var workChatParams = []settingParam{
+	{"script_retention", engine.ScriptRetentionKey, "срок хранения неиспользуемых скриптов"},
 	{"cmd_ttl", "chats.command_ttl_h", "срок чатов команд"},
 	{"nudge_after", "chats.nudge_after_min", "через сколько пинать чат"},
 	{"nudge_max", "chats.nudge_max", "пинков на чат"},
@@ -168,6 +171,16 @@ func (s *Server) buildWorkChats(doc *Document) error {
 		s.settingField("chats.nudge_max", "nudge_max", "Пинков на чат",
 			"0 — не пинать", "раз"),
 	}, Submit: &Action{Action: "set_chat_settings", Label: "Сохранить"}})
+
+	add(Component{Type: "form", ID: "script-retention", Title: "Скрипты", Style: formRows, Fields: []Field{
+		s.settingField(engine.ScriptRetentionKey, "script_retention", "Удалять скрипты без запусков через",
+			"0 выключает очистку. Сёма удаляет скрипты после проверенной копии на Яндекс.Диске. Скрипты с расписанием сохраняются.", "дней"),
+	}, Submit: &Action{Action: "set_chat_settings", Label: "Сохранить"}})
+	if report := s.eng.LastScriptCleanup(); len(report.IDs) > 0 {
+		add(Component{Type: "text", Style: "secondary", Text: fmt.Sprintf(
+			"Последняя очистка — удалено скриптов %d. Копия на Яндекс.Диске — %s. Код хранится в таблице scripts файла sema.db.",
+			len(report.IDs), report.Archive)})
+	}
 
 	add(Component{Type: "form", ID: "work-threads", Title: "Ветки", Style: formRows, Fields: []Field{
 		s.settingField("chats.thread_tail", "thread_tail", "Хвост родителя в ветке",

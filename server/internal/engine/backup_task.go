@@ -103,19 +103,18 @@ func (e *Engine) backupPass(ctx context.Context) string {
 	}
 	defer os.RemoveAll(tmp)
 
-	name := backupNameHead + time.Now().Format("2006-01-02-1504") + ".tgz"
+	now := time.Now()
+	name := fmt.Sprintf("%s%s-%09d.tgz", backupNameHead, now.Format("2006-01-02-150405"), now.Nanosecond())
 	path := filepath.Join(tmp, name)
 	if err := backup.Make(e.conf, path, !e.BackupWithFiles()); err != nil {
 		e.sayAboutBackup("Копия не снялась", err.Error(), "alert")
 		return "не снялась: " + err.Error()
 	}
 	// самоосмотр до выгрузки: непроверенную копию везти незачем
-	if _, dir, err := backup.Inspect(path, os.Getenv(e.conf.KeyEnv), tmp); err != nil {
-		_ = os.RemoveAll(dir)
+	inspection, verifiedDir, err := backup.Inspect(path, os.Getenv(e.conf.KeyEnv), tmp)
+	if err != nil {
 		e.sayAboutBackup("Копия не прошла проверку", err.Error(), "alert")
 		return "не прошла проверку: " + err.Error()
-	} else {
-		_ = os.RemoveAll(dir)
 	}
 
 	size := backupFileSize(path)
@@ -126,6 +125,11 @@ func (e *Engine) backupPass(ctx context.Context) string {
 	if err != nil {
 		e.sayAboutBackup("Копия не уехала на Диск", err.Error(), "alert")
 		return "не уехала: " + err.Error()
+	}
+	if len(inspection.Troubles) == 0 {
+		result += e.cleanupBackedUpScripts(ctx, api, verifiedDir, folderAPI+"/"+name, amountNearby(path))
+	} else {
+		result += " · очистка скриптов пропущена: замечания при проверке копии"
 	}
 	if removed := e.removeOldAPI(ctx, api, folderAPI); removed > 0 {
 		result += fmt.Sprintf(" · убрано старых %d", removed)

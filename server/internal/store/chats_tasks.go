@@ -475,11 +475,17 @@ type Task struct {
 func (s *Store) CreateTask(t *Task) error {
 	res, err := s.db.Exec(`
 INSERT INTO tasks (title, prompt, kind, schedule, enabled, once, chat_id, system, after_id, root, sort, script_id, origin, ref)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+WHERE ? = 0 OR EXISTS (SELECT 1 FROM scripts WHERE id = ?)`,
 		t.Title, t.Prompt, t.Kind, t.Schedule, boolInt(t.Enabled), boolInt(t.Once), t.ChatID,
-		t.System, t.AfterID, boolInt(t.Root), t.Sort, t.ScriptID, t.Origin, t.Ref)
+		t.System, t.AfterID, boolInt(t.Root), t.Sort, t.ScriptID, t.Origin, t.Ref, t.ScriptID, t.ScriptID)
 	if err != nil {
 		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return fmt.Errorf("скрипта %d больше нет", t.ScriptID)
 	}
 	t.ID, _ = res.LastInsertId()
 	s.touch(ScreenTasks)
