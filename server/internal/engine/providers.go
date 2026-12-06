@@ -456,20 +456,6 @@ func (e *Engine) ProviderModelNames(name string) []string {
 	return out
 }
 
-// RemoveProviderModels — отключить разом все модели провайдера. Ключ при
-// этом остаётся: человек выключает модели, а не забывает провайдера.
-func (e *Engine) RemoveProviderModels(name string) (int, error) {
-	names := e.ProviderModelNames(name)
-	removed := 0
-	for _, n := range names {
-		if err := e.RemoveModel(n); err != nil {
-			return removed, err
-		}
-		removed++
-	}
-	return removed, nil
-}
-
 // ProviderSearchOn — есть ли у провайдера хоть одна модель с поиском.
 // По нему кнопка называется честно: «выключить» или «включить у всех».
 func (e *Engine) ProviderSearchOn(name string) bool {

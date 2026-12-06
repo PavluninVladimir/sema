@@ -5,7 +5,7 @@ package engine
 // решения пропадают молча — это та же потеря, что и упавшая задача.
 //
 // Поэтому переполненная сводка не обрезается, а сворачивается: старая
-// половина уходит в память отдельной записью, в сводке остаётся строка о
+// половина уходит в память одной или несколькими записями, в сводке остаётся строка о
 // том, что было раньше. Свёртка идёт очередью: она стоит вызова модели.
 
 import (
@@ -14,6 +14,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"github.com/PavluninVladimir/sema/server/internal/store"
@@ -48,7 +49,7 @@ func (e *Engine) noteAndFold(sid int64, text string) error {
 }
 
 const foldPrompt = `Сожми начало рабочей сессии в 2–4 предложения по-русски: что делали и к чему пришли.
-Только суть: решения, находки, что сломалось и как починили. Без воды и без пересказа реплик.
+Только суть: решения, находки, что сломалось и как починили. Максимум %d символов.
 
 %s`
 
@@ -82,9 +83,10 @@ func (e *Engine) handleSessionFold(ctx context.Context, w *store.WorkItem) error
 	if _, err := e.store.OutsideStarted(key); err != nil {
 		return err
 	}
+	limit := e.MemorySetting(memMaxChars)
 	short := e.store.OutsideNote(key)
 	if short == "" {
-		answer, _, err := e.askMemory(llm.WithConsumer(ctx, "core:memory"), fmt.Sprintf(foldPrompt, head))
+		answer, _, err := e.askMemory(llm.WithConsumer(ctx, "core:memory"), fmt.Sprintf(foldPrompt, limit, head))
 		if err != nil {
 			return err // очередь повторит: терять начало нельзя
 		}
@@ -99,13 +101,40 @@ func (e *Engine) handleSessionFold(ctx context.Context, w *store.WorkItem) error
 		}
 	}
 	consumer, cerr := e.store.MemoryConsumerByID(s.ConsumerID)
-	if cerr == nil && consumer != nil && !e.sessionHasMemory(sid, short) {
+	if cerr == nil && consumer != nil {
 		o := Origin{Consumer: consumer, SessionID: sid}
-		if _, err := e.Remember(ctx, o, MemoryRecord{
-			Kind: store.MemFact, Area: firstArea(consumer.Areas), Text: short,
-			Model: e.Role(RoleMemory).Model,
-		}); err != nil {
-			return fmt.Errorf("свёртка сессии %d не записалась в память: %w", sid, err) // повторим, голову не терять
+		remaining := []rune(short)
+		// Проверяем ответ целиком перед разбиением: граница могла бы
+		// разрезать секрет так, что отдельные части не совпадут с маской.
+		if len(remaining) > limit {
+			if mask := e.secretMask(short); mask != "" {
+				return fmt.Errorf("свёртка похожа на секрет (%s) и не сохраняется", mask)
+			}
+		}
+		area, model := firstArea(consumer.Areas), e.Role(RoleMemory).Model
+		for len(remaining) > 0 {
+			end := min(limit, len(remaining))
+			if end < len(remaining) {
+				for i := end; i > end/2; i-- {
+					if unicode.IsSpace(remaining[i-1]) {
+						end = i
+						break
+					}
+				}
+			}
+			part := strings.TrimSpace(string(remaining[:end]))
+			remaining = remaining[end:]
+			if part == "" || e.sessionHasMemory(sid, part) {
+				continue
+			}
+			if _, err := e.Remember(ctx, o, MemoryRecord{Kind: store.MemFact, Area: area, Text: part, Model: model}); err != nil {
+				return fmt.Errorf("свёртка сессии %d не записалась в память: %w", sid, err)
+			}
+		}
+		// Модель могла вернуть текст длиннее исходного начала сводки.
+		// Полный ответ уже сохранён отдельными записями.
+		if len([]rune(short)) >= len([]rune(head)) {
+			short = clip(short, limit) + " · продолжение в памяти"
 		}
 	}
 	folded := foldedMarkPrefix + short + "\n" + tail
@@ -113,7 +142,7 @@ func (e *Engine) handleSessionFold(ctx context.Context, w *store.WorkItem) error
 		return err
 	}
 	_ = e.store.ForgetOutside(key) // сводка заменена — следующая свёртка сессии пойдёт с чистого ключа
-	log.Printf("память: сводка сессии %d свёрнута — начало ушло в память записью", sid)
+	log.Printf("память: сводка сессии %d свёрнута — начало сохранено в памяти", sid)
 	return nil
 }
 

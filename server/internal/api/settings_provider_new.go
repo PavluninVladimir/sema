@@ -83,7 +83,7 @@ func (s *Server) buildProviderNew(doc *Document) error {
 		{Type: "picker", Name: "provider", Label: "Провайдер", Hint: hint,
 			Value: cat.Provider, Options: s.eng.ProviderNamesList()},
 		{Type: "secure", Name: "key", Label: "Ключ",
-			Hint: "сохранится зашифрованным; посмотреть его потом нельзя — только заменить"},
+			Hint: "При повторном подключении оставьте поле пустым, чтобы использовать сохранённый ключ"},
 	}, Submit: &Action{Action: "load_catalog", Label: "Подключить и получить список", Style: "primary"}})
 	if cat.Err != "" {
 		add(Component{Type: "text", Style: "secondary", Text: "Провайдер: " + cat.Err})

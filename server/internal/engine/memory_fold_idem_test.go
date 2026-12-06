@@ -70,3 +70,45 @@ func TestFoldIdempotentAfterFailure(t *testing.T) {
 		t.Fatal("сводка после повтора не свёрнута")
 	}
 }
+
+func TestSessionFoldRetriesOversizeCachedAnswer(t *testing.T) {
+	fp := &fakeProvider{answer: "этот ответ запрашивать не нужно"}
+	e, st := newTestEngine(t, "модель", fp)
+	c, err := st.MemoryConsumer(store.ConsumerChat, "Сёма", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, err := st.StartMemorySession(c.ID, "проба", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := strings.Repeat("ранние решения и действия\n", 280)
+	if err := st.SetSessionSummary(sid, summary); err != nil {
+		t.Fatal(err)
+	}
+	ref := strconv.FormatInt(sid, 10)
+	key := "fold:" + ref
+	first := strings.Repeat("а", e.MemorySetting(memMaxChars))
+	second := strings.Repeat("б", 544)
+	if _, err := st.OutsideStarted(key); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.NoteForAction(key, first+second); err != nil {
+		t.Fatal(err)
+	}
+	work := &store.WorkItem{Kind: WorkSessionFold, Ref: ref}
+	if err := e.handleSessionFold(t.Context(), work); err != nil {
+		t.Fatalf("повтор свёртки использует сохранённый ответ длиной 2044: %v", err)
+	}
+	got, err := st.MemoriesBySession(sid)
+	if err != nil || len(got) != 2 || got[0].Text != first || got[1].Text != second {
+		t.Fatalf("свёртка сохранилась не целиком: записей %d, ошибка %v", len(got), err)
+	}
+	updated, err := st.MemorySession(sid)
+	if err != nil || !strings.HasPrefix(updated.Summary, foldedMarkPrefix) || len([]rune(updated.Summary)) >= len([]rune(summary)) {
+		t.Fatalf("сводка не стала короче: %v", err)
+	}
+	if fp.calls != 0 || st.OutsideNote(key) != "" {
+		t.Fatal("повтор заново вызвал модель или не завершил свёртку")
+	}
+}
