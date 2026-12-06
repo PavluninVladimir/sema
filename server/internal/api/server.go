@@ -609,7 +609,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 	var err error
 	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) {
-		if screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
+		manualMail := mail && (screenName == "inbox" || screenName == "senders" || screenName == purgedScreen ||
+			strings.HasPrefix(screenName, "senders~") || strings.HasPrefix(screenName, "msg:") ||
+			strings.HasPrefix(screenName, mailClientScreen) || strings.HasPrefix(screenName, "account-sync:"))
+		if !manualMail && screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
 			doc.Active = "setup"
 			return doc, s.buildSetup(doc)
 		}

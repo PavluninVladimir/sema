@@ -2594,6 +2594,9 @@ body.waiting::after {
 }
 .field.setting .hint.setting-hint.open { display: block; }
 .field.setting .hint.setting-hint:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+@media (max-width: 720px) {
+  .field.setting .hint.setting-hint { min-height: 24px; }
+}
 .setting-control {
   grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: 8px;
   justify-self: end; flex-wrap: wrap; justify-content: flex-end; min-width: 0;

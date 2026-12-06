@@ -509,10 +509,9 @@ sema.confirm = (text, okLabel, danger) => new Promise((resolve) => {
   cancelBtn.onclick = () => finish(false);
   win.onkeydown = (ev) => {
     if (ev.key === 'Escape') finish(false);
-    if (ev.key === 'Enter') finish(true);
   };
   win.showModal();
-  ok.focus();
+  (danger ? cancelBtn : ok).focus();
 });
 
 // окно вопроса: <dialog> строится один раз и живёт вне подменяемого окна.
@@ -1316,6 +1315,10 @@ const phone = () => window.matchMedia('(max-width: 720px)').matches;
     if (sema.prefetchDrop) sema.prefetchDrop();
     const el = document.getElementById('screen');
     if (!el) return;
+    // Переход пользователя уже запрошен или ожидает popstate. Его ответ
+    // соберётся для новой ширины, когда запрос отправится после смены окна.
+    const wanted = screenFromHash();
+    if (sema.windowBusy() || (wanted && wanted !== screenNow())) return;
     // у настроек на узком и на широком экране разные документы целиком —
     // колонка разделов и поиск в ней или «‹ Настройки» над заголовком, —
     // а перечитывание экрана подменяет только ленту. Поэтому окно

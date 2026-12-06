@@ -346,7 +346,7 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 	if info.HasConf && info.Conf.NeedKey {
 		created, set := s.eng.ProviderKeySet(info.Group)
 		row := Component{Type: "row", Layout: "wide", ID: "provkey-" + info.Group, Subtitle: "Ключ API",
-			Caption: "одним ключом работают все модели провайдера; значение не показывается — только заменяется"}
+			Caption: "одним ключом работают все модели провайдера. Значение скрыто"}
 		if info.Conf.Hint != "" {
 			row.Caption += " · " + info.Conf.Hint
 		}
@@ -392,20 +392,27 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 	}
 	if info.HasConf && info.Conf.Kind == "typesafe" {
 		s.providerJev(add)
-		return
+	} else {
+		s.providerModels(add, info, limit)
 	}
-	s.providerModels(add, info, limit)
 	if line := s.lastCheckLine(info.Group); line != "" {
 		add(Component{Type: "text", Style: "secondary", Text: line})
 	}
+	var danger []Component
 	if info.HasConf && len(info.Cards) > 0 {
-		add(Component{Type: "section", ID: "provider-danger", Title: "Опасное", Style: "danger", Children: []Component{{
+		danger = append(danger, Component{
 			Type: "row", Layout: "wide", ID: "danger-remove-models", Subtitle: "Отключить все модели",
 			Caption: "ключ останется, модели можно подключить снова одной кнопкой",
 			Actions: []Action{{Action: "remove_provider_models", Target: info.Group, Label: "Отключить…", Style: "destructive",
 				Confirm:   "Отключить все модели «" + info.Group + "»? Ключ останется, модели можно подключить снова одной кнопкой.",
-				ConfirmOK: "Отключить"}}}}})
+				ConfirmOK: "Отключить"}}})
 	}
+	danger = append(danger, Component{Type: "row", Layout: "wide", ID: "danger-remove-provider",
+		Subtitle: "Удалить провайдера", Caption: "Подключение, его модели и ключи будут удалены из Сёмы.",
+		Actions: []Action{{Action: "remove_provider", Target: info.Group, Label: "Удалить…", Style: "destructive",
+			Confirm:   "Удалить провайдера «" + info.Group + "» вместе с его моделями и сохранёнными ключами?",
+			ConfirmOK: "Удалить провайдера"}}})
+	add(Component{Type: "section", ID: "provider-danger", Title: "Опасное", Style: "danger", Children: danger})
 }
 
 // noKeyWhy — почему ключ не нужен: модель на своей машине или клиент по

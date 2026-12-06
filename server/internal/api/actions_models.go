@@ -299,6 +299,16 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		s.lastCheck = fmt.Sprintf("%s: отключено моделей %d · ключ остался", req.Target, n)
 		s.mu.Unlock()
 		return "", nil
+	case "remove_provider":
+		if err := s.eng.RemoveProviderConnection(req.Target); err != nil {
+			return "", err
+		}
+		s.mu.Lock()
+		if s.catalog.Provider == req.Target {
+			s.catalog = catalogState{}
+		}
+		s.mu.Unlock()
+		return modelsScreen + "~" + modelsTabProviders, nil
 	case "toggle_provider_search":
 		on := !s.eng.ProviderSearchOn(req.Target)
 		n, err := s.eng.SetProviderSearch(req.Target, on)

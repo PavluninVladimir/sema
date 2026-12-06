@@ -111,14 +111,22 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 		// свёрнутой группе меню
 		к, отмена := context.WithTimeout(ctx, 10*time.Second)
 		defer отмена()
-		return chromedp.Run(к, chromedp.Click(куда, chromedp.BySearch))
+		click := func() error {
+			return chromedp.Run(к, chromedp.Click(куда, chromedp.BySearch, chromedp.NodeVisible))
+		}
+		err := click()
+		if err != nil && strings.Contains(err.Error(), "Could not find node with given id") {
+			// Между выбором узла и нажатием меню успело обновиться.
+			return click()
+		}
+		return err
 	}
-	шаг := func(что, куда, screen, where, name string) {
+	шаг := func(что, куда, screen, where, name string) bool {
 		t.Helper()
 		начало := time.Now()
 		if err := нажать(куда); err != nil {
 			t.Errorf("%s · %s: нажать не вышло: %v", окно, что, err)
-			return
+			return false
 		}
 		var ок bool
 		if err := chromedp.Run(ctx, chromedp.Poll(
@@ -127,7 +135,7 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 			var after string
 			_ = chromedp.Run(ctx, chromedp.Evaluate(`(document.getElementById('screen')||{dataset:{}}).dataset.screen||''`, &after))
 			t.Errorf("%s · %s: ждали экран %q, открыт %q (%v)", окно, что, screen, after, err)
-			return
+			return false
 		}
 		мс := int(time.Since(начало).Milliseconds())
 		var хэшОк bool
@@ -155,26 +163,50 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 		case мс > transitionWarnMs:
 			t.Logf("%s · %s: переход %d мс — дольше полсекунды", окно, что, мс)
 		}
+		return true
 	}
 
 	// ---- основные пункты меню ----
 	пункты := []struct{ экран, имя string }{
-		{"notifications", "Уведомления"}, {"ask", "Чаты"}, {"files", "Файлы"}, {"tasks", "Задачи"},
+		{"notifications", "Уведомления"}, {"ask", "Чаты"}, {"files", "Файлы"}, {"tasks", "Задачи"}, {"calendar", "Календарь"},
 		{"scripts", "Скрипты"}, {"modules", "Модули"}, {"memory", "Память"}, {"health", "Здоровье"},
 		// у «Почты» с одним ящиком своей строки нет (она была бы двойником
 		// ящика): почта открывается самим ящиком
 		{"settings", "Настройки"}, {"inbox@проба", "Почта"},
 	}
+	открытьМеню := func() {
+		t.Helper()
+		const открыто = `document.getElementById('menu').classList.contains('open-sheet')`
+		var ужеОткрыто bool
+		if err := chromedp.Run(ctx, chromedp.Evaluate(открыто, &ужеОткрыто)); err != nil {
+			t.Fatal(err)
+		}
+		if ужеОткрыто {
+			return
+		}
+		if err := нажать(`//*[@id='tabbar']//button[@data-panel='menu']`); err != nil {
+			t.Fatalf("телефон: открыть меню: %v", err)
+		}
+		if err := chromedp.Run(ctx, chromedp.Poll(открыто, nil, chromedp.WithPollingTimeout(5*time.Second))); err != nil {
+			t.Fatalf("телефон: меню не открылось: %v", err)
+		}
+	}
 	for _, п := range пункты {
 		if телефон {
-			// меню на телефоне — шторка; открываем её кнопкой нижней полосы
-			if err := нажать(`//*[@id='tabbar']//button[@data-panel='menu']`); err != nil {
-				t.Fatalf("телефон: открыть меню: %v", err)
+			var вПолосе bool
+			адрес := п.экран
+			if strings.HasPrefix(адрес, "inbox@") {
+				адрес = "inbox"
 			}
-			if err := chromedp.Run(ctx, chromedp.Poll(`document.getElementById('menu').classList.contains('open-sheet')`, nil,
-				chromedp.WithPollingTimeout(5*time.Second))); err != nil {
-				t.Fatalf("телефон: меню не открылось: %v", err)
+			selector := `#tabbar button[hx-get="/ui?screen=` + адрес + `"]`
+			if err := chromedp.Run(ctx, chromedp.Evaluate(`!!document.querySelector(`+jsString(selector)+`)`, &вПолосе)); err != nil {
+				t.Fatal(err)
 			}
+			if вПолосе {
+				шаг("нижняя полоса → "+п.имя, `//*[@id='tabbar']//button[@hx-get='/ui?screen=`+адрес+`']`, адрес, "", "")
+				continue
+			}
+			открытьМеню()
 		}
 		// пункт может лежать в свёрнутой группе («Настройки» — узел с
 		// детьми): раскрываем её нажатием на заголовок группы, как человек
@@ -195,17 +227,20 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 
 	// Все группы и их разделы доступны из общего каркаса.
 	if телефон {
-		if err := нажать(`//*[@id='tabbar']//button[@data-panel='menu']`); err != nil {
-			t.Fatalf("телефон: открыть меню: %v", err)
-		}
+		открытьМеню()
 	}
-	шаг("меню → Настройки", `//*[@id='menu']//*[contains(@class,'item') and @hx-get='/ui?screen=settings']`, settingsRoot, "", "")
+	if !шаг("меню → Настройки", `//*[@id='menu']//*[contains(@class,'item') and @hx-get='/ui?screen=settings']`, settingsRoot, "", "") {
+		return меры
+	}
 	for _, group := range settingsGroups {
-		шаг("группа "+group.Name, sectionOf(group.Name), group.ID, sectionSelected, group.Name)
+		if !шаг("группа "+group.Name, sectionOf(group.Name), group.ID, sectionSelected, group.Name) {
+			continue
+		}
 		for _, screen := range group.sections() {
 			name := sectionTitle[screen]
-			шаг("каталог → "+name, catalogOf(screen), screen, sectionSelected, group.Name)
-			шаг(name+" → назад", `//nav[contains(@class,'crumbs')]//button[contains(@class,'crumb')]`, group.ID, sectionSelected, group.Name)
+			if шаг("каталог → "+name, catalogOf(screen), screen, sectionSelected, group.Name) {
+				шаг(name+" → назад", `//nav[contains(@class,'crumbs')]//button[contains(@class,'crumb')]`, group.ID, sectionSelected, group.Name)
+			}
 		}
 	}
 
