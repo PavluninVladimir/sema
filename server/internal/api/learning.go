@@ -112,19 +112,25 @@ func (s *Server) buildLearning(doc *Document) error {
 	}
 
 	// пределы
-	learn, judge := "off", "off"
+	learn, judge, jev := "off", "off", "off"
 	if eng.LearnOn() {
 		learn = "on"
 	}
 	if eng.LearnJudgeOn() {
 		judge = "on"
 	}
+	if eng.LearnJevOn() {
+		jev = "on"
+	}
 	add(Component{Type: "section", Title: "Пределы", Children: []Component{
 		{Type: "row", Layout: "wide", ID: "learn-on", Subtitle: "Учиться из законченных работ", Toggle: learn,
-			Caption: "черновик рождается только после удачного и непростого дела",
+			Caption: "черновики из закрытых вопросов и поручений с несколькими выполненными шагами",
 			Actions: []Action{{Action: "toggle_learn", Label: "toggle"}}},
+		{Type: "row", Layout: "wide", ID: "learn-jev", Subtitle: "Оценивать черновики через Jev", Toggle: jev,
+			Caption: "TypeSafe получает текст черновика обычного класса. Используются настроенные лимиты Jev.",
+			Actions: []Action{{Action: "toggle_learn_jev", Label: "toggle"}}, key: engine.LearnJevKey},
 		{Type: "row", Layout: "wide", ID: "learn-judge", Subtitle: "Спрашивать судью на другой модели", Toggle: judge,
-			Caption: "советует принять или нет; решение всё равно ваше",
+			Caption: "даёт свою оценку, когда Jev выключен или не дал ответа",
 			Actions: []Action{{Action: "toggle_learn_judge", Label: "toggle"}}},
 	}})
 	// пороги — «Тонкая настройка» экрана (settings_rare.go)
@@ -179,6 +185,8 @@ func (s *Server) learningActions(req actionRequest) (string, error) {
 	switch req.Action {
 	case "toggle_learn":
 		return learningScreen, s.eng.SetLearnOn(!s.eng.LearnOn())
+	case "toggle_learn_jev":
+		return learningScreen, s.eng.SetLearnJev(!s.eng.LearnJevOn())
 	case "toggle_learn_judge":
 		return learningScreen, s.eng.SetLearnJudge(!s.eng.LearnJudgeOn())
 	case "set_learn_limits":

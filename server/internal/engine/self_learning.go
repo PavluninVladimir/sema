@@ -105,9 +105,7 @@ func (e *Engine) learnFromChat(chatID int64, summary string) {
 	if !e.LearnOn() {
 		return
 	}
-	since := time.Now().AddDate(0, 0, -1).Format(time.RFC3339)
-	if n := e.store.CountDrafts(store.DraftOpen, since) + e.store.CountDrafts(store.DraftAccepted, since); n >= e.LearnMaxPerDay() {
-		log.Printf("развитие: за сутки уже %d предложений, чат %d не разбираю", n, chatID)
+	if !e.learningHasRoom() {
 		return
 	}
 	msgs, err := e.store.ChatMsgs(chatID, 200)
@@ -120,6 +118,35 @@ func (e *Engine) learnFromChat(chatID int64, summary string) {
 	}
 	log.Printf("развитие: чат %d набрал %d очков (%s) — ставлю разбор в очередь", chatID, score, why)
 	_ = e.store.Enqueue(WorkSkillLearn, strconv.FormatInt(chatID, 10), why, 3)
+}
+
+const assignmentLearningPrefix = "assignment:"
+
+func (e *Engine) learningHasRoom() bool {
+	since := time.Now().AddDate(0, 0, -1).Format(time.RFC3339)
+	n := e.store.CountDrafts(store.DraftOpen, since) + e.store.CountDrafts(store.DraftAccepted, since)
+	return n < e.LearnMaxPerDay()
+}
+
+func assignmentLearningReady(a *store.Assignment) bool {
+	if a.State != store.AssignDone || len(a.Steps) < 2 {
+		return false
+	}
+	for _, step := range a.Steps {
+		if step.State != store.StepDone {
+			return false
+		}
+	}
+	return true
+}
+
+func (e *Engine) learnFromAssignment(a *store.Assignment) {
+	if !e.LearnOn() || !assignmentLearningReady(a) {
+		return
+	}
+	if err := e.store.Enqueue(WorkSkillLearn, assignmentLearningPrefix+strconv.FormatInt(a.ID, 10), "", 3); err != nil {
+		log.Printf("развитие: не поставил поручение %d в очередь: %v", a.ID, err)
+	}
 }
 
 // rememberLesson — урок из закрытого вопроса. Связь со скиллом видна по
@@ -184,6 +211,25 @@ when: <одна строка: когда применять>
 
 // handleSkillLearn — работа очереди: разобрать законченный чат.
 func (e *Engine) handleSkillLearn(ctx context.Context, w *store.WorkItem) error {
+	if !e.LearnOn() || !e.learningHasRoom() {
+		return nil
+	}
+	if ref, isAssignment := strings.CutPrefix(w.Ref, assignmentLearningPrefix); isAssignment {
+		id, err := strconv.ParseInt(ref, 10, 64)
+		if err != nil {
+			return nil
+		}
+		a, ok := e.store.Assignment(id)
+		if !ok || !assignmentLearningReady(a) {
+			return nil
+		}
+		var evidence strings.Builder
+		fmt.Fprintf(&evidence, "Завершённое поручение: %s\nИтог: %s\n", clip(a.Goal, 300), clip(a.Summary, 500))
+		for _, step := range a.Steps {
+			fmt.Fprintf(&evidence, "%d. %s — %s\n", step.N, clip(step.Text, 300), clip(step.Result, 400))
+		}
+		return e.skillLearnPass(ctx, a.Chat, evidence.String())
+	}
 	chatID, err := strconv.ParseInt(w.Ref, 10, 64)
 	if err != nil {
 		return nil // мусор в очереди повторять незачем
@@ -194,11 +240,15 @@ func (e *Engine) handleSkillLearn(ctx context.Context, w *store.WorkItem) error 
 // SkillLearnPass — разбор одного законченного чата: черновик скилла в базу и
 // карточка человеку. Возвращает ошибку — очередь повторит.
 func (e *Engine) SkillLearnPass(ctx context.Context, chatID int64) error {
+	return e.skillLearnPass(ctx, chatID, "")
+}
+
+func (e *Engine) skillLearnPass(ctx context.Context, chatID int64, evidence string) error {
 	msgs, err := e.store.ChatMsgs(chatID, 200)
 	if err != nil {
 		return err
 	}
-	if len(msgs) == 0 {
+	if len(msgs) == 0 && evidence == "" {
 		return nil
 	}
 	var b strings.Builder
@@ -222,7 +272,7 @@ func (e *Engine) SkillLearnPass(ctx context.Context, chatID int64) error {
 		}
 	}
 	answer, _, err := e.askRoleGuarded(llm.WithConsumer(ctx, "core:learn"), RoleChat,
-		fmt.Sprintf(learnPrompt, existing, clip(b.String(), 20000)), true)
+		fmt.Sprintf(learnPrompt, evidence+"\n"+existing, clip(b.String(), 20000)), true)
 	if err != nil {
 		return err
 	}
@@ -252,6 +302,12 @@ func (e *Engine) SkillLearnPass(ctx context.Context, chatID int64) error {
 		title = "работа «" + c.Title + "»"
 	}
 	_, why := workScore(msgs)
+	if evidence != "" {
+		why = "из завершённого поручения"
+	}
+	if e.LearnJevOn() && (llm.ClassOf(ctx) == "" || llm.ClassOf(ctx) == store.ClassPlain) {
+		ctx = llm.WithClass(ctx, e.PromptClass(evidence+"\n"+clip(b.String(), 20000)))
+	}
 	return e.proposeSkillDraft(ctx, proposed, kind, title, why, chatID)
 }
 
@@ -283,6 +339,10 @@ func (e *Engine) proposeSkillDraft(ctx context.Context, proposed *store.Skill, k
 		log.Printf("развитие: такое уже отклоняли, не предлагаю снова (%s)", proposed.Name)
 		return nil
 	}
+	prev, hasPrevious := e.store.OpenDraftFor(proposed.Name)
+	if hasPrevious && prev.Print == print {
+		return nil
+	}
 	diff := clip(proposed.Text, 800)
 	if exists {
 		diff = lineDiff(old.Text, proposed.Text)
@@ -297,7 +357,8 @@ func (e *Engine) proposeSkillDraft(ctx context.Context, proposed *store.Skill, k
 	if name := e.ModuleOfChat(chatID); name != "" {
 		d.Who = strings.TrimSpace(d.Who + " · модуль «" + name + "»")
 	}
-	if e.LearnJudgeOn() {
+	d.Judge = e.reviewLearningWithJev(ctx, d)
+	if d.Judge == "" && e.LearnJudgeOn() {
 		d.Judge = e.judgeDraft(ctx, d, old, exists)
 	}
 	// сначала записываем новый черновик и только потом убираем прежний:
@@ -305,11 +366,10 @@ func (e *Engine) proposeSkillDraft(ctx context.Context, proposed *store.Skill, k
 	if err := e.store.AddSkillDraft(d); err != nil {
 		return err
 	}
-	if prev, ok := e.store.OpenDraftFor(proposed.Name); ok && prev.ID != d.ID {
-		_ = e.store.DecideSkillDraft(prev.ID, store.DraftRejected, "Сёма · заменён свежим")
+	if hasPrevious && e.store.DecideSkillDraft(prev.ID, store.DraftRejected, "Сёма · заменён свежим") == nil {
 		e.CloseNotification("skill:"+prev.ID, store.NotifyReplaced, "заменено свежим предложением")
 	}
-	e.notifySkillProposal(d.ID, &store.Skill{Name: d.Name, Title: d.Title, Text: d.Text}, d.IsNew, d.Diff, d.Who)
+	e.notifySkillProposal(d)
 	log.Printf("развитие: предложен скилл «%s» (%s) из %s", d.Title, kind, who)
 	return nil
 }
@@ -330,10 +390,14 @@ func (e *Engine) judgeDraft(ctx context.Context, d *store.SkillDraft, old *store
 	author := e.Role(RoleChat).Model
 	var judge string
 	for _, m := range e.Models() {
-		if m.Name != author && m.Active {
-			judge = m.Name
-			break
+		if m.Name == author || !m.Active {
+			continue
 		}
+		if class := llm.ClassOf(ctx); class != "" && class != store.ClassPlain && e.ModelIsCloud(m.Name) {
+			continue
+		}
+		judge = m.Name
+		break
 	}
 	if judge == "" {
 		return "судью спросить не у кого: другой модели нет"

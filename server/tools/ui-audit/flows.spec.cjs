@@ -232,3 +232,15 @@ test('долгий запрос можно обновить, перепрове�
   await expect(original.getByRole('button', {name: 'Перепроверить'})).toHaveCount(0);
   await expect(original.getByRole('button', {name: 'Закрыть'})).toHaveCount(0);
 });
+
+test('оценка Jev включается отдельно в настройках развития', async ({page}) => {
+  await open(page, 'settings:learning');
+  const jev = page.getByRole('switch', {name: 'Оценивать черновики через Jev'});
+  await expect(jev).toHaveAttribute('aria-checked', 'false');
+  await jev.click();
+  await expect(jev).toHaveAttribute('aria-checked', 'true');
+  await page.reload();
+  await expect(jev).toHaveAttribute('aria-checked', 'true');
+  await jev.click();
+  await expect(jev).toHaveAttribute('aria-checked', 'false');
+});

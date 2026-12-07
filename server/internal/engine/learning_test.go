@@ -111,3 +111,48 @@ func TestSkillScoreFollowsOutcome(t *testing.T) {
 		}
 	}
 }
+
+func TestCompletedAssignmentEntersSelfLearning(t *testing.T) {
+	model := &fakeProvider{answer: "```sema-skill:make-report\n---\ntitle: Проверка сводки\n---\nСверить строки с итогом.\n```"}
+	e, st := newTestEngine(t, "учебная", model)
+	assignRole(t, e, RoleChat, "учебная")
+	for _, lastState := range []string{store.StepDone, store.StepSkipped} {
+		chat, err := st.CreateChat("Учебное поручение")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := st.AddAssignment(&store.Assignment{Chat: chat, Goal: "Сделать сводку", State: store.AssignActive},
+			[]string{"Собрать цифры", "Проверить итог"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.FinishAssignStep(id, 1, store.StepDone, "цифры собраны"); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.FinishAssignStep(id, 2, lastState, "итог проверен"); err != nil {
+			t.Fatal(err)
+		}
+		a, ok := st.Assignment(id)
+		if !ok {
+			t.Fatal("поручение не найдено")
+		}
+		e.closeAssignment(t.Context(), a, "сводка готова")
+		e.closeAssignment(t.Context(), a, "повторное закрытие")
+	}
+	work, err := st.WorkList(WorkSkillLearn, store.WorkWaiting, 10)
+	if err != nil || len(work) != 1 {
+		t.Fatalf("в обучение должно попасть одно полностью завершённое поручение: %+v, %v", work, err)
+	}
+	if !strings.HasPrefix(work[0].Ref, "assignment:") {
+		t.Errorf("очередь потеряла источник результата: %q", work[0].Ref)
+	}
+	if err := e.handleSkillLearn(t.Context(), work[0]); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(model.last, "сводка готова") || !strings.Contains(model.last, "цифры собраны") {
+		t.Errorf("не учтены итог и выполненные шаги: %q", model.last)
+	}
+	if d, ok := st.OpenDraftFor("make-report"); !ok || d.Kind != store.DraftExperience {
+		t.Errorf("успешная работа не стала черновиком: %+v", d)
+	}
+}

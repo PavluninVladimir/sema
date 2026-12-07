@@ -19,8 +19,8 @@ CREATE INDEX IF NOT EXISTS mail_jev_attempt_active ON mail_jev_attempts(active_u
 WHERE outcome IS NULL;
 `
 
-// ReserveMailJev проверяет бюджет, параллельность и повторы одним запросом.
-func (s *Store) ReserveMailJev(ref string, now, deadline time.Time, reserve, budget int64, parallel int) (bool, error) {
+// ReserveJevAttempt проверяет бюджет, параллельность и повторы одним запросом.
+func (s *Store) ReserveJevAttempt(ref string, now, deadline time.Time, reserve, budget int64, parallel int) (bool, error) {
 	day := now.Unix() / 86400
 	res, err := s.db.Exec(`
 INSERT INTO mail_jev_attempts (ref, day, active_until_ms, reserved_micros)
@@ -35,12 +35,12 @@ ON CONFLICT(ref) DO NOTHING`, ref, day, deadline.UnixMilli(), reserve, day, budg
 	return n == 1, err
 }
 
-func (s *Store) ReleaseMailJev(ref string) error {
+func (s *Store) ReleaseJevAttempt(ref string) error {
 	_, err := s.db.Exec("DELETE FROM mail_jev_attempts WHERE ref = ? AND outcome IS NULL", ref)
 	return err
 }
 
-func (s *Store) FinishMailJev(ref, outcome string, confidence float64, elapsed time.Duration, cost int64) error {
+func (s *Store) FinishJevAttempt(ref, outcome string, confidence float64, elapsed time.Duration, cost int64) error {
 	_, err := s.db.Exec(`UPDATE mail_jev_attempts SET outcome = ?, confidence = ?, elapsed_ms = ?, cost_micros = ?,
 reserved_micros = MAX(reserved_micros, ?)
 WHERE ref = ? AND outcome IS NULL`, outcome, confidence, elapsed.Milliseconds(), cost, cost, ref)

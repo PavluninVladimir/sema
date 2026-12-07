@@ -69,16 +69,37 @@ type TypeSafeSpamResult struct {
 
 // ClassifyTypeSafeSpam отправляет один запрос без повтора и перехода по редиректам.
 func ClassifyTypeSafeSpam(ctx context.Context, transport http.RoundTripper, key, model string, letter Email, beforeSend func() error) (TypeSafeSpamResult, bool, error) {
-	var result TypeSafeSpamResult
 	question := decision.Question{ID: "spam", Kind: decision.Classify,
 		Criteria: map[string]string{"spam": "Спам", "not_spam": "Не спам"}}
 	contract := decision.Request{Scenario: "mail.spam", CriteriaVersion: "1", Questions: []decision.Question{question}}
+	result, sent, err := ChooseTypeSafe(ctx, transport, key, model, contract, TypeSafeSpamQuestion,
+		map[string]string{"from": letter.From, "subject": letter.Subject, "snippet": letter.Snippet}, beforeSend)
+	return TypeSafeSpamResult{Spam: result.Choice == "spam", Confidence: result.Confidence,
+		Model: result.Model, Usage: result.Usage}, sent, err
+}
+
+type TypeSafeChoiceResult struct {
+	Choice     string
+	Confidence float64
+	Model      string
+	Usage      Usage
+}
+
+// ChooseTypeSafe задаёт один вопрос с заданными вариантами ответа.
+func ChooseTypeSafe(ctx context.Context, transport http.RoundTripper, key, model string,
+	contract decision.Request, instructions string, state map[string]string, beforeSend func() error,
+) (TypeSafeChoiceResult, bool, error) {
+	var result TypeSafeChoiceResult
+	if len(contract.Questions) != 1 {
+		return result, false, fmt.Errorf("TypeSafe ожидает один вопрос")
+	}
+	question := contract.Questions[0]
 	body, err := json.Marshal(map[string]any{
 		"model": model,
-		"state": map[string]string{"from": letter.From, "subject": letter.Subject, "snippet": letter.Snippet},
-		"questions": map[string]any{"spam": map[string]any{
+		"state": state,
+		"questions": map[string]any{question.ID: map[string]any{
 			"type":         "choice",
-			"instructions": TypeSafeSpamQuestion,
+			"instructions": instructions,
 			"criteria":     question.Criteria,
 		}},
 	})
@@ -127,15 +148,15 @@ func ClassifyTypeSafeSpam(ctx context.Context, transport http.RoundTripper, key,
 	if u := reply.Usage; u != nil && u.In > 0 && u.Out >= 0 {
 		result.Usage = Usage{In: u.In, Out: u.Out, Exact: true}
 	}
-	a := reply.Answers["spam"]
+	a := reply.Answers[question.ID]
 	answer := decision.Answer{Choice: a.Choice, Confidence: a.Confidence, Probabilities: a.Probabilities}
-	decoded := decision.Result{Model: reply.Model, Answers: map[string]decision.Answer{"spam": answer}}
+	decoded := decision.Result{Model: reply.Model, Answers: map[string]decision.Answer{question.ID: answer}}
 	if a.Type != "choice" || a.Confidence == nil || len(a.Probabilities) == 0 ||
 		len(reply.Answers) != 1 || contract.Validate(decoded) != nil {
-		return result, true, fmt.Errorf("TypeSafe не вернул корректный выбор о спаме")
+		return result, true, fmt.Errorf("TypeSafe не вернул корректный выбор")
 	}
 	selected := a.Probabilities[a.Choice]
-	result.Spam = a.Choice == "spam"
+	result.Choice = a.Choice
 	result.Confidence = min(*a.Confidence, selected)
 	return result, true, nil
 }

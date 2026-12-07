@@ -166,14 +166,14 @@ func (s *Store) SkillDrafts(state string, limit int) ([]*SkillDraft, error) {
 }
 
 func (s *Store) DecideSkillDraft(id, state, by string) error {
-	res, err := s.db.Exec(`UPDATE skill_drafts SET state = ?, decided = ?, decided_by = ? WHERE id = ?`,
-		state, time.Now().Format(time.RFC3339), by, id)
+	res, err := s.db.Exec(`UPDATE skill_drafts SET state = ?, decided = ?, decided_by = ? WHERE id = ? AND state = ?`,
+		state, time.Now().Format(time.RFC3339), by, id, DraftOpen)
 	if err != nil {
 		return err
 	}
 	// решение по пропавшему черновику — не решение: молчать об этом нельзя
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("черновика %q больше нет", id)
+		return fmt.Errorf("черновик %q уже решён или отсутствует", id)
 	}
 	return nil
 }

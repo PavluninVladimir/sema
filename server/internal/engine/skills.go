@@ -398,7 +398,7 @@ func (e *Engine) findSkillBlocks(chatID int64, answer string) string {
 			Skill:  &SkillCard{Name: name, Title: proposed.Title, New: !exists, Diff: diff, Status: "proposed", ID: d.ID},
 		}
 		_ = e.saveToolCard(chatID, card)
-		e.notifySkillProposal(d.ID, proposed, !exists, diff, title)
+		e.notifySkillProposal(d)
 	}
 	return strings.TrimSpace(skillBlock.ReplaceAllString(answer, ""))
 }
