@@ -30,10 +30,14 @@ func (s *Server) buildInbox(doc *Document, filter string, limit int, account, se
 		return s.buildMailSearch(doc, q, account, отсев, limit)
 	}
 	// фильтры экрана — окно дайджеста; выбор запоминается
-	if filter != "" && filter != s.eng.DigestWindow() {
+	if !doc.offline && filter != "" && filter != s.eng.DigestWindow() {
 		_ = s.eng.SetDigestWindow(filter)
 	}
-	d, err := s.eng.Digest(account, отсев)
+	digest := s.eng.Digest
+	if doc.offline {
+		digest = s.eng.PreviewDigest
+	}
+	d, err := digest(account, отсев)
 	if err != nil {
 		return err
 	}
@@ -143,17 +147,19 @@ func (s *Server) buildInbox(doc *Document, filter string, limit int, account, se
 		add(c)
 	}
 
-	// блоки модулей: что ещё модули поняли из писем
-	for _, blk := range s.eng.ModuleBlocks(context.Background(), "inbox", account) {
-		raw, err := json.Marshal(blk.Components)
-		if err != nil {
-			continue
+	if !doc.offline {
+		// блоки модулей: что ещё модули поняли из писем
+		for _, blk := range s.eng.ModuleBlocks(context.Background(), "inbox", account) {
+			raw, err := json.Marshal(blk.Components)
+			if err != nil {
+				continue
+			}
+			var comps []Component
+			if json.Unmarshal(raw, &comps) != nil || len(comps) == 0 {
+				continue
+			}
+			add(Component{Type: "section", Title: blk.Module.Title + " · модуль", Children: comps})
 		}
-		var comps []Component
-		if json.Unmarshal(raw, &comps) != nil || len(comps) == 0 {
-			continue
-		}
-		add(Component{Type: "section", Title: blk.Module.Title + " · модуль", Children: comps})
 	}
 
 	if queued, qerr := st.ByStatus(store.StatusQueued, отсев, 100); qerr == nil && len(queued) > 0 {
