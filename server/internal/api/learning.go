@@ -128,7 +128,7 @@ func (s *Server) buildLearning(doc *Document) error {
 			Actions: []Action{{Action: "toggle_learn", Label: "toggle"}}},
 		{Type: "row", Layout: "wide", ID: "learn-jev", Subtitle: "Оценивать черновики через Jev", Toggle: jev,
 			Caption: "TypeSafe получает текст черновика обычного класса. Используются настроенные лимиты Jev.",
-			Actions: []Action{{Action: "toggle_learn_jev", Label: "toggle"}}},
+			Actions: []Action{{Action: "toggle_learn_jev", Label: "toggle"}}, key: engine.LearnJevKey},
 		{Type: "row", Layout: "wide", ID: "learn-judge", Subtitle: "Спрашивать судью на другой модели", Toggle: judge,
 			Caption: "даёт свою оценку, когда Jev выключен или не дал ответа",
 			Actions: []Action{{Action: "toggle_learn_judge", Label: "toggle"}}},

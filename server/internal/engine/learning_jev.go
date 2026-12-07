@@ -12,6 +12,8 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
+const LearnJevKey = "learn.jev"
+
 const learnJevConsumer = "core:jev-learning"
 
 var learningReview = decision.Request{Scenario: "learning.draft-review", CriteriaVersion: "1",

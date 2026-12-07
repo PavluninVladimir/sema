@@ -25,9 +25,8 @@ const (
 	learnOnKey      = "learn.on"          // учиться из работ вообще
 	learnMaxDayKey  = "learn.max_per_day" // потолок предложений в сутки
 	learnMinScore   = "learn.min_score"   // порог «работа была непростой»
-	learnJevKey     = "learn.jev"
-	learnJudgeKey   = "learn.judge" // спрашивать судью на другой модели
-	learnLessonArea = "learn.area"  // область памяти для уроков
+	learnJudgeKey   = "learn.judge"       // спрашивать судью на другой модели
+	learnLessonArea = "learn.area"        // область памяти для уроков
 )
 
 func (e *Engine) LearnOn() bool { return e.store.Setting(learnOnKey, "1") == "1" }
