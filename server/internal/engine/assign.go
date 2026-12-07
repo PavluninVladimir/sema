@@ -388,7 +388,11 @@ func (e *Engine) closeAssignment(ctx context.Context, a *store.Assignment, summa
 	}
 	a.State, a.Summary, a.Question, a.WaitSecrets = store.AssignDone, summary, "", ""
 	a.Closed = time.Now().UTC().Format(time.RFC3339)
-	_ = e.store.SaveAssignment(a)
+	if err := e.store.SaveAssignment(a); err != nil {
+		log.Printf("поручение %d не удалось закрыть: %v", a.ID, err)
+		return
+	}
+	e.learnFromAssignment(a)
 	_ = e.saveToolCard(a.Chat, ToolCard{Title: "Поручение выполнено", Result: summary, Assign: &AssignCard{ID: a.ID, Kind: "done"}})
 	log.Printf("поручение %d закрыто: %s", a.ID, clip(summary, 120))
 	e.assignTell(ctx, a.Chat, "Поручение «"+a.Goal+"» выполнено: "+summary, false)

@@ -142,6 +142,8 @@ var outsideIndexKeys = map[string]*indexEntry{
 		Path: []string{"Поведение", "Модели и роли", "Роли", "Служебные роли"}, Addr: modelsScreen, Control: "select"},
 	"learn.on": {Kind: entrySetting, Key: "learn.on", Title: "Учиться из законченных работ",
 		Path: []string{"Поведение", "Развитие", "Пределы"}, Addr: learningScreen, Control: "row-toggle"},
+	"learn.jev": {Kind: entrySetting, Key: "learn.jev", Title: "Оценивать черновики через Jev",
+		Path: []string{"Поведение", "Развитие", "Пределы"}, Addr: learningScreen, Control: "row-toggle"},
 	"learn.judge": {Kind: entrySetting, Key: "learn.judge", Title: "Спрашивать судью на другой модели",
 		Path: []string{"Поведение", "Развитие", "Пределы"}, Addr: learningScreen, Control: "row-toggle"},
 	"junk.retention_days": {Kind: entrySetting, Key: "junk.retention_days", Title: "Спам стирать с почтового сервера через",

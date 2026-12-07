@@ -175,6 +175,7 @@ var (
 	skillsMaxTokensDef = store.DefPositive(skillsMaxTokensKey, skillsMaxDefault, 500, 0)
 	learnMaxDayDef     = store.DefPositive(learnMaxDayKey, 3, 1, 0)
 	learnMinScoreDef   = store.DefPositive(learnMinScore, 5, 1, 0)
+	learnJevDef        = store.Careful(store.DefFlag(learnJevKey, false))
 	// где слушать агентов и куда звонить шлюзу — открывают порт: осторожные (Careful)
 	agentListenDef = store.Careful(store.DefText(agentPortKey, ""))
 	gatewayAddrDef = store.Careful(store.DefText(gatewayAddrKey, ""))
