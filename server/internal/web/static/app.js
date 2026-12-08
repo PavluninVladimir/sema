@@ -1975,6 +1975,11 @@ let feedWas = { screen: '', top: 0 };
 // пусты, лента коротка, и браузер сам ужимает scrollTop — «нынешняя»
 // прокрутка после этого уже не та, что была у человека
 let topAtRequest = { screen: '', top: 0 };
+// тела частей, которые перезапросила подмена экрана: только им возвращаем
+// прокрутку на момент запроса. Часть, раскрытую человеком (и «ещё», и
+// поиск внутри неё), он открыл там, где стоит, — прокрутка на момент
+// давнего перечитывания экрана уводила его наверх (iPhone, 8 декабря 2026)
+const partsAfterScreen = new Set();
 let screenWas = '';
 document.body.addEventListener('htmx:before:request', (evt) => {
   // запрос самой части идёт от её тела; тумблер внутри части — это
@@ -2050,7 +2055,8 @@ document.body.addEventListener('htmx:after:swap', (evt) => {
     // какой она была на момент запроса экрана
     expandedIds.forEach((elId) => { const det = document.getElementById(elId); if (det && !det.open) det.open = true; });
     const feed = document.getElementById('feed');
-    if (feed && topAtRequest.screen && topAtRequest.screen === screenNow()) {
+    const afterScreen = partsAfterScreen.delete(evt.target.id);
+    if (afterScreen && feed && topAtRequest.screen && topAtRequest.screen === screenNow()) {
       feed.scrollTop = topAtRequest.top;
       feedWas = { screen: topAtRequest.screen, top: topAtRequest.top };
     }
@@ -2062,7 +2068,11 @@ document.body.addEventListener('htmx:after:swap', (evt) => {
   restoreFocus(screenNow() !== screenWas, evt);
   // раскрытая ленивая часть после подмены экрана снова пуста — просим
   // её заново с тем же пределом и поиском, что были у человека
-  document.querySelectorAll('#window details.fragment[open]').forEach((det) => loadFragment(det));
+  partsAfterScreen.clear();
+  document.querySelectorAll('#window details.fragment[open]').forEach((det) => {
+    const body = det.querySelector('.fragment-body');
+    if (loadFragment(det) && body) partsAfterScreen.add(body.id);
+  });
   // на телефоне меню лежит поверх экрана: выбрал раздел — оно уходит.
   // Раньше клиент открывал его заново после каждой перерисовки, и
   // человек видел рывок: меню исчезло и тут же вернулось поверх того,
