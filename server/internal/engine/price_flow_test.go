@@ -1062,3 +1062,22 @@ func TestPriceSkipSectionsSetting(t *testing.T) {
 		t.Errorf("пустое значение не вернуло умолчание: %q", e.PriceSkipSections())
 	}
 }
+
+func TestScheduledPriceCheckReusesUnchangedPage(t *testing.T) {
+	rig := newPriceRig(t, pricePageOpenAI, answerOpenAI)
+	check := func(manual bool, calls int) {
+		t.Helper()
+		got := rig.e.CheckPrices(context.Background(), "OpenAI", manual)
+		if !got.OK || got.New == 0 || rig.model.calls != calls {
+			t.Fatalf("проверка: %+v, вызовов модели %d, ожидалось %d", got, rig.model.calls, calls)
+		}
+	}
+	check(false, 1)
+	check(false, 1)
+
+	// Изменение страницы требует нового разбора даже при неизменных ценах.
+	*rig.page = strings.Replace(*rig.page, "Prices per 1M tokens.", "Standard prices per 1M tokens.", 1)
+	check(false, 2)
+	check(true, 3)
+	check(false, 3)
+}

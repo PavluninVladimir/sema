@@ -110,6 +110,10 @@ func (s *Session) SourceMailboxes(archive string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.sourceMailboxesFrom(boxes, archive), nil
+}
+
+func (s *Session) sourceMailboxesFrom(boxes []Mailbox, archive string) []string {
 	skipAttr := []imap.MailboxAttr{
 		imap.MailboxAttrTrash, imap.MailboxAttrJunk, imap.MailboxAttrDrafts,
 		imap.MailboxAttrAll, imap.MailboxAttrArchive,
@@ -136,7 +140,7 @@ func (s *Session) SourceMailboxes(archive string) ([]string, error) {
 			out = append(out, b.Name)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // Виды папок, где решение принял не Сёма: спам разложил почтовый сервер,
@@ -147,7 +151,7 @@ const (
 	FolderAll   = "вся почта"
 )
 
-// ServerFolders — папки, которые Сёма раньше не читал вовсе.
+// serverFoldersFrom — папки, которые Сёма раньше не читал вовсе.
 //
 // 10 сентября 2026 письмо «[Ticket#2026091028000669] Ограничение
 // исходящей скорости на VPS» не нашлось поиском, и причина оказалась не
@@ -158,16 +162,6 @@ const (
 // Эти папки читаются НА МЕСТЕ: письма не помечаются прочитанными и никуда
 // не переносятся. Решение о них принял сервер или человек, и спорить с
 // ним Сёма не должен — он только перестаёт быть слепым.
-func (s *Session) ServerFolders(archive string) map[string]string {
-	boxes, err := s.Mailboxes()
-	if err != nil {
-		return map[string]string{}
-	}
-	return s.serverFoldersFrom(boxes, archive)
-}
-
-// serverFoldersFrom — та же разборка, но по готовому списку: так её видно
-// тестам без живого почтового сервера.
 func (s *Session) serverFoldersFrom(boxes []Mailbox, archive string) map[string]string {
 	out := map[string]string{}
 	for _, b := range boxes {
@@ -210,8 +204,12 @@ func IsInbox(name string) bool {
 
 // UIDsIn — все UID писем в папке, от новых к старым.
 func (s *Session) UIDsIn(mailbox string) ([]imap.UID, error) {
-	if _, err := s.c.Select(mailbox, nil).Wait(); err != nil {
+	data, err := s.c.Select(mailbox, nil).Wait()
+	if err != nil {
 		return nil, fmt.Errorf("select %s: %w", mailbox, err)
+	}
+	if data.NumMessages == 0 {
+		return nil, nil
 	}
 	sr, err := s.c.UIDSearch(&imap.SearchCriteria{}, nil).Wait()
 	if err != nil {
@@ -337,14 +335,10 @@ func (s *Session) PartsIn(mailbox string, uid uint32) ([]string, error) {
 	return out, nil
 }
 
-// SentBoxes — папки с отправленными письмами: по метке \Sent или по имени.
+// sentBoxesFrom — папки с отправленными письмами: по метке \Sent или по имени.
 // Их Сёма читает на месте и никуда не переносит: это исходящая переписка.
-func (s *Session) SentBoxes() map[string]bool {
+func sentBoxesFrom(boxes []Mailbox) map[string]bool {
 	out := map[string]bool{}
-	boxes, err := s.Mailboxes()
-	if err != nil {
-		return out
-	}
 	for _, b := range boxes {
 		name := strings.ToLower(b.Name)
 		if b.has(imap.MailboxAttrSent) || strings.Contains(name, "sent") ||
@@ -353,4 +347,23 @@ func (s *Session) SentBoxes() map[string]bool {
 		}
 	}
 	return out
+}
+
+// ScanMailboxes собирает папки для фонового разбора.
+func (s *Session) ScanMailboxes(archive string, includeServer bool) ([]string, map[string]bool, map[string]string, error) {
+	boxes, err := s.Mailboxes()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	sources := s.sourceMailboxesFrom(boxes, archive)
+	var server map[string]string
+	if includeServer {
+		server = s.serverFoldersFrom(boxes, archive)
+		for _, box := range boxes {
+			if server[box.Name] != "" {
+				sources = append(sources, box.Name)
+			}
+		}
+	}
+	return sources, sentBoxesFrom(boxes), server, nil
 }
