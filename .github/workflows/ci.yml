@@ -159,8 +159,14 @@ jobs:
             echo "Основная ветка уже обновилась, этот запуск пропущен."
             exit 0
           fi
+          tag="refs/tags/$VERSION"
+          if git show-ref --verify --quiet "$tag" && [ "$(git rev-parse "$tag^{commit}")" != "$GITHUB_SHA" ]; then
+            echo "Тег $VERSION уже указывает на другой коммит"
+            exit 1
+          fi
           if ! gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            assets=(dist/sema-linux-amd64.tar.gz dist/sema-linux-arm64.tar.gz dist/sema-update.py dist/SHA256SUMS)
+            notes=$(python3 deploy/release_notes.py "${assets[@]}")
             gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Сёма $VERSION" --generate-notes --latest \
-              dist/sema-linux-amd64.tar.gz dist/sema-linux-arm64.tar.gz dist/sema-update.py dist/SHA256SUMS
+              --title "Сёма $VERSION" --notes "$notes" --generate-notes --latest "${assets[@]}"
           fi
