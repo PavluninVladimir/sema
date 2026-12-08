@@ -487,7 +487,13 @@ html { overscroll-behavior-y: contain; }
 /* на телефоне Сёма — приложение, а не страница: двойное касание не
    приближает (щипок гасит app.js, автоприближение у полей — viewport) */
 html { touch-action: manipulation; }
-.feed { flex: 1; overflow-y: auto; min-height: 0; overscroll-behavior-y: contain; }
+/* прокрутку ленты после перечитывания экрана возвращает app.js сам
+   (feedWas, topAtRequest, fromBottom у разговора). Своя привязка прокрутки
+   Chrome вмешивалась в подмену: двигала ленту, слушатель принимал сдвиг за
+   палец, и «Почта» после обновления уезжала под пальцем
+   (TestBrowserRefreshKeepsFeedPlace). Прокрутку ведёт клиент, второй
+   водитель ей не нужен */
+.feed { flex: 1; overflow-y: auto; min-height: 0; overscroll-behavior-y: contain; overflow-anchor: none; }
 
 /* Слои верха экрана — у каждого своё место и своё правило, и ни один не
    зависит от содержимого соседа. Иначе от нажатия чипа ездила кнопка, от
