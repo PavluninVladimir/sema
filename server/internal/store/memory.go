@@ -195,6 +195,8 @@ func (s *Store) migrateMemory() error {
 			replaced   INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_memories_area ON memories(area, status, replaced)`,
+		`CREATE INDEX IF NOT EXISTS idx_memories_list_order ON memories (` + memoryListOrder + `) WHERE replaced = 0`,
+		`CREATE INDEX IF NOT EXISTS idx_memories_pending ON memories(id) WHERE status = 'pending'`,
 		// Координата: к какому месту в коде относится запись. Необязательна —
 		// память живёт и без неё, а привязка нужна там, где знание про
 		// конкретный файл или символ: грабли, уроки, требования
@@ -695,6 +697,7 @@ func (s *Store) SetSessionCrystal(sessionID, memoryID int64) error {
 // ---- записи ----
 
 const memoryCols = `id, kind, area, text, status, session_id, agent, model, created, supersedes, confirmed, weight, sources, expires, graphed`
+const memoryListOrder = `CASE kind WHEN 'lesson' THEN 0 WHEN 'fact' THEN 1 WHEN 'crystal' THEN 2 ELSE 3 END, id DESC`
 
 func scanMemory(r rowScanner) (*Memory, error) {
 	m := &Memory{}
@@ -849,7 +852,7 @@ func (s *Store) Memories(area, kind string, limit int) ([]*Memory, error) {
 		q += ` AND kind = ?`
 		args = append(args, kind)
 	}
-	q += ` ORDER BY CASE kind WHEN 'lesson' THEN 0 WHEN 'fact' THEN 1 WHEN 'crystal' THEN 2 ELSE 3 END, id DESC LIMIT ?`
+	q += ` ORDER BY ` + memoryListOrder + ` LIMIT ?`
 	args = append(args, limit)
 	return s.queryMemories(q, args...)
 }
@@ -866,6 +869,55 @@ func (s *Store) MemoryHistory(id int64) ([]*Memory, error) {
 		id = m.Supersedes
 	}
 	return out, nil
+}
+
+// MemoryVersion — предыдущая версия для строки списка.
+type MemoryVersion struct {
+	Text, Created, Agent string
+}
+
+// MemoryVersions — связанные версии, сгруппированные по первой предыдущей
+// записи. Как и в MemoryHistory, показывается до 20 версий с учётом текущей.
+func (s *Store) MemoryVersions(memories []*Memory) (map[int64][]MemoryVersion, error) {
+	ids := make(map[int64]bool)
+	for _, m := range memories {
+		if m.Supersedes > 0 {
+			ids[m.Supersedes] = true
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	first := make([]int64, 0, len(ids))
+	for id := range ids {
+		first = append(first, id)
+	}
+	raw, err := json.Marshal(first)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`WITH RECURSIVE previous(first, id, depth) AS (
+		SELECT value, value, 1 FROM json_each(?)
+		UNION ALL
+		SELECT p.first, m.supersedes, p.depth + 1
+			FROM previous p JOIN memories m ON m.id = p.id WHERE m.supersedes > 0 AND p.depth < 19
+	)
+	SELECT p.first, m.text, m.created, m.agent
+		FROM previous p JOIN memories m ON m.id = p.id ORDER BY p.first, p.depth`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64][]MemoryVersion, len(ids))
+	for rows.Next() {
+		var id int64
+		var m MemoryVersion
+		if err := rows.Scan(&id, &m.Text, &m.Created, &m.Agent); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], m)
+	}
+	return out, rows.Err()
 }
 
 // MemoriesByFTS — поиск по словам (BM25); rank меньше — лучше.
@@ -947,9 +999,16 @@ func (s *Store) SaveMemoryVector(id int64, vec []byte) error {
 
 // MemoriesForReview — что Сёма ещё не разбирал сам: неподтверждённые записи
 // с текстом, кроме наблюдений (те живут коротко и уходят по сроку).
+const memoriesForReviewFilter = ` FROM memories WHERE replaced = 0 AND status = 'ok'
+	AND confirmed = 0 AND reviewed = 0 AND kind IN ('fact', 'lesson', 'crystal')`
+
 func (s *Store) MemoriesForReview(limit int) ([]*Memory, error) {
-	return s.queryMemories(`SELECT `+memoryCols+` FROM memories WHERE replaced = 0 AND status = 'ok'
-		AND confirmed = 0 AND reviewed = 0 AND kind IN ('fact', 'lesson', 'crystal') ORDER BY id LIMIT ?`, limit)
+	return s.queryMemories(`SELECT `+memoryCols+memoriesForReviewFilter+` ORDER BY id LIMIT ?`, limit)
+}
+
+func (s *Store) CountMemoriesForReview(limit int) (count int, err error) {
+	err = s.db.QueryRow(`SELECT COUNT(*) FROM (SELECT 1`+memoriesForReviewFilter+` LIMIT ?)`, limit).Scan(&count)
+	return
 }
 
 // SetMemoryReviewed отмечает запись разобранной: второй раз не спрашиваем.
@@ -985,6 +1044,12 @@ func (s *Store) PendingForReview(limit int) ([]*Memory, error) {
 // PendingMemories — записи, ждущие подтверждения человека.
 func (s *Store) PendingMemories() ([]*Memory, error) {
 	return s.queryMemories(`SELECT ` + memoryCols + ` FROM memories WHERE status = 'pending' ORDER BY id DESC`)
+}
+
+// CountPendingMemories считает ожидающие записи без их текстов.
+func (s *Store) CountPendingMemories() (count int, err error) {
+	err = s.db.QueryRow(`SELECT COUNT(*) FROM memories WHERE status = 'pending'`).Scan(&count)
+	return
 }
 
 // CountMemories — сколько актуальных записей по областям и видам.

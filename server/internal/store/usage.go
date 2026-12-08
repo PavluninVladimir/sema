@@ -102,6 +102,9 @@ func (s *Store) migrateUsage() error {
 	// повтор против отказа: колонка появилась позже
 	_, _ = s.db.Exec(`ALTER TABLE usage ADD COLUMN retry INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE usage ADD COLUMN cached INTEGER NOT NULL DEFAULT 0`)
+	if err := s.migrateUsageHourly(); err != nil {
+		return fmt.Errorf("почасовая сводка расхода: %w", err)
+	}
 	return nil
 }
 
@@ -254,28 +257,25 @@ type usageCacheEntry struct {
 }
 
 func (s *Store) usageBy(field string, since time.Time, kind string) ([]*UsageSum, error) {
-	if field != "consumer" && field != "model" {
+	if field == "consumer" {
+		return s.usageByConsumer(since, kind)
+	}
+	if field != "model" {
 		return nil, fmt.Errorf("группировка %q", field)
 	}
-	q := `SELECT ` + field + `, COUNT(*), SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END), SUM(tokens_in), SUM(tokens_out),
+	q := `SELECT model, COUNT(*), SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END), SUM(tokens_in), SUM(tokens_out),
 		MAX(estimated), SUM(seconds), SUM(cost), MAX(currency), MAX(at), COALESCE(SUM(cached), 0) FROM usage WHERE at >= ?`
 	args := []any{since.Format(time.RFC3339)}
 	if kind != "" {
 		q += ` AND kind = ?`
 		args = append(args, kind)
 	}
-	if field == "model" {
-		q += ` AND model <> ''`
-	}
-	// «GROUP BY +consumer», а не «GROUP BY consumer»: одинарный плюс ничего
-	// не меняет в значении, но снимает у SQLite соблазн взять индекс по
-	// потребителю ради готового порядка групп. Соблазн дорогой: при «GROUP BY
-	// consumer» план был «SCAN usage USING INDEX idx_usage_consumer» — проход
-	// по всему журналу, все 150 тыс. строк, сколько бы узким ни было окно.
-	// С плюсом берётся idx_usage_at и читаются только строки за срок:
-	// 13,3 мс против 0,86 мс на живом объёме. Порядок групп всё равно
-	// строится временным деревом — он задан ORDER BY по сумме токенов.
-	q += ` GROUP BY +` + field + ` ORDER BY SUM(tokens_in) + SUM(tokens_out) DESC, COUNT(*) DESC`
+	// Плюс сохраняет выбор индекса времени вместо полного обхода ради GROUP BY.
+	q += ` AND model <> '' GROUP BY +model ORDER BY SUM(tokens_in) + SUM(tokens_out) DESC, COUNT(*) DESC`
+	return s.usageSums(q, args...)
+}
+
+func (s *Store) usageSums(q string, args ...any) ([]*UsageSum, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
