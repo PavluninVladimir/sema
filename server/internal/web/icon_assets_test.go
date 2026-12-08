@@ -10,6 +10,7 @@ import (
 	_ "image/png"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -141,7 +142,9 @@ func TestIOSIconIsPNG(t *testing.T) {
 		}
 	}
 	css, _ := files.ReadFile("static/style.css")
-	if !strings.Contains(string(css), "#window { padding-top: env(safe-area-inset-top") {
+	// отступ может быть суммой: на iOS с экрана «Домой» к вырезу
+	// прибавляется полоса под системное размытие (--status-blur)
+	if !regexp.MustCompile(`#window \{ padding-top: [^;]*env\(safe-area-inset-top`).Match(css) {
 		t.Error("строка состояния прозрачная, а отступа на вырез нет — шапка уедет под часы")
 	}
 }
