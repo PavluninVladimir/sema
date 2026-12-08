@@ -195,6 +195,7 @@ func (s *Store) migrateMemory() error {
 			replaced   INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_memories_area ON memories(area, status, replaced)`,
+		`CREATE INDEX IF NOT EXISTS idx_memories_list_order ON memories (` + memoryListOrder + `) WHERE replaced = 0`,
 		`CREATE INDEX IF NOT EXISTS idx_memories_pending ON memories(id) WHERE status = 'pending'`,
 		// Координата: к какому месту в коде относится запись. Необязательна —
 		// память живёт и без неё, а привязка нужна там, где знание про
@@ -696,6 +697,7 @@ func (s *Store) SetSessionCrystal(sessionID, memoryID int64) error {
 // ---- записи ----
 
 const memoryCols = `id, kind, area, text, status, session_id, agent, model, created, supersedes, confirmed, weight, sources, expires, graphed`
+const memoryListOrder = `CASE kind WHEN 'lesson' THEN 0 WHEN 'fact' THEN 1 WHEN 'crystal' THEN 2 ELSE 3 END, id DESC`
 
 func scanMemory(r rowScanner) (*Memory, error) {
 	m := &Memory{}
@@ -850,7 +852,7 @@ func (s *Store) Memories(area, kind string, limit int) ([]*Memory, error) {
 		q += ` AND kind = ?`
 		args = append(args, kind)
 	}
-	q += ` ORDER BY CASE kind WHEN 'lesson' THEN 0 WHEN 'fact' THEN 1 WHEN 'crystal' THEN 2 ELSE 3 END, id DESC LIMIT ?`
+	q += ` ORDER BY ` + memoryListOrder + ` LIMIT ?`
 	args = append(args, limit)
 	return s.queryMemories(q, args...)
 }
