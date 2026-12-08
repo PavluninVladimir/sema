@@ -3,6 +3,7 @@ package engine
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
@@ -16,7 +17,9 @@ func TestWhyWaitsSaysWhatDo(t *testing.T) {
 		Autonomy: store.AutonomyCourt, Window: "02:00-04:00"}); err != nil {
 		t.Fatal(err)
 	}
-	p := &store.SSHPending{Host: "wg", Cmd: "sudo systemctl reload ssh", Who: "чат «Уведомление»"}
+	outsideWindow := time.Date(2026, 9, 13, 8, 0, 0, 0, time.Local)
+	p := &store.SSHPending{Host: "wg", Cmd: "sudo systemctl reload ssh", Who: "чат «Уведомление»",
+		Created: outsideWindow.Format(time.RFC3339)}
 	if _, err := st.AddSSHPending(p); err != nil {
 		t.Fatal(err)
 	}

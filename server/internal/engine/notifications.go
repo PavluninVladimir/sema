@@ -664,20 +664,24 @@ func (e *Engine) notifyFingerprint(h *store.Host) {
 }
 
 // notifySkillProposal — предложение скилла из чата.
-func (e *Engine) notifySkillProposal(id string, k *store.Skill, isNew bool, diff, who string) {
+func (e *Engine) notifySkillProposal(d *store.SkillDraft) {
 	what := "изменение"
-	if isNew {
+	if d.IsNew {
 		what = "новый скилл"
 	}
+	fields := []store.NotifyField{{Label: "Разница", Value: d.Diff}}
+	if d.Judge != "" {
+		fields = append(fields, store.NotifyField{Label: "Оценка черновика", Value: d.Judge})
+	}
 	_, _ = e.Notify(&store.Notification{
-		Key: "skill:" + id, Source: "core", Level: "info",
-		Title:   "Скилл «" + k.Title + "» · " + what,
-		Summary: "предложил " + who,
-		Fields:  []store.NotifyField{{Label: "Разница", Value: diff}},
+		Key: "skill:" + d.ID, Source: "core", Level: "info",
+		Title:   "Скилл «" + d.Title + "» · " + what,
+		Summary: "предложил " + d.Who,
+		Fields:  fields,
 		Actions: []store.NotifyAction{
-			{Label: "Принять", Kind: "core", Op: "decide_skill", Ref: id, Arg: "accept", Style: "primary"},
-			{Label: "Отклонить", Kind: "core", Op: "decide_skill", Ref: id, Arg: "reject"},
-			{Label: "Открыть скилл", Kind: "goto", Screen: SkillScreen(k.Name)},
+			{Label: "Принять", Kind: "core", Op: "decide_skill", Ref: d.ID, Arg: "accept", Style: "primary"},
+			{Label: "Отклонить", Kind: "core", Op: "decide_skill", Ref: d.ID, Arg: "reject"},
+			{Label: "Открыть скилл", Kind: "goto", Screen: SkillScreen(d.Name)},
 		},
 	})
 }

@@ -259,7 +259,7 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 			return err
 		}
 		var err error
-		reserved, err = e.store.ReserveMailJev(ref, time.Now(), deadline, policy.AttemptMicros, policy.DailyMicros, policy.Parallel)
+		reserved, err = e.store.ReserveJevAttempt(ref, time.Now(), deadline, policy.AttemptMicros, policy.DailyMicros, policy.Parallel)
 		if err != nil {
 			return err
 		}
@@ -270,7 +270,7 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 	})
 	if !sent {
 		if reserved {
-			if err := e.store.ReleaseMailJev(ref); err != nil {
+			if err := e.store.ReleaseJevAttempt(ref); err != nil {
 				log.Printf("Jev: не удалось снять резерв: %v", err)
 			}
 		}
@@ -279,7 +279,7 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 	if err == nil {
 		err = ctx.Err()
 	}
-	cost := jevMailCost(policy, result.Usage)
+	cost := jevAttemptCost(policy, result.Usage)
 	outcome := "ошибка"
 	if err == nil {
 		outcome = "не спам"
@@ -287,7 +287,7 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 			outcome = "спам"
 		}
 	}
-	if err := e.store.FinishMailJev(ref, outcome, result.Confidence, time.Since(start), cost); err != nil {
+	if err := e.store.FinishJevAttempt(ref, outcome, result.Confidence, time.Since(start), cost); err != nil {
 		log.Printf("Jev: не удалось записать результат: %v", err)
 	}
 	usage := result.Usage
@@ -298,7 +298,7 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 	return result, cost, true, err
 }
 
-func jevMailCost(policy JevPolicy, usage llm.Usage) int64 {
+func jevAttemptCost(policy JevPolicy, usage llm.Usage) int64 {
 	if !usage.Exact || (policy.InputUSDPerMillion == 0 && policy.OutputUSDPerMillion == 0) {
 		return policy.AttemptMicros
 	}

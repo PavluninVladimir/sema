@@ -1,9 +1,11 @@
 package mail
 
 import (
+	"bytes"
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/emersion/go-imap/v2"
@@ -38,11 +40,32 @@ func TestClientFoldersIMAP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Session{c: imapclient.New(conn, nil)}
+	debug := &imapTestTranscript{}
+	s := &Session{c: imapclient.New(conn, &imapclient.Options{DebugWriter: debug})}
 	defer s.Close()
 	if err := s.c.Login("test", "test").Wait(); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("список для разбора берётся одной командой", func(t *testing.T) {
+		start := debug.count("LIST")
+		boxes, sent, server, err := s.ScanMailboxes("Archive", true)
+		if err != nil || len(boxes) != 2 || !sent["Sent"] || server["Trash"] != FolderTrash {
+			t.Fatalf("классификация папок: %v, %v, %v, %v", boxes, sent, server, err)
+		}
+		if requests := debug.count("LIST") - start; requests != 1 {
+			t.Fatalf("запросов списка %d, ожидался один", requests)
+		}
+	})
+	t.Run("в пустой папке нет поиска UID", func(t *testing.T) {
+		start := debug.count("UID SEARCH")
+		uids, err := s.UIDsIn("Sent")
+		if err != nil || len(uids) != 0 {
+			t.Fatalf("пустая папка: %v, %v", uids, err)
+		}
+		if requests := debug.count("UID SEARCH") - start; requests != 0 {
+			t.Fatalf("пустая папка вызвала %d поисков UID", requests)
+		}
+	})
 	body := "From: sender@example.test\r\nTo: to@example.test\r\nMessage-ID: <manual@example.test>\r\nSubject: Manual\r\n\r\nHello"
 	for i, content := range []string{body, strings.ReplaceAll(body, "manual@", "other@")} {
 		cmd := s.c.Append("INBOX", int64(len(content)), nil)
@@ -107,4 +130,27 @@ func TestClientFoldersIMAP(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("исходящая копия отсутствует: %v", err)
 	}
+}
+
+type imapTestTranscript struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (d *imapTestTranscript) Write(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.buf.Write(p)
+}
+
+func (d *imapTestTranscript) count(command string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := 0
+	for _, line := range strings.Split(d.buf.String(), "\n") {
+		if _, rest, ok := strings.Cut(line, " "); ok && strings.HasPrefix(line, "T") && strings.HasPrefix(rest, command+" ") {
+			n++
+		}
+	}
+	return n
 }

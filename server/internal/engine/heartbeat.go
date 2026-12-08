@@ -169,6 +169,7 @@ func (e *Engine) dispatch(ctx context.Context) {
 		byID[t.ID] = t
 	}
 	now := time.Now()
+	var mailTask *store.Task
 	for _, t := range tasks {
 		if t.Root || !t.Enabled || e.taskRunning(t.ID) {
 			continue
@@ -176,7 +177,16 @@ func (e *Engine) dispatch(ctx context.Context) {
 		if !e.taskDue(t, byID, now) {
 			continue
 		}
-		go e.runTask(ctx, t)
+		if usesMailLock(t.System) {
+			if mailTask == nil || t.LastRun.Before(mailTask.LastRun) {
+				mailTask = t
+			}
+			continue
+		}
+		go e.runTask(ctx, t, true)
+	}
+	if mailTask != nil {
+		go e.runTask(ctx, mailTask, true)
 	}
 }
 
@@ -199,30 +209,53 @@ func (e *Engine) taskRunning(id int64) bool {
 	return e.running[id]
 }
 
-func (e *Engine) setTaskRunning(id int64, on bool) {
+func (e *Engine) setTaskRunning(id int64, on bool) bool {
 	e.runningMu.Lock()
 	defer e.runningMu.Unlock()
 	if e.running == nil {
 		e.running = map[int64]bool{}
 	}
 	if on {
+		if e.running[id] {
+			return false
+		}
 		e.running[id] = true
 	} else {
 		delete(e.running, id)
 	}
+	return true
+}
+
+func usesMailLock(worker string) bool {
+	switch worker {
+	case WorkerPoll, WorkerBackfill, WorkerFolders:
+		return true
+	default:
+		return false
+	}
 }
 
 // runTask выполняет задачу — встроенную или пользовательскую.
-func (e *Engine) runTask(ctx context.Context, t *store.Task) {
-	if e.taskRunning(t.ID) {
+func (e *Engine) runTask(ctx context.Context, t *store.Task, scheduled bool) {
+	if !e.setTaskRunning(t.ID, true) {
 		return
 	}
+	defer e.setTaskRunning(t.ID, false)
 	if e.heldByBinding(t) {
 		_ = e.store.TaskRan(t.ID, "ждёт привязки: Сёма поднят из копии, подтвердите привязку на «Здоровье»")
 		return
 	}
-	e.setTaskRunning(t.ID, true)
-	defer e.setTaskRunning(t.ID, false)
+	if usesMailLock(t.System) {
+		if scheduled {
+			// Пропускаем такт без записи запуска и сохраним место в очереди.
+			if !e.mu.TryLock() {
+				return
+			}
+		} else {
+			e.mu.Lock()
+		}
+		defer e.mu.Unlock()
+	}
 	// расход задачи — на её имя: воркер ядра, модуль, скрипт или своя задача
 	consumer := TaskConsumer(t)
 	ctx = llm.WithConsumer(ctx, consumer)
@@ -291,7 +324,7 @@ func (e *Engine) runTask(ctx context.Context, t *store.Task) {
 	result := ""
 	switch t.System {
 	case WorkerPoll:
-		e.poll(ctx)
+		e.pollWithMailLock(ctx)
 		_, n := e.PollState()
 		result = fmt.Sprintf("новых писем: %d", n)
 	case WorkerArchive:
@@ -307,14 +340,14 @@ func (e *Engine) runTask(ctx context.Context, t *store.Task) {
 			result += fmt.Sprintf(" · перечитано %d", again)
 		}
 	case WorkerBackfill:
-		n, err := e.backfillBatch(ctx)
+		n, err := e.backfillWithMailLock(ctx)
 		done, total := e.BackfillProgress()
 		result = fmt.Sprintf("разобрано %d · %d из %d", n, done, total)
 		if err != nil {
 			result = "ошибка: " + err.Error()
 		}
 	case WorkerFolders:
-		n, box, err := e.foldersBatch(ctx)
+		n, box, err := e.foldersWithMailLock(ctx)
 		done, left := e.FoldersProgress()
 		result = fmt.Sprintf("уложено в архив %d · всего %d · осталось %d", n, done, left)
 		if box != "" {
@@ -425,7 +458,7 @@ func (e *Engine) RunTaskByID(ctx context.Context, id int64) {
 	if err != nil || t.Root {
 		return
 	}
-	go e.runTask(ctx, t)
+	go e.runTask(ctx, t, false)
 }
 
 // Beats — сколько ударов сделало сердце и сколько прошло с последнего.

@@ -815,3 +815,37 @@ func TestRestoredCopyWaitsBindingBeforeGateway(t *testing.T) {
 	}
 	g.waitWire(t)
 }
+
+// Шлюз спрашивает, умеет ли Сёма постоянное соединение. Свой порт — да;
+// адрес внутри переопределён — нет: за ним может быть кто угодно.
+func TestGatewayAsksAboutPersistentStreams(t *testing.T) {
+	e, _ := newTestEngine(t, "", nil)
+	code, _ := e.NewInvite("край", RoleGateway)
+	_, pub, _ := ca.NewKey()
+	if _, _, _, err := e.Enroll(code, pub, []string{CanGateway}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AllowAgent("край", CanGateway, true); err != nil {
+		t.Fatal(err)
+	}
+	ask := func() bool {
+		t.Helper()
+		v, err := e.handleAgentAsk(context.Background(), "край", CanGateway+".умения", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(map[string]any)["h2c"].(bool)
+	}
+	if !ask() {
+		t.Fatal("свой порт, а постоянное соединение не предложено")
+	}
+	if err := e.store.SetSetting(gatewayUpKey, "10.0.0.5:9000"); err != nil {
+		t.Fatal(err)
+	}
+	if ask() {
+		t.Fatal("адрес внутри чужой, а постоянное соединение предложено")
+	}
+	if _, err := e.handleAgentAsk(context.Background(), "край", CanGateway+".чужое", nil); err == nil {
+		t.Fatal("неизвестный вопрос шлюза принят")
+	}
+}

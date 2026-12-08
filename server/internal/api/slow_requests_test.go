@@ -166,3 +166,72 @@ func TestBrowserReportsSlowResponseOnHealth(t *testing.T) {
 		t.Fatalf("замер не показан на экране Здоровье: %v", err)
 	}
 }
+
+func TestSlowRequestRecheckAndClose(t *testing.T) {
+	s, st := testServer(t)
+	stamp := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	if err := st.SetSetting("digest.seen", stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddSlowRequests([]store.SlowRequest{
+		{At: time.Now(), Section: "inbox", Method: http.MethodGet, Source: "server", TotalMS: 4797, BuildMS: 4766, SQLMS: 1},
+		{At: time.Now(), Section: "files", Method: http.MethodPost, Source: "server", TotalMS: 2250},
+		{At: time.Now(), Section: "files", Method: http.MethodGet, Source: "browser", TotalMS: 999},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	parts := func() []Component {
+		t.Helper()
+		blocks, err := s.slowRequestsFragment("health", "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return blocks
+	}
+	var recheck, closeRow Action
+	for _, block := range parts() {
+		if block.Subtitle != "Почта · Открытие · Сервер" {
+			continue
+		}
+		for _, action := range block.Actions {
+			switch action.Label {
+			case "Перепроверить":
+				recheck = action
+			case "Закрыть":
+				closeRow = action
+			}
+		}
+	}
+	if recheck.Action == "" || closeRow.Action == "" {
+		t.Fatal("у серверного открытия отсутствует перепроверка или закрытие")
+	}
+	if _, err := s.execute(actionRequest{Action: recheck.Action, Target: recheck.Target}); err != nil {
+		t.Fatal(err)
+	}
+	if before := st.Setting("digest.seen", ""); before != stamp {
+		t.Fatalf("проверка сдвинула отметку захода в почту: %q", before)
+	}
+	blocks := parts()
+	if dump := fmt.Sprint(blocks); !strings.Contains(dump, "Контрольный замер") || !strings.Contains(dump, "4797 мс") {
+		t.Fatalf("не показан новый или исходный замер: %v", blocks)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := s.execute(actionRequest{Action: closeRow.Action, Target: closeRow.Target}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, block := range parts() {
+		for _, action := range block.Actions {
+			if action.Action == recheck.Action {
+				t.Errorf("в перепроверку попали действия, браузерный замер или закрытая запись: %q", block.Subtitle)
+			}
+		}
+		if block.Subtitle == "Почта · Открытие · Сервер" {
+			t.Error("закрытый запрос остался в активном списке")
+		}
+		if block.Title == "Закрытые" && strings.Contains(fmt.Sprint(block.Children), "4797 мс") {
+			return
+		}
+	}
+	t.Fatal("исходный замер исчез из закрытых")
+}

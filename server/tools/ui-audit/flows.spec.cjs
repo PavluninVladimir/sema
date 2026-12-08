@@ -206,3 +206,41 @@ test('предложение включить пуши не сдвигает к�
   await expect(page.locator('#feed .row.offer')).toBeVisible();
   expect(shift).toBe(0);
 });
+
+test('долгий запрос можно обновить, перепроверить и закрыть с сохранением истории', async ({page}) => {
+  await open(page, 'health');
+  const section = page.locator('details[data-fragment="slow-requests"]');
+  await section.locator('summary').first().click();
+  const original = section.locator('.row-wrap').filter({hasText: '4797 мс · Критическая задержка'});
+  await expect(original).toBeVisible();
+
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).searchParams.get('part') === 'slow-requests' && response.ok()),
+    section.getByRole('button', {name: 'Обновить список'}).click(),
+  ]);
+  await expect(original).toBeVisible();
+  await original.getByRole('button', {name: 'Перепроверить'}).click();
+  await expect(original).toContainText('Контрольный замер');
+  await expect(original).toContainText(/Повторно · \d+ мс/);
+
+  const close = original.getByRole('button', {name: 'Закрыть'});
+  if (!await close.isVisible()) await original.getByLabel('Ещё действия').click();
+  await close.click();
+  await expect(original).toBeHidden();
+  await section.getByText('Закрытые', {exact: true}).click();
+  await expect(original).toBeVisible();
+  await expect(original.getByRole('button', {name: 'Перепроверить'})).toHaveCount(0);
+  await expect(original.getByRole('button', {name: 'Закрыть'})).toHaveCount(0);
+});
+
+test('оценка Jev включается отдельно в настройках развития', async ({page}) => {
+  await open(page, 'settings:learning');
+  const jev = page.getByRole('switch', {name: 'Оценивать черновики через Jev'});
+  await expect(jev).toHaveAttribute('aria-checked', 'false');
+  await jev.click();
+  await expect(jev).toHaveAttribute('aria-checked', 'true');
+  await page.reload();
+  await expect(jev).toHaveAttribute('aria-checked', 'true');
+  await jev.click();
+  await expect(jev).toHaveAttribute('aria-checked', 'false');
+});
