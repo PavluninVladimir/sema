@@ -29,10 +29,7 @@ type backfillCheckpoint struct {
 	Checked  imap.UIDSet `json:"checked"`
 }
 
-func (e *Engine) backfillBatch(ctx context.Context) (int, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
+func (e *Engine) backfillWithMailLock(ctx context.Context) (int, error) {
 	sess, err := e.dialAccount(e.conf.Mail)
 	if err != nil {
 		return 0, err

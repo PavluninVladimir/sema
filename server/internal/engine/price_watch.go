@@ -237,7 +237,7 @@ func (e *Engine) CheckPrices(ctx context.Context, provider string, manual bool) 
 	case PriceAPI:
 		found, st, err = e.pricesFromAPI(p, models)
 	case PricePage:
-		found, st, err = e.pricesFromPage(ctx, p, models)
+		found, st, err = e.pricesFromPage(ctx, p, models, manual)
 	default:
 		return fail("источник цен не задан")
 	}
@@ -314,7 +314,7 @@ func priceLineTail(st priceStats) string {
 // pricesFromPage — цены со страницы: модель разбирает, код проверяет. Нет
 // модели — для страницы DeepSeek есть запасной разбор регулярками, для
 // прочих честная строка: гадать по чужой вёрстке нельзя.
-func (e *Engine) pricesFromPage(ctx context.Context, p ProviderConf, models []ModelConf) ([]foundPrice, priceStats, error) {
+func (e *Engine) pricesFromPage(ctx context.Context, p ProviderConf, models []ModelConf, manual bool) ([]foundPrice, priceStats, error) {
 	var st priceStats
 	if p.PriceURL == "" {
 		return nil, st, fmt.Errorf("адрес страницы цен не задан")
@@ -323,7 +323,24 @@ func (e *Engine) pricesFromPage(ctx context.Context, p ProviderConf, models []Mo
 	if err != nil {
 		return nil, st, fmt.Errorf("страница не открылась: %w", err)
 	}
-	answer, _, err := e.askRoleGuarded(llm.WithConsumer(ctx, "core:prices"), RoleModules, pricePrompt(p, doc.Text, models), true)
+	prompt := pricePrompt(p, doc.Text, models)
+	role := e.Role(RoleModules)
+	hash := sha256.New()
+	fmt.Fprintf(hash, "%q\n%q\n%s", role.Model, role.Spare, prompt)
+	fingerprint := hex.EncodeToString(hash.Sum(nil))
+	cacheKey := "price.analysis." + p.Name
+	if !manual {
+		var cached priceAnalysis
+		rawCache := e.store.Setting(cacheKey, "")
+		if json.Unmarshal([]byte(rawCache), &cached) == nil && cached.Fingerprint == fingerprint {
+			if age := time.Since(cached.At); age >= 0 && age < priceAnalysisMaxAge {
+				if found, stats := e.verifyPagePrices(doc, raw, models, cached.Answers); len(found) > 0 {
+					return found, stats, nil
+				}
+			}
+		}
+	}
+	answer, _, err := e.askRoleGuarded(llm.WithConsumer(ctx, "core:prices"), RoleModules, prompt, true)
 	if err != nil {
 		if p.Name == "DeepSeek" || strings.Contains(strings.ToLower(p.PriceURL), "deepseek") {
 			if found := priceFallback(raw, models); len(found) > 0 {
@@ -338,9 +355,31 @@ func (e *Engine) pricesFromPage(ctx context.Context, p ProviderConf, models []Mo
 	if err != nil {
 		return nil, st, err
 	}
-	st.Asked = len(answers)
+	found, stats := e.verifyPagePrices(doc, raw, models, answers)
+	if len(found) > 0 {
+		cached := priceAnalysis{Fingerprint: fingerprint, At: time.Now(), Answers: answers}
+		if data, err := json.Marshal(cached); err == nil {
+			if err := e.store.SetSetting(cacheKey, string(data)); err != nil {
+				log.Printf("цены %s: сохранить разбор страницы: %v", p.Name, err)
+			}
+		}
+	}
+	return found, stats, nil
+}
+
+const priceAnalysisMaxAge = 7 * 24 * time.Hour
+
+type priceAnalysis struct {
+	Fingerprint string        `json:"fingerprint"`
+	At          time.Time     `json:"at"`
+	Answers     []priceAnswer `json:"answers"`
+}
+
+func (e *Engine) verifyPagePrices(doc priceDoc, raw string, models []ModelConf, answers []priceAnswer) ([]foundPrice, priceStats) {
+	st := priceStats{Asked: len(answers)}
 	verified := crossCheckTable(raw, verifyAnswers(doc, e.priceSkipList(), answers, &st), &st)
-	return bindPrices(verified, models, &st), st, nil
+	found := bindPrices(verified, models, &st)
+	return found, st
 }
 
 // priceFallback — запасной разбор DeepSeek: регулярки по столбцам.

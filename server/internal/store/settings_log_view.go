@@ -63,7 +63,7 @@ const settingsLogMarksSeedV1 = "chat.read., chat.done., chat.expires., chat.noti
 // входа в MAX, `health.period` — выбранное окно на экране, а не настройка).
 const settingsLogMarksAddedV2 = "vision.decision., vision_state, max.history., max.chat., tg.chat., tg.quiet., tg.refs., " +
 	"chat.nudges., role.fails., watch.doctor.last., watch.disagree.last, ssh.recard., providers.seen., providers.seed, script., " +
-	"images.cheapest, images.unfit, memory.suggestions.json, queue.cloud_note, " +
+	"images.cheapest, images.unfit, memory.suggestions.json, queue.cloud_note, price.analysis., " +
 	"archive_folder, models_removed, mail.translate_langs, max.captcha_link, max.verify_token, health.period, mail.backfill.inbox."
 
 // settingsLogMarksSeededKey — что засевали в прошлый раз: список образцов. Нужен,

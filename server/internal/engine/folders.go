@@ -143,11 +143,8 @@ func (e *Engine) FoldersProgress() (done, left int64) {
 	return e.foldersDone.Load(), e.foldersLeft.Load()
 }
 
-// foldersBatch разбирает одну пачку писем и возвращает, сколько и откуда.
-func (e *Engine) foldersBatch(ctx context.Context) (int, string, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
+// foldersWithMailLock разбирает одну пачку писем и возвращает, сколько и откуда.
+func (e *Engine) foldersWithMailLock(ctx context.Context) (int, string, error) {
 	var firstErr error
 	for _, acct := range e.Accounts() {
 		n, box, err := e.foldersBatchAccount(ctx, acct)
@@ -182,20 +179,9 @@ func (e *Engine) foldersBatchAccount(ctx context.Context, acct config.Mail) (int
 	if archive != "" {
 		_ = e.store.SetSetting(archiveFolderKey, archive)
 	}
-	sent := sess.SentBoxes()
-	boxes, err := sess.SourceMailboxes(archive)
+	boxes, sent, server, err := sess.ScanMailboxes(archive, e.ReadServerFolders())
 	if err != nil {
 		return 0, "", err
-	}
-	// папки, где решение принял почтовый сервер или человек: спам,
-	// корзина, «вся почта». Раньше Сёма их не читал вовсе, и письмо,
-	// попавшее туда, для него не существовало. Читаются на месте
-	server := map[string]string{}
-	if e.ReadServerFolders() {
-		server = sess.ServerFolders(archive)
-		for name := range server {
-			boxes = append(boxes, name)
-		}
 	}
 	// папки, снятые человеком в настройках ящика, не трогаем
 	kept := boxes[:0]
@@ -213,14 +199,17 @@ func (e *Engine) foldersBatchAccount(ctx context.Context, acct config.Mail) (int
 	}
 
 	left := 0
+	nonEmpty := boxes[:0]
 	for _, box := range boxes {
-		if n, err := sess.CountIn(box); err == nil {
-			left += n
+		n, err := sess.CountIn(box)
+		left += n
+		if err != nil || n > 0 {
+			nonEmpty = append(nonEmpty, box)
 		}
 	}
 	e.foldersLeft.Store(int64(left))
 
-	for _, box := range boxes {
+	for _, box := range nonEmpty {
 		select {
 		case <-ctx.Done():
 			return 0, "", nil

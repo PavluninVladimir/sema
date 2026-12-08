@@ -584,12 +584,16 @@ func (e *Engine) TriggerPoll() {
 }
 
 func (e *Engine) poll(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.pollWithMailLock(ctx)
+}
+
+func (e *Engine) pollWithMailLock(ctx context.Context) {
 	e.polling.Store(true)
 	e.pollNew.Store(0)
 	defer e.polling.Store(false)
 
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.LastPoll = time.Now()
 	e.LastErr = ""
 	if err := e.pollLocked(ctx); err != nil {
