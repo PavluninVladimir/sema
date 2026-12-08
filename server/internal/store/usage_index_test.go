@@ -278,3 +278,26 @@ func TestUsageGroupingUsesTime(t *testing.T) {
 		t.Errorf("группировка не берёт индекс по времени и читает журнал целиком: %v", plan)
 	}
 }
+
+func TestColdUsageByReadsRawRowsOnlyAtHourBoundary(t *testing.T) {
+	st := testStore(t)
+	since := fillUsage(t, st).Add(47 * time.Minute)
+	trace := TraceSQL()
+	trace.Keep = true
+	rows, err := st.UsageBy("consumer", since, "")
+	trace.Stop()
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("холодная сводка: %d строк, %v", len(rows), err)
+	}
+	queries := trace.Queries()
+	if len(queries) != 1 || !strings.Contains(queries[0], "FROM usage_hourly") ||
+		!strings.Contains(queries[0], "at >= ? AND at < ?") {
+		t.Fatalf("холодная сводка должна читать итог и только граничный час журнала: %v", queries)
+	}
+	after := since.Format(time.RFC3339)
+	hour := after[:usageHourLength]
+	plan := queryPlan(t, st, queries[0], hour, after, hour+";")
+	if !strings.Contains(strings.Join(plan, "\n"), "idx_usage_at (at>? AND at<?)") || planScansTable(plan, "usage") {
+		t.Errorf("план читает журнал шире одного часа: %v", plan)
+	}
+}

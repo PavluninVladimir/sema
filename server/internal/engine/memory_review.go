@@ -227,11 +227,11 @@ func (e *Engine) applyVerdict(ctx context.Context, m *store.Memory, v memVerdict
 
 // MemoryReviewStat — сколько записей ждут разбора: для экрана «Память».
 func (e *Engine) MemoryReviewStat() (waiting int, last string) {
-	list, err := e.store.MemoriesForReview(100)
+	count, err := e.store.CountMemoriesForReview(100)
 	if err != nil {
 		return 0, ""
 	}
-	return len(list), e.store.Setting("memory.review_last", "")
+	return count, e.store.Setting("memory.review_last", "")
 }
 
 func (e *Engine) noteReviewRun(n int) {

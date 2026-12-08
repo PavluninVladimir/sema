@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,7 +143,6 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	if err != nil {
 		return err
 	}
-	consumers, _ := st.MemoryConsumers()
 	byArea, byKind := st.CountMemories()
 	memoryTabs(doc, tab, strconv.Itoa(len(areas)))
 	var rows []Component
@@ -151,7 +151,7 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	}
 
 	// ---- области ----
-	rows = nil
+	consumers, _ := st.MemoryConsumers()
 	for _, a := range areas {
 		var who []string
 		for _, c := range consumers {
@@ -360,18 +360,19 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 		Submit: &Action{Action: "save_memory_auto", Label: "Сохранить"}}}})
 
 	// ---- ожидающие подтверждения ----
-	if pending, _ := st.PendingMemories(); len(pending) > 0 {
+	pending, _ := st.CountPendingMemories()
+	if pending > 0 {
 		// сами записи приезжают при раскрытии: ждущих бывает сотня, каждая
 		// с текстом и кнопками, и экран «Память» нёс 2 228 узлов
 		// решение пачкой (ux-audit-fixes 8.5): отмечают исключения, а не
 		// каждую запись; ничего не отмечено — значит все. «Забыть все» —
 		// в «Опасном» внизу экрана, не рядом с обычным решением (8.2)
 		add(Component{Type: "section", ID: "memory-pending",
-			Title:     fmt.Sprintf("Ждут вашего решения · %d", len(pending)),
-			Collapsed: true, Expanded: len(pending) <= fragmentLimit, Lazy: "memory-pending",
+			Title:     fmt.Sprintf("Ждут вашего решения · %d", pending),
+			Collapsed: true, Expanded: pending <= fragmentLimit, Lazy: "memory-pending",
 			SearchHint: "Слово из записи",
 			Actions: []Action{{Action: "accept_pending_except", Target: "$except", Label: "Запомнить все, кроме отмеченных", Style: "primary",
-				Confirm: fmt.Sprintf("Запомнить %s, кроме отмеченных?", plural(len(pending), "ждущую запись", "ждущие записи", "ждущих записей")), ConfirmOK: "Запомнить"}}})
+				Confirm: fmt.Sprintf("Запомнить %s, кроме отмеченных?", plural(pending, "ждущую запись", "ждущие записи", "ждущих записей")), ConfirmOK: "Запомнить"}}})
 		add(Component{Type: "text", Style: "secondary",
 			Text: "Это извлечено из чатов и задач в область «личное», а она в режиме «спросить». Пустые итоги вроде «писем нет» больше сюда не попадают; что уже накопилось — отметьте лишнее и запомните остальное разом, или задайте порог, выше которого Сёма решает сам."})
 	}
@@ -394,13 +395,10 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 	if moreMemories {
 		list = list[:limit]
 	}
-	rows = nil
-	for _, m := range list {
-		if m.Kind == store.MemObservation || m.Status != store.MemOK {
-			continue
-		}
-		rows = append(rows, s.memoryRow(m))
-	}
+	list = slices.DeleteFunc(list, func(m *store.Memory) bool {
+		return m.Kind == store.MemObservation || m.Status != store.MemOK
+	})
+	rows = s.memoryRows(list)
 	title := "Уроки и факты"
 	if filterArea != "" {
 		title += " · " + filterArea
@@ -469,12 +467,12 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 		add(Component{Type: "text", Style: "secondary", Text: "«Сбережено» считается там, где есть с чем сравнить: в чате Сёмы — письма и чеки, которые не собирались, у агентов — сводка прошлой сессии вместо перечитывания. Остальные обращения экономию не измеряют."})
 	}
 	// ---- опасное ----
-	if pending, _ := st.PendingMemories(); len(pending) > 0 {
+	if pending > 0 {
 		add(Component{Type: "section", ID: "memory-danger", Title: "Опасное", Style: "danger", Children: []Component{{
 			Type: "row", Layout: "wide", ID: "memory-forget-pending", Subtitle: "Забыть все ждущие",
-			Caption: plural(len(pending), "запись", "записи", "записей") + " не попадут в память; вернуть их нельзя",
+			Caption: plural(pending, "запись", "записи", "записей") + " не попадут в память; вернуть их нельзя",
 			Actions: []Action{{Action: "forget_all_pending", Label: "Забыть все", Style: "destructive",
-				Confirm: fmt.Sprintf("Забыть все %d ждущих записей? Они не попадут в память.", len(pending)), ConfirmOK: "Забыть"}}}}})
+				Confirm: fmt.Sprintf("Забыть все %d ждущих записей? Они не попадут в память.", pending), ConfirmOK: "Забыть"}}}}})
 	}
 
 	return nil
@@ -485,9 +483,17 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 var memKindTitles = map[string]string{store.MemLesson: "урок", store.MemFact: "факт", store.MemCrystal: "кристалл", store.MemObservation: "наблюдение"}
 var memKindColors = map[string]string{store.MemLesson: "#0058B0", store.MemFact: "#8E8E93", store.MemCrystal: "#1E7A32", store.MemObservation: "#8E8E93"}
 
+func (s *Server) memoryRows(memories []*store.Memory) []Component {
+	histories, _ := s.eng.Store().MemoryVersions(memories)
+	rows := make([]Component, 0, len(memories))
+	for _, m := range memories {
+		rows = append(rows, s.memoryRow(m, histories[m.Supersedes]))
+	}
+	return rows
+}
+
 // memoryRow — строка записи: вид, область, происхождение, версия, действия.
-func (s *Server) memoryRow(m *store.Memory) Component {
-	st := s.eng.Store()
+func (s *Server) memoryRow(m *store.Memory, history []store.MemoryVersion) Component {
 	kind := memKindTitles[m.Kind]
 	kindColor := memKindColors[m.Kind]
 	badges := []Badge{{Text: kind, Color: kindColor}, {Text: m.Area, Color: s.areaColor(m.Area)}}
@@ -507,10 +513,9 @@ func (s *Server) memoryRow(m *store.Memory) Component {
 	if len(m.Sources) > 1 {
 		caption += " · источники: " + strings.Join(m.Sources, ", ")
 	}
-	if m.Supersedes > 0 {
-		if old, err := st.MemoryByID(m.Supersedes); err == nil {
-			caption += " · заменила «" + clipRunes(old.Text, 40) + "» от " + whenText(old.Created)
-		}
+	if len(history) > 0 {
+		old := history[0]
+		caption += " · заменила «" + clipRunes(old.Text, 40) + "» от " + whenText(old.Created)
 	}
 	if m.Expires != "" {
 		caption += " · до " + whenText(m.Expires)
@@ -519,9 +524,9 @@ func (s *Server) memoryRow(m *store.Memory) Component {
 	row := Component{Type: "row", Layout: "wide", ID: "mem-" + id, Subtitle: m.Text, Caption: caption, Badges: badges,
 		// ждущую можно отметить исключением для «Запомнить все, кроме отмеченных»
 		Selectable: m.Status == store.MemPending}
-	if history, _ := st.MemoryHistory(m.ID); len(history) > 1 {
+	if len(history) > 0 {
 		var lines []string
-		for _, h := range history[1:] {
+		for _, h := range history {
 			lines = append(lines, whenText(h.Created)+" · "+h.Agent+": "+h.Text)
 		}
 		row.Detail, row.Expandable = "История версий:\n"+strings.Join(lines, "\n"), true
@@ -583,7 +588,7 @@ func (s *Server) buildMemoryRecord(doc *Document, id int64) error {
 	// одинаково, где бы человек её ни встретил. Переход на этот же экран
 	// из списка кнопок убираем — открывать самого себя незачем
 	var кнопки []Action
-	for _, a := range s.memoryRow(m).Actions {
+	for _, a := range s.memoryRow(m, nil).Actions {
 		if a.Action == "$goto" && a.Target == "memory:rec:"+sid {
 			continue
 		}
@@ -992,10 +997,7 @@ func (s *Server) buildMemorySession(doc *Document, id int64) error {
 		Confirm: "Забыть сессию? Записи, извлечённые из неё, останутся.", ConfirmOK: "Забыть"})
 	doc.Components = append(doc.Components, Component{Type: "section", Title: "Сессия", Children: []Component{head}})
 	born, _ := st.MemoriesBySession(id)
-	var rows []Component
-	for _, b := range born {
-		rows = append(rows, s.memoryRow(b))
-	}
+	rows := s.memoryRows(born)
 	if len(rows) > 0 {
 		doc.Components = append(doc.Components, Component{Type: "section", Title: "Что извлечено", Children: rows})
 	}
@@ -1641,10 +1643,7 @@ func (s *Server) pendingRecordsFragment(_ string, search string, предел in
 	if len(показать) > предел {
 		показать = показать[:предел]
 	}
-	var rows []Component
-	for _, m := range показать {
-		rows = append(rows, s.memoryRow(m))
-	}
+	rows := s.memoryRows(показать)
 	if len(rows) == 0 {
 		rows = append(rows, Component{Type: "row", Layout: "wide", Subtitle: "Ничего не нашлось",
 			Caption: "по «" + search + "» среди ждущих записей"})
