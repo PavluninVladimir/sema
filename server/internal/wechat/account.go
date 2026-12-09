@@ -65,7 +65,13 @@ func makeManualAuth(device loginDevice, name string, poll loginPoll, point []byt
 	return appendBytes(out, 2, second)
 }
 
-func initialAccount(input, cookie []byte, device loginDevice, inner *protocolKey) (_ *accountState, err error) {
+// initialAccount разбирает ответ входа (previous == nil) и продления сессии
+// (previous — нынешнее состояние). Имя аккаунта при продлении WeChat может
+// не прислать: тогда остаётся прежнее, а присланное обязано с ним совпасть —
+// так делает и исходный agent-wechat (reduce_auth). Строгое имя при
+// продлении роняло каждое продление, и сессия умирала при первом же
+// истечении: «неверное имя аккаунта WeChat», сбор вставал.
+func initialAccount(input, cookie []byte, device loginDevice, inner *protocolKey, previous *accountState) (_ *accountState, err error) {
 	if len(input) > 1024*1024 || len(cookie) > 15 {
 		return nil, errors.New("неверный размер ответа входа WeChat")
 	}
@@ -98,17 +104,9 @@ func initialAccount(input, cookie []byte, device loginDevice, inner *protocolKey
 	if err != nil {
 		return nil, err
 	}
-	account, err := dataField(f, 4)
+	name, err := accountName(f, previous)
 	if err != nil {
 		return nil, err
-	}
-	identity, err := decodeFields(account)
-	if err != nil {
-		return nil, err
-	}
-	name, err := dataField(identity, 1)
-	if err != nil || len(name) == 0 || len(name) > 1024 || !utf8.Valid(name) {
-		return nil, errors.New("неверное имя аккаунта WeChat")
 	}
 	uin, err := scalarField(a, 1)
 	if err != nil || uin == 0 || uin > uint64(^uint32(0)) {
@@ -188,6 +186,52 @@ func initialAccount(input, cookie []byte, device loginDevice, inner *protocolKey
 	return state, nil
 }
 
+// accountName — имя аккаунта из секции аккаунта ответа (поле 4, в нём
+// поле 1). При входе оно обязательно. При продлении секции или имени может
+// не быть — остаётся прежнее; пришедшее другое — смена аккаунта, отказ.
+func accountName(f []wireField, previous *accountState) ([]byte, error) {
+	section, err := optionalField(f, 4)
+	if err != nil {
+		return nil, err
+	}
+	var name []byte
+	if section != nil {
+		if section.kind != 2 {
+			return nil, errors.New("неверная секция аккаунта WeChat")
+		}
+		identity, err := decodeFields(section.data)
+		if err != nil {
+			return nil, err
+		}
+		field, err := optionalField(identity, 1)
+		if err != nil {
+			return nil, err
+		}
+		if field != nil {
+			if field.kind != 2 {
+				return nil, errors.New("неверное имя аккаунта WeChat")
+			}
+			name = field.data
+		}
+	}
+	if len(name) > 1024 || !utf8.Valid(name) {
+		return nil, errors.New("неверное имя аккаунта WeChat")
+	}
+	if previous == nil {
+		if len(name) == 0 {
+			return nil, errors.New("неверное имя аккаунта WeChat")
+		}
+		return name, nil
+	}
+	if len(name) == 0 {
+		return []byte(previous.Username), nil
+	}
+	if string(name) != previous.Username {
+		return nil, errors.New("при продлении изменился аккаунт WeChat")
+	}
+	return name, nil
+}
+
 // secretSnapshot is intended for the encrypted secrets store only.
 func (s *accountState) secretSnapshot() ([]byte, error) { return json.Marshal(s) }
 
@@ -233,7 +277,7 @@ func (a *qrAttempt) complete(ctx context.Context, name string, poll loginPoll) (
 			cookie = nextCookie
 			continue
 		}
-		state, err := initialAccount(reply, nextCookie, a.device, inner)
+		state, err := initialAccount(reply, nextCookie, a.device, inner, nil)
 		if err != nil {
 			return nil, err
 		}

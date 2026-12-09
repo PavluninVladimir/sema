@@ -18,16 +18,56 @@ func TestInitialAccountRequiresConfirmedIdentityAndKeys(t *testing.T) {
 		b, _ = appendBytes(b, 4, account)
 		return b
 	}
-	state, err := initialAccount(makeReply(3, auth), []byte{1}, loginDevice{id: []byte("device")}, nil)
+	state, err := initialAccount(makeReply(3, auth), []byte{1}, loginDevice{id: []byte("device")}, nil, nil)
 	if err != nil || state.UIN != 42 || state.Username != "test-account" || !bytes.Equal(state.SessionKey, password) {
 		t.Fatalf("account decode failed: %v", err)
 	}
 	defer state.close()
-	if _, err = initialAccount(makeReply(2, auth), nil, loginDevice{}, nil); err == nil {
+	if _, err = initialAccount(makeReply(2, auth), nil, loginDevice{}, nil, nil); err == nil {
 		t.Fatal("initial account with no key update accepted")
 	}
-	if _, err = initialAccount(makeReply(3, []byte{8, 42}), nil, loginDevice{}, nil); err == nil {
+	if _, err = initialAccount(makeReply(3, []byte{8, 42}), nil, loginDevice{}, nil, nil); err == nil {
 		t.Fatal("initial account with missing keys accepted")
+	}
+}
+
+// Продление сессии: WeChat может не прислать имя аккаунта — остаётся
+// прежнее; пришло другое — отказ. Вход без имени по-прежнему не принимается.
+func TestRenewalKeepsAccountNameWhenReplyHasNone(t *testing.T) {
+	auth, _ := appendUint(nil, 1, 42)
+	wrapped, _ := packBuffer(bytes.Repeat([]byte{6}, 16))
+	auth, _ = appendBytes(auth, 3, wrapped)
+	reply := func(account []byte, withSection bool) []byte {
+		b, _ := appendBytes(nil, 1, []byte{8, 0})
+		mask := uint64(1)
+		if withSection {
+			mask |= 2
+		}
+		b, _ = appendUint(b, 2, mask)
+		b, _ = appendBytes(b, 3, auth)
+		if withSection {
+			b, _ = appendBytes(b, 4, account)
+		}
+		return b
+	}
+	nickOnly, _ := appendBytes(nil, 2, []byte("nick"))
+	other, _ := appendBytes(nil, 1, []byte("someone-else"))
+	previous := &accountState{UIN: 42, Username: "test-account"}
+	for name, r := range map[string][]byte{
+		"секция без имени": reply(nickOnly, true),
+		"без секции":       reply(nil, false),
+	} {
+		next, err := initialAccount(r, nil, loginDevice{}, nil, previous)
+		if err != nil || next.Username != "test-account" || next.UIN != 42 {
+			t.Fatalf("%s: продление не прошло: %v %+v", name, err, next)
+		}
+		next.close()
+		if _, err = initialAccount(r, nil, loginDevice{}, nil, nil); err == nil {
+			t.Fatalf("%s: вход без имени аккаунта принят", name)
+		}
+	}
+	if _, err := initialAccount(reply(other, true), nil, loginDevice{}, nil, previous); err == nil {
+		t.Fatal("продление с чужим именем принято")
 	}
 }
 
