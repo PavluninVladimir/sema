@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/store"
+	"github.com/PavluninVladimir/sema/server/internal/version"
 )
 
 // Дверь для агента закрытая: память и уведомления, и ничего больше.
@@ -259,6 +260,11 @@ func TestAgentLearnsWebAddressWithoutCapabilities(t *testing.T) {
 	}
 	if got := res.(map[string]any)["адрес"]; got != "https://sema.example.org" {
 		t.Fatalf("адрес: %v", got)
+	}
+	// версия едет тем же ответом: приложение у часов показывает её в
+	// строке «UI · Служба · Агент»
+	if got := res.(map[string]any)["версия"]; got != version.String() || got == "" {
+		t.Fatalf("версия: %v", got)
 	}
 	if _, err := e.handleAgentAsk(ctx, "мак", CanSelf+".секреты", nil); err == nil {
 		t.Fatal("под вопросом о себе прошёл другой вопрос")

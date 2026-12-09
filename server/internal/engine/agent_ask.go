@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/store"
+	"github.com/PavluninVladimir/sema/server/internal/version"
 )
 
 // CanMemory — способность спрашивать память. Имя то же, что человек видит
@@ -76,10 +77,13 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 		// «Способности», а до разрешения способностей адрес иначе не
 		// узнать — Sema Desk 6 декабря 2026 открыл адрес подключения
 		// (sema.local), и ключ входа, выданный домену, там не сработал.
+		// Версия едет тем же ответом: приложение у часов показывает её
+		// в строке «UI · Служба · Агент», а та же версия и без того
+		// открыта всем в /api/health.
 		if strings.TrimPrefix(method, CanSelf+".") != "адрес" {
 			return nil, fmt.Errorf("Сёма не отвечает на «%s»", method)
 		}
-		return map[string]any{"адрес": e.WebAddress()}, nil
+		return map[string]any{"адрес": e.WebAddress(), "версия": version.String()}, nil
 	}
 	if can == CanGateway {
 		// шлюз просит открыть поток: соединение под него открывает
