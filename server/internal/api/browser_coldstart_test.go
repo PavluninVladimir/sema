@@ -27,7 +27,7 @@ func TestBrowserColdStartMeasure(t *testing.T) {
 	var bytes []float64
 	for i := 0; i < 3; i++ {
 		alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-			append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+			append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 		ctx, cancel := chromedp.NewContext(alloc)
 		ctx, cancelTime := context.WithTimeout(ctx, 60*time.Second)
 		var received float64

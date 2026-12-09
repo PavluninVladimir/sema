@@ -66,7 +66,7 @@ func TestBrowserConversationOpensAtLast(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	defer cancelAlloc()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()
@@ -114,7 +114,7 @@ func TestBrowserReenterConversationAtBottom(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	defer cancelAlloc()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()
@@ -203,7 +203,7 @@ func TestBrowserEarlierLoadThemselves(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	defer cancelAlloc()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()
@@ -279,7 +279,7 @@ func TestBrowserEarlierLoadAfterMenuNavigation(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	defer cancelAlloc()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()

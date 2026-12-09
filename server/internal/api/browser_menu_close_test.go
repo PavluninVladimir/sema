@@ -22,7 +22,7 @@ func TestBrowserRowMenuClosesOnOutsideClick(t *testing.T) {
 	defer srv.Close()
 
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	defer cancelAlloc()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()

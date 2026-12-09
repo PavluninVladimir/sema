@@ -590,7 +590,8 @@ func TestBrowserFeedNoWiderThan390(t *testing.T) {
 	defer srv.Close()
 
 	alloc, ca := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"),
+			chromedp.WSURLReadTimeout(90*time.Second))...) // 20 с по умолчанию раннеру CI мало
 	defer ca()
 	ctx, c := chromedp.NewContext(alloc)
 	defer c()

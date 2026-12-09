@@ -40,7 +40,7 @@ func TestBrowserQueueKnowsDeferrableByFlag(t *testing.T) {
 	screen := "chat:" + strconv.FormatInt(conversation, 10)
 
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	defer cancelAlloc()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()

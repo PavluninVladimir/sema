@@ -124,7 +124,7 @@ func serversPoll(t *testing.T, ctx context.Context, what, cond string) {
 func serversDesktop(t *testing.T, url, screen string) context.Context {
 	t.Helper()
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"), chromedp.Flag("lang", "ru-RU"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"), chromedp.Flag("lang", "ru-RU"))...)
 	t.Cleanup(cancelAlloc)
 	ctx, cancel := chromedp.NewContext(alloc)
 	t.Cleanup(cancel)
