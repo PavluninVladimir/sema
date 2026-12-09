@@ -131,7 +131,7 @@ func Renew(ctx context.Context, snapshot []byte) ([]byte, error) {
 		if len(nextCookie) == 0 {
 			nextCookie = cookie
 		}
-		next, err := initialAccount(reply, nextCookie, loginDevice{id: state.DeviceID, kind: state.DeviceKind, version: state.ClientVersion}, inner)
+		next, err := initialAccount(reply, nextCookie, loginDevice{id: state.DeviceID, kind: state.DeviceKind, version: state.ClientVersion}, inner, state)
 		if err != nil {
 			return nil, err
 		}
