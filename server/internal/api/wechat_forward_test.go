@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -87,5 +89,64 @@ func TestWeChatForwardFormAndMenu(t *testing.T) {
 	must(err)
 	if rule.Enabled || !slices.Equal(rule.Targets, want) {
 		t.Fatalf("pause lost the configured recipient: %+v", rule)
+	}
+}
+
+// TestWeChatMenuOpensChatFeed — пункт WeChat в «Чатах» открывает переписку,
+// а не настройки; настройки — кнопкой из чата; гостю переписка не видна.
+func TestWeChatMenuOpensChatFeed(t *testing.T) {
+	s, st := testServer(t)
+	const session = `{"UIN":1,"Username":"synthetic","DeviceID":"MDEyMzQ1Njc4OWFiY2RlZg==","SessionKey":"MDEyMzQ1Njc4OWFiY2RlZg==","ClientVersion":-227271398}`
+	ctx := context.Background()
+	account, peer := "synthetic", "team@chatroom"
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.SaveSecret(&store.Secret{Name: "wechat:account:oauth", Kind: store.SecretOAuth}, session))
+	must(st.CommitWeChatContacts(ctx, account, nil, []byte{1}, []store.WeChatContact{{Peer: peer, Title: "Команда"}}))
+	must(st.SetWeChatCollect(ctx, account, peer, true))
+	chatID, err := st.CreateChat("WeChat · Команда")
+	must(err)
+	must(st.LinkWeChatChat(ctx, account, peer, chatID, 0))
+	must(st.AddChatMsgFrom(chatID, "peer", "Боб", "Всем привет"))
+	chatScreen := "chat:" + strconv.FormatInt(chatID, 10)
+
+	menu := s.wechatMenu()
+	if menu == nil || len(menu.Children) != 1 || menu.Children[0].ID != chatScreen {
+		t.Fatalf("пункт WeChat ведёт не в переписку: %+v", menu)
+	}
+	doc, err := s.buildScreen(chatScreen, "", "", 0)
+	must(err)
+	if doc.Heading != "WeChat · Команда" || hasAction(doc.ToolbarActions, "$goto") == nil ||
+		hasAction(doc.ToolbarActions, "$goto").Target != wechatChatScreen(peer) {
+		t.Fatalf("у переписки нет перехода в настройки: %q %+v", doc.Heading, doc.ToolbarActions)
+	}
+	if !strings.Contains(fmt.Sprint(doc.Components), "Всем привет") {
+		t.Fatal("сообщения нет в ленте чата")
+	}
+	settings, err := s.buildScreen(wechatChatScreen(peer), "", "", 0)
+	must(err)
+	if !strings.Contains(fmt.Sprint(settings.Components), chatScreen) {
+		t.Fatal("из настроек не открыть переписку")
+	}
+	list, err := s.buildScreen("chats", "WeChat", "", 0)
+	must(err)
+	if !strings.Contains(fmt.Sprint(list.Components), chatScreen) {
+		t.Fatal("переписки нет в списке чатов WeChat")
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/ui", nil)
+	req.RemoteAddr = "203.0.113.12:12345"
+	reply := httptest.NewRecorder()
+	if s.allowScreen(reply, req, chatScreen) || reply.Code != http.StatusForbidden {
+		t.Fatalf("гость открыл переписку WeChat: %d", reply.Code)
+	}
+	guest, err := s.buildScreenForPhone("chats", "", "", 0, false, false, asGuest())
+	must(err)
+	if strings.Contains(fmt.Sprint(guest.Screens), chatScreen) || strings.Contains(fmt.Sprint(guest.Components), chatScreen) {
+		t.Fatal("гость видит переписку WeChat в меню или списке")
 	}
 }

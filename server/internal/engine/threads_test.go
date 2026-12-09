@@ -92,7 +92,7 @@ func TestThreadByMessage(t *testing.T) {
 	if c.Kind != store.ChatKindMsg || c.Anchor != anchor || c.Parent != chat {
 		t.Fatalf("тред не тот: %+v", c)
 	}
-	ctx := e.threadContext(th)
+	ctx := e.threadContext(th, "")
 	if !strings.Contains(ctx, "поедем в сентябре") || !strings.Contains(ctx, "Anchor message") {
 		t.Fatalf("в контексте нет якоря:\n%s", ctx)
 	}

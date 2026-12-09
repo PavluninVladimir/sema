@@ -29,6 +29,10 @@ func (s *Server) wechatMenu() *Screen {
 	if err != nil {
 		return nil
 	}
+	// пункт ведёт в переписку (чат Сёмы собеседника), а не в его настройки:
+	// настройки открываются кнопкой из чата. Чата ещё нет (сбор не прошёл
+	// ни разу после включения «Читать») — пока ведёт в настройки
+	linked, _ := s.eng.WeChatChatIDs(ctx)
 	node := &Screen{ID: wechatMenuID, Title: "WeChat", Icon: "logo.wechat", Tint: "green", Open: true, Tile: true, NoSelf: true}
 	for _, chat := range chats {
 		if !chat.Collect || chat.Blocked {
@@ -38,7 +42,11 @@ func (s *Server) wechatMenu() *Screen {
 		if strings.HasSuffix(chat.Peer, "@chatroom") {
 			icon = "person.2"
 		}
-		node.Children = append(node.Children, Screen{ID: wechatChatScreen(chat.Peer), Title: wechatChatName(chat), Icon: icon, Tint: "green"})
+		id := wechatChatScreen(chat.Peer)
+		if chatID, ok := linked[chat.Peer]; ok {
+			id = "chat:" + strconv.FormatInt(chatID, 10)
+		}
+		node.Children = append(node.Children, Screen{ID: id, Title: wechatChatName(chat), Icon: icon, Tint: "green"})
 	}
 	if len(node.Children) == 0 {
 		return nil

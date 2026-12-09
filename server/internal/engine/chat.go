@@ -63,6 +63,12 @@ func (e *Engine) sendMessage(chatID int64, userText string, fromHuman bool) (int
 		}
 		chatID = e.chatForOutput(chatID)
 	}
+	if peer, ok := e.WeChatPeerOfChat(chatID); ok {
+		if !e.asksSema(userText) {
+			return chatID, e.wechatSendByHuman(chatID, peer, userText)
+		}
+		chatID = e.chatForOutput(chatID)
+	}
 	return chatID, e.sendToSema(chatID, userText, fromHuman)
 }
 
@@ -444,7 +450,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	if timerNote != "" {
 		b.WriteString("\nTimer fired. Your note: " + timerNote + "\nDo the check now (commands as sema-ssh blocks) and continue; the user did not write anything.\n")
 	}
-	b.WriteString(e.threadContext(chatID))
+	b.WriteString(e.threadContext(chatID, model))
 	// поручение этого чата — в каждом ответе: на «как дела?» модель
 	// отвечает по шагам, а в ход ядра получает указание сделать шаг
 	b.WriteString(e.assignmentContext(ctx, chatID))

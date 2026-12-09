@@ -86,6 +86,9 @@ func (s *Server) chatsActions(req actionRequest) (string, error) {
 		if peer, ok := s.eng.MAXPeerOfChat(id); ok {
 			return "", fmt.Errorf("переписку с «%s» удалить нельзя: закройте чат в «Настройки → MAX», история останется в памяти", peer.Title)
 		}
+		if peer, ok := s.eng.WeChatPeerOfChat(id); ok {
+			return "", fmt.Errorf("переписку с «%s» удалить нельзя: закройте чат в «Настройки → WeChat», история останется в памяти", wechatChatName(peer))
+		}
 		return "ask", s.eng.DeleteChatTree(id)
 	case "delete_file":
 		id, err := one()
