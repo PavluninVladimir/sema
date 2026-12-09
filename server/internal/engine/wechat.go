@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -204,6 +205,11 @@ func (e *Engine) syncWeChat(ctx context.Context, refreshContacts bool) (string, 
 			if err := e.wechatWaitPass(ctx, account); err != nil {
 				return "", err
 			}
+			// лента в чатах Сёмы: сбой переноса сбор не роняет — сообщения
+			// уже сохранены, перенос догонит на следующем проходе
+			if err := e.wechatMirrorPass(ctx, account); err != nil {
+				log.Printf("wechat: перенос в чаты Сёмы: %v", err)
+			}
 			if len(cursor) > 0 && (refreshContacts || time.Since(s.lastContactSync) >= 10*time.Minute) {
 				complete, err := e.syncWeChatContacts(ctx, account, snapshot, cursor)
 				if err != nil {
@@ -300,6 +306,9 @@ func (e *Engine) WeChatSetCollect(ctx context.Context, peer string, enabled bool
 	if err := e.Store().SetWeChatCollect(ctx, account, peer, enabled); err != nil {
 		return err
 	}
+	if enabled {
+		e.wechatOpenChat(ctx, account, peer)
+	}
 	if !enabled {
 		e.CloseNotification(wechatWaitKey(account, peer), store.NotifyDone, "чтение WeChat выключено")
 	}
@@ -362,7 +371,11 @@ func (e *Engine) wechatSendText(ctx context.Context, peer, body, operationID str
 }
 
 func (e *Engine) WeChatSendFile(ctx context.Context, peer string, fileID int64, asImage bool) error {
-	return e.wechatSend(ctx, peer, "", nil, func(snapshot []byte, id uint32, begin func() error) (wechat.Delivery, error) {
+	return e.wechatSendFile(ctx, peer, fileID, asImage, "")
+}
+
+func (e *Engine) wechatSendFile(ctx context.Context, peer string, fileID int64, asImage bool, operationID string) error {
+	return e.wechatSend(ctx, peer, operationID, nil, func(snapshot []byte, id uint32, begin func() error) (wechat.Delivery, error) {
 		file, err := e.Store().AttachmentByID(fileID)
 		if err != nil {
 			return wechat.Delivery{}, err

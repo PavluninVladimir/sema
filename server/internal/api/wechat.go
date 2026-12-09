@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 	"github.com/PavluninVladimir/sema/server/internal/wechat"
 )
@@ -91,30 +92,26 @@ func (s *Server) buildWeChat(doc *Document, screen, filter, search string, limit
 			doc.Components = append(doc.Components, Component{Type: "text",
 				Text: "Команды владельца начинаются с /sema. Примеры: /sema статус, /sema задачи, /sema помощь."})
 		}
-		doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
-			{Action: "$goto", Target: wechatScreen, Label: "Все собеседники"},
-		}})
+		// переписка — своим экраном, как у Telegram и MAX: здесь только
+		// настройки собеседника
+		buttons := []Action{{Action: "$goto", Target: wechatScreen, Label: "Все собеседники"}}
+		if ids, err := s.eng.WeChatChatIDs(ctx); err == nil {
+			if chatID, ok := ids[peer]; ok {
+				buttons = append([]Action{{Action: "$goto", Target: "chat:" + strconv.FormatInt(chatID, 10),
+					Label: "Открыть переписку", Style: "primary"}}, buttons...)
+			}
+		}
+		doc.Components = append(doc.Components, Component{Type: "button", Actions: buttons})
 		if chat.Collect && !chat.Blocked {
 			if err := s.buildWeChatForward(ctx, doc, chat); err != nil {
 				return err
 			}
 		}
-		messages, err := s.eng.WeChatText(ctx, peer)
-		if err != nil {
-			return err
-		}
-		group := Component{Type: "section", Title: "Сообщения"}
 		if chat.Blocked {
-			group.Children = []Component{emptyState("Включено «Не трогать»", "Сёма не читает этот чат и не отправляет в него сообщения", "")}
+			doc.Components = append(doc.Components, emptyState("Включено «Не трогать»", "Сёма не читает этот чат и не отправляет в него сообщения", ""))
 		} else if !chat.Collect {
-			group.Children = []Component{emptyState("Подписка выключена", "Включите чтение, чтобы Сёма сохраняла новые сообщения этого чата", "")}
-		} else if len(messages) == 0 {
-			group.Children = []Component{emptyState("Сохранённых сообщений пока нет", "Здесь появятся сообщения, полученные после подписки", "")}
+			doc.Components = append(doc.Components, emptyState("Переписки нет: «Читать» выключено", "Включите «Читать» — Сёма заведёт чат с этим собеседником и будет складывать туда сообщения", ""))
 		}
-		for i := len(messages) - 1; i >= 0; i-- {
-			group.Children = append(group.Children, Component{Type: "text", Text: messages[i]})
-		}
-		doc.Components = append(doc.Components, group)
 		files, err := s.eng.WeChatFiles(ctx, peer)
 		if err != nil {
 			return err
@@ -129,11 +126,6 @@ func (s *Server) buildWeChat(doc *Document, screen, filter, search string, limit
 			doc.Components = append(doc.Components, section)
 		}
 		if chat.CanSend {
-			doc.Components = append(doc.Components, Component{
-				Type: "form", Title: "Сообщение",
-				Fields:  []Field{{Name: "text", Type: "text", Label: "Текст"}},
-				Actions: []Action{{Action: "wechat_send_text", Target: peer, Label: "Отправить"}},
-			})
 			doc.Components = append(doc.Components, Component{
 				Type: "form", Title: "Отправить файл",
 				Fields: []Field{{Name: "file_id", Type: "text", Label: "Номер файла из раздела «Файлы»"}},
@@ -290,15 +282,7 @@ func wechatChatRow(chat store.WeChatChat) rightsRow {
 	return row
 }
 
-func wechatChatName(chat store.WeChatChat) string {
-	if chat.Peer == "filehelper" {
-		return "Передача файлов"
-	}
-	if chat.Title != "" {
-		return chat.Title
-	}
-	return chat.Peer
-}
+func wechatChatName(chat store.WeChatChat) string { return engine.WeChatChatName(chat) }
 
 func wechatCollectAction(chat store.WeChatChat) Action {
 	if chat.Collect {

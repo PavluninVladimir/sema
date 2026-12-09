@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -102,15 +103,6 @@ func (s *Server) buildChatsList(doc *Document, chats []*store.Chat, filter, sear
 	for _, c := range roots {
 		has[chatGroup(c)] = true
 	}
-	var wechatChats []Screen
-	for _, screen := range doc.Screens {
-		for _, group := range screen.Children {
-			if group.ID == wechatMenuID {
-				wechatChats = group.Children
-			}
-		}
-	}
-	has["WeChat"] = len(wechatChats) != 0
 	doc.Filters = []Filter{{ID: "", Title: "Все"}}
 	for _, г := range chatChips {
 		if has[г] {
@@ -139,14 +131,6 @@ func (s *Server) buildChatsList(doc *Document, chats []*store.Chat, filter, sear
 			}
 		}
 	}
-	if filter == "" || filter == "WeChat" {
-		for _, chat := range wechatChats {
-			if req == "" || strings.Contains(strings.ToLower(chat.Title), req) {
-				строки = append(строки, Component{Type: "row", Subtitle: chat.Title, Caption: "WeChat", Icon: chat.Icon,
-					Actions: []Action{{Action: "$goto", Target: chat.ID, Label: "Открыть чат"}}})
-			}
-		}
-	}
 	if len(строки) == 0 {
 		почему := "Свои чаты, переписка из мессенджеров и ветки «Сёма» под ними. Начните с «Нового чата»: спросите про письма, файлы или серверы — Сёма помнит разговор и видит ваш архив."
 		if req != "" || filter != "" {
@@ -169,6 +153,8 @@ func chatGroup(chat *store.Chat) string {
 		return "Telegram"
 	case strings.HasPrefix(chat.Title, "MAX · "):
 		return "MAX"
+	case strings.HasPrefix(chat.Title, engine.WeChatChatPrefix):
+		return "WeChat"
 	case strings.HasPrefix(chat.Title, "Уведомление · "):
 		return "Разбор уведомлений"
 	case strings.HasPrefix(chat.Title, "Задача"):
@@ -195,7 +181,7 @@ func chatMatches(c *store.Chat, children []*store.Chat, req string) bool {
 // chatRow — разговор или контейнер строкой списка.
 // черновики — TGDraftCounts на весь список: один запрос, а не по чату.
 func (s *Server) chatRow(c *store.Chat, children []*store.Chat, группа string, черновики map[int64]int) Component {
-	name := strings.TrimPrefix(strings.TrimPrefix(c.Title, "Telegram · "), "MAX · ")
+	name := engine.MessengerName(c.Title)
 	if c.Kind == store.ChatKindAssistant {
 		name = c.Title
 	}
@@ -254,4 +240,26 @@ func (s *Server) threadRow(т *store.Chat, черновики map[int64]int) Com
 	row.Level = LevelInfo
 	row.Dot = levelDot(LevelInfo)
 	return row
+}
+
+// withoutWeChat — список разговоров без переписки WeChat и её веток: гостю
+// WeChat не показывается вовсе. Список общий с кэшем меню — собирается
+// новый, прежний не трогается.
+func withoutWeChat(chats []*store.Chat) []*store.Chat {
+	wechat := map[int64]bool{}
+	for _, c := range chats {
+		if c.Parent == 0 && chatGroup(c) == "WeChat" {
+			wechat[c.ID] = true
+		}
+	}
+	if len(wechat) == 0 {
+		return chats
+	}
+	out := make([]*store.Chat, 0, len(chats))
+	for _, c := range chats {
+		if !wechat[c.ID] && !wechat[c.Parent] {
+			out = append(out, c)
+		}
+	}
+	return out
 }

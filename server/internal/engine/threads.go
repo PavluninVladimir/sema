@@ -37,7 +37,10 @@ func (e *Engine) isMessengerChat(chatID int64) bool {
 	if _, ok := e.tgPeerOfChat(chatID); ok {
 		return true
 	}
-	_, ok := e.MAXPeerOfChat(chatID)
+	if _, ok := e.MAXPeerOfChat(chatID); ok {
+		return true
+	}
+	_, _, ok := e.store.WeChatPeerOfChat(chatID)
 	return ok
 }
 
@@ -75,7 +78,7 @@ func (e *Engine) semaThreadFor(conv int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	title := "Сёма · " + strings.TrimPrefix(strings.TrimPrefix(c.Title, "Telegram · "), "MAX · ")
+	title := "Сёма · " + MessengerName(c.Title)
 	return e.store.CreateThread(conv, store.ChatKindSema, 0, title)
 }
 
@@ -115,6 +118,13 @@ func (e *Engine) ThreadFromMsg(msgID int64) (int64, error) {
 		who = "Вы"
 	case "assistant":
 		who = "Сёма"
+	}
+	if _, _, wx := e.store.WeChatPeerOfChat(parent.ID); wx {
+		// заметка идёт в историю ветки, а история — любой модели роли;
+		// текст переписки WeChat видит только своя доверенная модель, и он
+		// приходит ей якорем через threadContext
+		_ = e.store.AddChatMsg(id, "note", "Ветка по сообщению из переписки «"+parent.Title+"» ("+m.At.Format("02.01 15:04")+"), "+who+". "+wechatClosedNote) // в тред уже выбран
+		return id, nil
 	}
 	_ = e.store.AddChatMsg(id, "note", "Ветка по сообщению из чата «"+parent.Title+"» ("+m.At.Format("02.01 15:04")+"), "+who+":\n"+m.Content) // в тред уже выбран
 	return id, nil
@@ -181,7 +191,7 @@ func (e *Engine) ThreadTail() int { return e.store.SettingInt(threadTailDef) }
 // threadContext — что Сёма видит в треде сверх самой ветки: якорь и хвост
 // родительского разговора, подписанные, чтобы модель не путала ветку с
 // родителем.
-func (e *Engine) threadContext(chatID int64) string {
+func (e *Engine) threadContext(chatID int64, model string) string {
 	c, err := e.store.Chat(chatID)
 	if err != nil || !c.IsThread() || c.Parent == 0 {
 		return ""
@@ -189,6 +199,13 @@ func (e *Engine) threadContext(chatID int64) string {
 	parent, err := e.store.Chat(c.Parent)
 	if err != nil {
 		return ""
+	}
+	if _, _, wx := e.store.WeChatPeerOfChat(parent.ID); wx && !e.wechatModelFits(model) {
+		// переписку WeChat читает только доверенная модель на этой машине
+		// (askWeChatTrusted): облачная и чужая её не получают и в ветке
+		return "\nThis is a thread under the WeChat conversation «" + parent.Title + "». " +
+			"Its messages are hidden from you: only a trusted model on this machine may read them. " +
+			"If asked about them, say you cannot see them and suggest assigning such a model to the chat role.\n"
 	}
 	var b strings.Builder
 	b.WriteString("\nThis is a thread (branch) under the chat «" + parent.Title + "». ")

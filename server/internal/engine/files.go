@@ -496,6 +496,9 @@ func (e *Engine) AttachFileToChat(chatID, fileID int64) error {
 func (e *Engine) sendFileToPeer(chatID int64, a *store.Attachment) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	if peer, ok := e.WeChatPeerOfChat(chatID); ok {
+		return true, e.wechatSendFileByHuman(chatID, peer, a) // файл WeChat читает сам
+	}
 	raw, err := e.FileBytes(a)
 	if err != nil {
 		return true, err

@@ -531,6 +531,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			}
 		}
 	}
+	if viewer.guest {
+		// WeChat открыт только хозяину — и настройки, и переписка
+		allChats = withoutWeChat(allChats)
+	}
 	doc := &Document{
 		Title:      "Сёма",
 		Components: []Component{}, // пустой список, а не null

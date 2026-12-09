@@ -1616,7 +1616,26 @@ func (s *Server) allowScreen(w http.ResponseWriter, r *http.Request, screen stri
 		http.Error(w, "экран доступа открыт только хозяину", http.StatusForbidden)
 		return false
 	}
+	if s.isWeChatChatScreen(screen) && !s.mayAdmin(r) {
+		http.Error(w, "переписка WeChat открыта только хозяину", http.StatusForbidden)
+		return false
+	}
 	return true
+}
+
+// isWeChatChatScreen — экран переписки WeChat или её ветки «Сёма».
+func (s *Server) isWeChatChatScreen(screen string) bool {
+	screen, _ = splitHighlight(screen)
+	id, err := strconv.ParseInt(strings.TrimPrefix(screen, "chat:"), 10, 64)
+	if err != nil || !strings.HasPrefix(screen, "chat:") {
+		return false
+	}
+	st := s.eng.Store()
+	if c, err := st.Chat(id); err == nil && c.IsThread() && c.Parent > 0 {
+		id = c.Parent
+	}
+	_, _, ok := st.WeChatPeerOfChat(id)
+	return ok
 }
 
 func (s *Server) allowAction(w http.ResponseWriter, r *http.Request, req actionRequest) bool {

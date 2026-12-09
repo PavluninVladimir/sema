@@ -94,6 +94,9 @@ func (s *Store) migrateWeChat() error {
 	if err := s.migrateWeChatForward(); err != nil {
 		return err
 	}
+	if err := s.migrateWeChatChatLinks(); err != nil {
+		return err
+	}
 	if s.hasColumn("wechat_chats", "files") {
 		return nil
 	}

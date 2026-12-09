@@ -55,7 +55,7 @@ func (s *Server) buildChats(doc *Document, chats []*store.Chat, chatID int64, li
 // перечисляет разговоры под ней. Писать сюда некуда — пишут в топик.
 func (s *Server) buildContainer(doc *Document, chat *store.Chat) error {
 	st := s.eng.Store()
-	title := strings.TrimPrefix(strings.TrimPrefix(chat.Title, "Telegram · "), "MAX · ")
+	title := engine.MessengerName(chat.Title)
 	doc.Heading = title
 	doc.Layout = "read"
 	kind, one, few, many := "группа с топиками", "топик", "топика", "топиков"
@@ -153,6 +153,7 @@ func (s *Server) buildChat(doc *Document, chatID int64, limit int) error {
 	facts := []string{"модель " + model, effort}
 	tgPeer, isTG := s.eng.TGPeerOfChat(chatID)
 	maxPeer, isMAX := s.eng.MAXPeerOfChat(chatID)
+	wxPeer, isWeChat := s.eng.WeChatPeerOfChat(chatID)
 	зов := "«" + s.eng.TGHelpWord() + ", …» в начале строки позовёт Сёму"
 	switch {
 	case main:
@@ -175,6 +176,12 @@ func (s *Server) buildChat(doc *Document, chatID int64, limit int) error {
 	case isMAX:
 		facts = append([]string{"переписка с «" + maxPeer.Title + "» в MAX",
 			"написанное уходит ему сразу, без Сёмы", зов}, facts...)
+	case isWeChat:
+		уходит := "написанное уходит сразу, без Сёмы"
+		if !wxPeer.CanSend {
+			уходит = "отправка выключена: включите «Писать первым» в настройках чата"
+		}
+		facts = append([]string{"переписка с «" + engine.WeChatChatName(wxPeer) + "» в WeChat", уходит, зов}, facts...)
 	default:
 		facts = append([]string{"Сёма помнит этот разговор и видит ваши письма, файлы и чеки"}, facts...)
 	}
@@ -243,6 +250,12 @@ func (s *Server) buildChat(doc *Document, chatID int64, limit int) error {
 			{Action: "$goto", Target: "settings:max", Label: "Настройки «" + maxPeer.Title + "»"},
 		}
 	}
+	if isWeChat {
+		// настройки собеседника — на виду: права, пересылка и перевод живут
+		// там, а пункт меню теперь ведёт сюда, в переписку
+		doc.ToolbarActions = []Action{{Action: "$goto", Target: wechatChatScreen(wxPeer.Peer), Label: "Настройки чата"}}
+		doc.ToolbarMenu = nil
+	}
 	// в телеграм-чате написанное уходит собеседнику, а не модели: подпись
 	// поля говорит об этом прямо, иначе разговор уйдёт не туда
 	placeholder := "Написать Сёме…"
@@ -256,6 +269,9 @@ func (s *Server) buildChat(doc *Document, chatID int64, limit int) error {
 		case peer.Topic > 0:
 			placeholder = "Написать в «" + peer.TopicTitle + "» · «" + s.eng.TGHelpWord() + ", …» позовёт Сёму"
 		}
+	}
+	if isWeChat {
+		placeholder = "Написать «" + engine.WeChatChatName(wxPeer) + "» · «" + s.eng.TGHelpWord() + ", …» позовёт Сёму"
 	}
 	if chat.IsThread() {
 		placeholder = "Написать Сёме · собеседник этого не видит"
@@ -381,7 +397,7 @@ func (s *Server) buildChat(doc *Document, chatID int64, limit int) error {
 				кто = m.Author
 			case chat.Kind == store.ChatKindTopic || chat.Kind == store.ChatKindPost:
 			default:
-				кто = strings.TrimPrefix(strings.TrimPrefix(chat.Title, "Telegram · "), "MAX · ")
+				кто = engine.MessengerName(chat.Title)
 			}
 		case "note":
 			// служебное — не разговор, а отметка на полях: тихая полоска
@@ -2546,7 +2562,7 @@ func (s *Server) unreadConversations(chats []*store.Chat) string {
 // называет его сама, «Telegram · » перед каждой строкой только съедает
 // место в узком меню.
 func nameInGroup(title string) string {
-	return strings.TrimPrefix(strings.TrimPrefix(title, "Telegram · "), "MAX · ")
+	return engine.MessengerName(title)
 }
 
 // chatScreens — разговоры в меню деревом: внутри групп (Telegram, MAX, свои
@@ -2563,6 +2579,11 @@ func (s *Server) chatScreens(screen string, chats []*store.Chat, notifyLvl strin
 	for _, c := range chats {
 		if c.Parent > 0 {
 			kids[c.Parent] = append(kids[c.Parent], c)
+			continue
+		}
+		// переписка WeChat стоит своим узлом (md.wechat): в общем отборе
+		// пяти свежих она заняла бы места других разговоров
+		if chatGroup(c) == "WeChat" {
 			continue
 		}
 		roots = append(roots, c)
@@ -2765,6 +2786,8 @@ func chatGroupIcon(g string) (значок, оттенок string) {
 		return "logo.telegram", "sky"
 	case "MAX":
 		return "logo.max", "violet"
+	case "WeChat":
+		return "logo.wechat", "green"
 	case "Задачи":
 		return "checkmark", "green"
 	case "Разбор уведомлений":
