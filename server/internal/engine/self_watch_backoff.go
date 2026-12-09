@@ -33,9 +33,12 @@ type linkUnderWatch struct {
 	Pause time.Duration
 	Cap   time.Duration
 	InCap time.Time // когда упёрлась; нулевое — ещё не упёрлась
+	Since time.Time // первый обрыв после последнего «связь есть»
 	Drops int
 	Last  time.Time
 	Why   string
+	// Screen — где это чинится (экран канала); пусто — «Здоровье»
+	Screen string
 }
 
 type linkWatch struct {
@@ -48,6 +51,14 @@ type linkWatch struct {
 // Зовётся оттуда же, где пишется строка в журнал: одно место, один смысл.
 // Наблюдатель не угадывает состояние по журналу — ему говорят.
 func (e *Engine) Dropped(name string, pause, ceiling time.Duration, why string) {
+	e.DroppedAt("", name, pause, ceiling, why)
+}
+
+// DroppedAt — то же, с экраном, где это чинится: уведомление ведёт туда,
+// а не на «Здоровье». Сбор по расписанию (почта) зовёт с паузой, равной
+// потолку: попытки идут ровным шагом, и отсчёт начинается с первой же
+// неудачи.
+func (e *Engine) DroppedAt(screen, name string, pause, ceiling time.Duration, why string) {
 	e.link.mu.Lock()
 	defer e.link.mu.Unlock()
 	if e.link.link == nil {
@@ -55,8 +66,11 @@ func (e *Engine) Dropped(name string, pause, ceiling time.Duration, why string) 
 	}
 	s, has := e.link.link[name]
 	if !has {
-		s = &linkUnderWatch{}
+		s = &linkUnderWatch{Since: time.Now()}
 		e.link.link[name] = s
+	}
+	if screen != "" {
+		s.Screen = screen
 	}
 	s.Pause, s.Cap, s.Why = pause, ceiling, why
 	s.Drops++
@@ -109,13 +123,17 @@ func (e *Engine) checkPauses() int {
 			e.closeIfWas(key, "связь вернулась")
 			continue
 		}
+		screen := s.Screen
+		if screen == "" {
+			screen = "health"
+		}
 		e.sayAboutFinding(store.Finding{
 			Key: key, Kind: "пауза в потолке", Ref: name,
 			Level:   store.FindingWarn,
-			Summary: fmt.Sprintf("«%s» переподключается впустую: пауза упёрлась в потолок и не сбрасывается", name),
-			Numbers: fmt.Sprintf("%s в потолке %s, обрывов %d, последняя причина: %s",
-				humanDuration(time.Since(s.InCap)), s.Cap, s.Drops, clip(s.Why, 80)),
-			Measure: store.MeasureAlert, Screen: "health",
+			Summary: fmt.Sprintf("«%s» не на связи: попытки не помогают", name),
+			Numbers: fmt.Sprintf("без связи %s, обрывов %d, пауза между попытками %s, последняя причина: %s",
+				humanDuration(time.Since(s.Since)), s.Drops, s.Cap, clip(s.Why, 80)),
+			Measure: store.MeasureAlert, Screen: screen,
 		})
 		found++
 	}

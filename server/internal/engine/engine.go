@@ -605,8 +605,20 @@ func (e *Engine) pollWithMailLock(ctx context.Context) {
 func (e *Engine) pollLocked(ctx context.Context) error {
 	e.backfillEmbeddings(ctx)
 	var firstErr error
+	every := e.conf.PollEvery()
 	for _, acct := range e.Accounts() {
-		if err := e.pollAccount(ctx, acct); err != nil && firstErr == nil {
+		// ящик, который не открывается, — наблюдателю: дольше
+		// watch.ceiling_min подряд становится уведомлением (и на маке),
+		// удачный проход закрывает. Раньше ошибка жила только в журнале
+		link := "Почта · " + acct.Name
+		err := e.pollAccount(ctx, acct)
+		switch {
+		case err == nil:
+			e.LinkAlive(link)
+		case ctx.Err() == nil:
+			e.DroppedAt("settings:mail", link, every, every, shortErr(err.Error()))
+		}
+		if err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: %w", acct.Name, err)
 		}
 	}

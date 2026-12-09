@@ -451,6 +451,9 @@ func (e *Engine) wechatSend(ctx context.Context, peer, operationID string, work 
 	return nil
 }
 
+// wechatPauseCap — потолок паузы между неудачными проходами сбора WeChat.
+const wechatPauseCap = 15 * time.Minute
+
 // ListenWeChat picks up new messages after restart using the stored cursor.
 // Network failures back off and leave the cursor at the last committed batch.
 func (e *Engine) ListenWeChat(ctx context.Context) {
@@ -474,13 +477,22 @@ func (e *Engine) ListenWeChat(ctx context.Context) {
 					e.processWeChatForward(forward)
 					finishForward()
 				}
+				// сбой сбора — наблюдателю: пауза в потолке дольше
+				// watch.ceiling_min становится уведомлением (и на маке),
+				// удачный проход его закрывает. До этого WeChat вставал
+				// молча: ошибку видел только открывший экран WeChat
 				if err != nil {
-					delay = min(delay*2, 15*time.Minute)
+					delay = min(delay*2, wechatPauseCap)
+					if ctx.Err() == nil {
+						e.DroppedAt("settings:wechat", "WeChat", delay, wechatPauseCap, shortErr(err.Error()))
+					}
 				} else {
 					delay = time.Minute
+					e.LinkAlive("WeChat")
 				}
 			} else {
 				delay = time.Minute
+				e.LinkAlive("WeChat") // не подключён — следить не за чем
 			}
 			timer.Reset(delay)
 		}
