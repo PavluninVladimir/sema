@@ -61,7 +61,7 @@ func TestBrowserEndToEndWalkthrough(t *testing.T) {
 func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, телефон bool) map[string]transitionMetric {
 	t.Helper()
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	defer cancelAlloc()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()
