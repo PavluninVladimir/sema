@@ -36,7 +36,7 @@ func restrictedBrowser(t *testing.T, srv *httptest.Server, token string, excepti
 	t.Helper()
 	addr := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	t.Cleanup(cancelAlloc)
 	ctx, cancel := chromedp.NewContext(alloc)
 	t.Cleanup(cancel)

@@ -126,7 +126,7 @@ func rowsOpenFold(t *testing.T, ctx context.Context) {
 func rowsDesktop(t *testing.T, url string, hash string) context.Context {
 	t.Helper()
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	t.Cleanup(cancelAlloc)
 	ctx, cancel := chromedp.NewContext(alloc)
 	t.Cleanup(cancel)

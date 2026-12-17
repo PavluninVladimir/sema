@@ -29,7 +29,7 @@ func openInChrome(t *testing.T, ширина, высота int64, screen string)
 	s, _ := testServer(t)
 	srv := httptest.NewServer(s.Handler())
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	ctx, cancel := chromedp.NewContext(alloc)
 	ctx, cancelTime := context.WithTimeout(ctx, 120*time.Second)
 	отмена := func() { cancelTime(); cancel(); cancelAlloc(); srv.Close() }

@@ -51,7 +51,7 @@ func pushBrowser(t *testing.T) (context.Context, *httptest.Server, *Server, *sto
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", "new"))...)
+		append(chromeOptions(), chromedp.Flag("headless", "new"))...)
 	t.Cleanup(cancelAlloc)
 	ctx, cancel := chromedp.NewContext(alloc)
 	t.Cleanup(cancel)
