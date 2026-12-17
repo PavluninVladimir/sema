@@ -56,6 +56,7 @@ var synonyms = map[string]string{
 	tgScreen:             "телеграм telegram тг чаты группы топики темы каналы бот админ учётка учётки аккаунт аккаунты рабочая личная",
 	maxScreen:            "макс max мессенджер чаты",
 	botsScreen:           "бот боты управление ботами telegram телеграм max макс bot api botfather токен",
+	phoneCallsScreen:     "звонки телефон iphone bluetooth запись расшифровка журнал",
 	translateScreen:      "перевод язык переводить иностранные английский translate",
 	notifySettingsScreen: "уведомления пуши push напоминания сроки каналы доставки тихие часы счётчик отложить",
 	watchScreen:          "работа сёмы самонаблюдение находки наблюдатель провод опрос экран связь живое обновление склейка часовой пояс время timezone чаты команд пинатель пинки ветка хвост родителя снимок экрана",
@@ -99,6 +100,7 @@ func (s *Server) allSections() []settingsSection {
 	sections := []settingsSection{
 		s.overviewMail(), s.overviewTelegram(), s.overviewMAX(),
 		{Screen: botsScreen, Title: botsTitle, Meta: "Telegram и MAX", Why: "Подключение по токену и проверка связи"},
+		{Screen: phoneCallsScreen, Title: "Телефонные звонки", Meta: "Bluetooth", Why: "Управление вызовами и журнал звонков"},
 		s.overviewTranslate(), s.overviewNotifications(),
 		s.overviewModels(), s.overviewSearch(), s.overviewSkills(), s.overviewLearning(), s.overviewTools(),
 		s.overviewAgents(), s.overviewIntegrations(), s.overviewStorages(), s.overviewWatch(),

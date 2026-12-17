@@ -69,6 +69,9 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		"speech.outside":       func() string { return e.SpeechOutside() },
 		"speech.language":      func() string { return e.SpeechLanguage() },
 		"speech.files":         func() string { return e.SpeechFiles() },
+		"phone.auto":           func() string { return flagString(e.Phone().Options().Auto) },
+		"phone.cloud":          func() string { return flagString(e.Phone().Options().Cloud) },
+		"phone.facts":          func() string { return e.Phone().Options().Voice.Facts },
 
 		// почта, «Тонкая настройка» вкладки «Спам»
 		"spam.server_votes": func() string { return strconv.Itoa(e.ServerSpamVotes()) },

@@ -1,0 +1,38 @@
+# Замените XX:XX:XX:XX:XX:XX на адрес сопряжённого телефона в обоих правилах.
+# Установите как ~/.config/wireplumber/wireplumber.conf.d/90-sema-phone.conf.
+monitor.bluez.rules = [
+  {
+    matches = [
+      {
+        api.bluez5.address = "XX:XX:XX:XX:XX:XX"
+        api.bluez5.profile = "headset-audio-gateway"
+        factory.name = "api.bluez5.sco.source"
+      }
+    ]
+    actions = {
+      update-props = {
+        media.class = "Audio/Source"
+        node.autoconnect = false
+        node.dont-fallback = true
+        priority.session = 0
+      }
+    }
+  }
+  {
+    matches = [
+      {
+        api.bluez5.address = "XX:XX:XX:XX:XX:XX"
+        api.bluez5.profile = "headset-audio-gateway"
+        factory.name = "api.bluez5.sco.sink"
+      }
+    ]
+    actions = {
+      update-props = {
+        media.class = "Audio/Sink"
+        node.autoconnect = false
+        node.dont-fallback = true
+        priority.session = 0
+      }
+    }
+  }
+]
