@@ -24,6 +24,7 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/mcp"
+	"github.com/PavluninVladimir/sema/server/internal/phone"
 	"github.com/PavluninVladimir/sema/server/internal/secret"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 	"github.com/PavluninVladimir/sema/server/internal/tg"
@@ -31,6 +32,7 @@ import (
 )
 
 type Engine struct {
+	phone       *phone.Service
 	wechatLogin wechatLoginState
 	maxQR       maxQRState
 	// счётчикиДляТеста — подмена списка пар «сделано из всего».
@@ -221,6 +223,7 @@ func New(conf *config.Config, st *store.Store) (*Engine, error) {
 		links:      map[string]*link{},
 		live:       newLiveHub(),
 	}
+	e.phone = e.newPhone()
 	// хранилище — единственное место, где меняется показываемое: сигналы
 	// об этом идут оттуда, движок только раздаёт их подписчикам
 	st.OnChange(func(screens ...string) {
@@ -426,6 +429,7 @@ func (e *Engine) SetActiveProvider(name string) error {
 // Run запускает перенос спама и сердцебиение — единственный планировщик,
 // от которого работают все остальные задачи.
 func (e *Engine) Run(ctx context.Context) {
+	go e.phone.Run(ctx)
 	go e.moveWorker(ctx)
 	// своё распознавание картинок проверяется сразу, в фоне: на маке это
 	// сборка помощника, и иначе её ждал бы первый экран «Настроек»

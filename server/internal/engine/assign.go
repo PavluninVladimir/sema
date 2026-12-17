@@ -586,7 +586,10 @@ func (e *Engine) assignTurn(a *store.Assignment) bool {
 	run := func() {
 		st := &assignTurnState{id: id}
 		ctx := context.WithValue(llm.WithConsumer(context.Background(), "assign:"+strconv.FormatInt(id, 10)), assignTurnKey{}, st)
-		answer, err := e.chatAnswerStream(ctx, chatID, "")
+		answer, handled, err := e.runAssignmentCall(ctx, id)
+		if !handled {
+			answer, err = e.chatAnswerStream(ctx, chatID, "")
+		}
 		if err != nil {
 			answer = "Не получилось сделать шаг: " + err.Error()
 		}

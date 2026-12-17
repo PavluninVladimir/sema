@@ -131,6 +131,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/bots/{id}/telegram", s.handleTelegramBotSettings)
 	mux.HandleFunc("PATCH /api/bots/{id}/telegram", s.handleTelegramBotSettings)
 	mux.HandleFunc("POST /api/bots/{id}/telegram/send", s.handleTelegramBotSend)
+	mux.HandleFunc("GET /api/phone/media", s.handlePhoneMedia)
+	mux.HandleFunc("GET /api/phone/recording", s.handlePhoneRecording)
 	mux.HandleFunc("GET "+maxQRPath, s.handleMAXQR)
 	mux.HandleFunc("GET "+wechatQRPath, s.handleWeChatQR)
 	mux.HandleFunc("GET "+wechatFilePath, s.handleWeChatFile)
@@ -353,7 +355,7 @@ func editOrigin(req actionRequest) string {
 
 func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
-		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions,
+		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
 		s.calendarActions,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,

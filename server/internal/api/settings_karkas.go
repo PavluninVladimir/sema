@@ -40,6 +40,7 @@ var settingsGroups = []settingsGroup{
 	{ID: settingsChannels, Legacy: "settings:каналы", Name: "Каналы", Icon: "bubble.left", Blocks: []settingsBlock{
 		{Sections: []string{mailScreen}},
 		{Title: "Мессенджеры", Sections: []string{tgScreen, maxScreen, wechatScreen, botsScreen}},
+		{Sections: []string{phoneCallsScreen}},
 		{Title: "Обработка сообщений", Sections: []string{notifySettingsScreen, translateScreen}},
 	}},
 	{ID: settingsBehavior, Legacy: "settings:поведение", Name: "Поведение", Icon: "brain", Blocks: []settingsBlock{
@@ -77,6 +78,7 @@ var sectionTitle = map[string]string{
 	tgScreen:             "Telegram",
 	maxScreen:            "MAX",
 	botsScreen:           botsTitle,
+	phoneCallsScreen:     "Телефонные звонки",
 	wechatScreen:         "WeChat",
 	notifySettingsScreen: "Уведомления",
 	translateScreen:      "Перевод",

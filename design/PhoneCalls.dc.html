@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Телефонные звонки</title>
+<style>
+  body { margin: 0; font: 16px system-ui, sans-serif; color: #22242a; background: #f7f6f2 }
+  main { max-width: 760px; margin: auto; padding: 32px 20px }
+  section { background: white; border: 1px solid #e2dfd7; border-radius: 12px; padding: 16px; margin: 14px 0 }
+  h1, h2, p { margin: 0 0 12px }
+  label { display: block; margin: 10px 0 }
+  button, input, select, textarea { font: inherit; box-sizing: border-box }
+  input:not([type=checkbox]), textarea { display: block; width: 100%; padding: 8px }
+  button { padding: 8px 12px; border-radius: 6px; border: 1px solid #dfddd5; background: #fff }
+  .primary { background: #14604b; color: white }
+</style>
+<main>
+  <h1>Телефонные звонки</h1>
+  <section aria-label="Подключение"><strong>Телефон подключён по Bluetooth</strong><p>Raspberry Pi · HFP</p></section>
+  <section>
+    <h2>Входящий звонок</h2>
+    <button class="primary">Принять</button> <button>Отклонить</button>
+  </section>
+  <section>
+    <h2>Приём звонков</h2>
+    <label>Кто отвечает <select><option>Я отвечаю</option><option>Сёма отвечает</option></select></label>
+    <label><input type="checkbox"> Разрешить передачу звука звонков в OpenAI</label>
+    <label>Что можно сообщать звонящим <textarea rows="3"></textarea></label>
+    <button>Сохранить</button>
+  </section>
+  <section>
+    <h2>Поручить звонок Сёме</h2>
+    <label>Номер <input type="tel"></label><label>Цель звонка <textarea rows="2"></textarea></label>
+    <button class="primary">Позвонить сейчас</button>
+  </section>
+  <section>
+    <h2>Звонки по поручению</h2>
+    <label>Шаг поручения <select><option>Шаг 2 · Уточнить время встречи</option></select></label>
+    <label>Номер <input type="tel"></label><label>Цель звонка <textarea rows="2"></textarea></label>
+    <button>Запланировать звонок</button>
+  </section>
+  <section><h2>Журнал звонков</h2><p>Исходящий · 11:04</p><button>Звук собеседника</button> <button>Ответы Сёмы</button> <button>Расшифровка</button></section>
+</main>
+</html>

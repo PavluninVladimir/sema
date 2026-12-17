@@ -122,6 +122,15 @@ func (s *Store) migrateAssignments() error {
 			done_at    TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (assignment, n)
 		)`,
+		`CREATE TABLE IF NOT EXISTS assignment_calls (
+			assignment INTEGER NOT NULL,
+			step INTEGER NOT NULL,
+			step_text TEXT NOT NULL,
+			number TEXT NOT NULL,
+			purpose TEXT NOT NULL,
+			claimed INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (assignment, step, step_text)
+		)`,
 	} {
 		if _, err := s.db.Exec(q); err != nil {
 			return err
@@ -320,6 +329,9 @@ func (s *Store) ReplaceAssignSteps(id int64, steps []string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM assignment_calls WHERE assignment = ? AND claimed = 0`, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM assignment_steps WHERE assignment = ? AND state = ?`, id, StepTodo); err != nil {
 		return err
 	}

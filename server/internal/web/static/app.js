@@ -451,7 +451,8 @@ document.body.addEventListener('click', (evt) => {
     }
     case '$file': sema.openFile('/api/files/' + where); break;
     case '$open':
-      if (/^https?:\/\//.test(where) || where.startsWith('/api/wechat/file?')) {
+      if (/^https?:\/\//.test(where) || where.startsWith('/api/wechat/file?') ||
+          where.startsWith('/api/phone/media?') || where.startsWith('/api/phone/recording?')) {
         window.open(where, '_blank', 'noopener');
       }
       break;

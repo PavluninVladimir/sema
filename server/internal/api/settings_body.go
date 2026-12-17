@@ -62,6 +62,9 @@ func (s *Server) buildSettingsBody(doc *Document, screenName, filter, search str
 	case baseScreen(screenName) == botsScreen:
 		doc.ActiveTab = botsScreen
 		err = s.buildMessengerBots(doc, screenName)
+	case screenName == phoneCallsScreen:
+		doc.ActiveTab = phoneCallsScreen
+		s.buildPhoneCalls(doc)
 	case screenName == tgScreen || strings.HasPrefix(screenName, tgScreen+"@") || strings.HasPrefix(screenName, tgScreen+"~"):
 		// «settings:telegram@79990000000~answer»: учётка и внутренняя вкладка
 		addr, tab := splitSubtab(screenName)
