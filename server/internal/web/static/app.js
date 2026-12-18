@@ -2220,19 +2220,6 @@ const markRow = (node) => {
 // обоих соседей, и понятно, что ряд едет в обе стороны. Прыжок без
 // плавности — ряд перерисовывается вместе с экраном, и анимация здесь
 // читалась бы как самопроизвольное движение.
-const centerChosen = (strip) => {
-	const v = strip.querySelector('.segment.selected, .chip.selected');
-	if (!v || strip.scrollWidth <= strip.clientWidth) return;
-	// положение вкладки считается от самого ряда, а не offsetLeft: тот
-	// меряется от ближайшего позиционированного предка, и это не ряд
-	const leftPos = v.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
-	const want = leftPos - (strip.clientWidth - v.offsetWidth) / 2;
-	const limit = strip.scrollWidth - strip.clientWidth;
-	// левый край выбранной не режется никогда: у последней вкладки правое
-	// поле ряда (растворение края) шире остатка, и «Безопасность» на
-	// 320 точках уезжала на две точки за левый край
-	strip.scrollLeft = Math.min(Math.max(0, Math.min(want, limit)), Math.max(0, leftPos - 4));
-};
 // Сначала все чтения, потом все записи. Чередование «прочитал ширину —
 // прокрутил — прочитал следующий ряд» заставляет браузер пересчитывать
 // раскладку на каждом ряду: замер 12 сентября 2026 — 53–61 мс раскладки
@@ -2244,13 +2231,18 @@ const markScrolls = () => {
     // положение выбранной — от самого ряда: offsetLeft меряется от
     // ближайшего позиционированного предка (это body), и последняя
     // вкладка уезжала за левый край ряда на две точки
-    return { strip, width: strip.scrollWidth, win: strip.clientWidth, leftPos: strip.scrollLeft,
-      chosen: v ? { leftPos: v.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft, width: v.offsetWidth } : null };
+    // В шапке соседняя кнопка может занимать дробную ширину. Для центра
+    // учитываем только целые пиксели, для границ прокрутки — clientWidth.
+    const rect = strip.getBoundingClientRect();
+    const available = strip.parentElement.classList.contains('tabs-bar')
+      ? Math.floor(rect.width) : strip.clientWidth;
+    return { strip, width: strip.scrollWidth, win: strip.clientWidth, available, leftPos: strip.scrollLeft,
+      chosen: v ? { leftPos: v.getBoundingClientRect().left - rect.left + strip.scrollLeft, width: v.offsetWidth } : null };
   });
   measures.forEach((m) => {
     let leftPos = m.leftPos;
     if (m.chosen && m.width > m.win) {
-      const want = m.chosen.leftPos - (m.win - m.chosen.width) / 2;
+      const want = m.chosen.leftPos - (m.available - m.chosen.width) / 2;
       // левый край выбранной не режется никогда: правое поле ряда шире
       // остатка, и в самом конце прокрутки первая точка вкладки уходила
       leftPos = Math.min(Math.max(0, Math.min(want, m.width - m.win)), Math.max(0, m.chosen.leftPos - 4));

@@ -281,3 +281,29 @@ test('П01 · переходы в списке, сужение окна и во�
   await expect(screen).toHaveAttribute('data-screen',address);
   await expect(list).toHaveCount(0);
 });
+
+test('021 и 022 · вкладка отправителей не сдвигается после загрузки шрифта', async ({browser,baseURL}) => {
+  for (const screen of ['senders','senders@проба']) {
+    const page = await browser.newPage({baseURL, viewport:{width:390,height:844},serviceWorkers:'block'});
+    let release;
+    const fonts = new Promise(resolve => { release = resolve; });
+    try {
+      await page.route(/\.woff2/, async route => { await fonts; await route.continue(); });
+      await page.goto('/#screen='+encodeURIComponent(screen), {waitUntil:'domcontentloaded'});
+      const tab = page.locator('#screen[data-screen="'+screen+'"] .tabs-bar .segment.selected');
+      await expect(tab).toBeVisible();
+      const before = await tab.boundingBox();
+      release();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.dispatchEvent(new Event('resize'));
+      });
+      const after = await tab.boundingBox();
+      expect(Math.round(after.x)).toBe(Math.round(before.x));
+      expect(Math.round(after.x)).toBe(39);
+    } finally {
+      release();
+      await page.close();
+    }
+  }
+});
