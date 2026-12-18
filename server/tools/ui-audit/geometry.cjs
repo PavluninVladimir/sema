@@ -1,0 +1,213 @@
+const {test, expect} = require('@playwright/test');
+
+test('039 и 040 · на телефоне вкладки календаря и действия занимают разные строки', async ({page}) => {
+  for (const screen of ['calendar', 'calendar:month~2026-12-17']) {
+    await page.setViewportSize({width:390,height:844});
+    await page.goto("about:blank");
+    await page.goto('/#screen='+encodeURIComponent(screen));
+    const header = page.locator('#screen[data-screen="'+screen+'"] .header');
+    await header.waitFor();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{})));
+    });
+    const strip = header.locator(".tabs-bar .segments");
+    expect(await strip.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+    expect.soft(await strip.boundingBox()).toEqual({x:16,y:53,width:140,height:40});
+    expect.soft(await strip.locator('.segment').first().boundingBox()).toEqual({x:19,y:55,width:58,height:36});
+    expect.soft(await strip.locator('.segment').nth(1).boundingBox()).toEqual({x:83,y:55,width:52,height:36});
+    const grid = page.locator('.calendar-grid');
+    expect.soft(await grid.boundingBox()).toEqual({x:16,y:162,width:358,height:screen==='calendar'?194:244});
+    const days = await grid.locator('.calendar-day').evaluateAll(nodes=>nodes.map(node=>{
+      const {x,right}=node.getBoundingClientRect();
+      return [Math.round(x),Math.round(right)];
+    }));
+    for (const [left,right] of [[18,65],[69,116],[120,167],[171,218],[223,270],[274,321],[325,372]]) {
+      expect.soft(days).toContainEqual([left,right]);
+    }
+    const tabs = await header.locator('.tabs-bar').boundingBox();
+    const button = await header.locator('.controls .primary').boundingBox();
+    expect(button.y).toBeGreaterThanOrEqual(tabs.y+tabs.height);
+    expect(button.x).toBe(166);
+    expect(button.y).toBe(99);
+    expect(button.height).toBe(32);
+    expect(button.width).toBe(137);
+  }
+});
+
+test('001 и 002 · поиск не сужается до ширины иконки рядом с фильтром', async ({page}) => {
+  for (const screen of ['ask','chats']) {
+    await page.setViewportSize({width:390,height:844});
+    await page.goto("about:blank");
+    await page.goto('/#screen='+screen);
+    const root = page.locator('#screen[data-screen="'+screen+'"]');
+    await root.locator('.filters-bar .search').waitFor();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{})));
+    });
+    const search = await root.locator('.filters-bar .search').boundingBox();
+    const tabs = await root.locator('.filters-bar .segments').boundingBox();
+    const action = await root.locator('.header .controls .primary').boundingBox();
+    expect.soft(search).toEqual({x:18,y:86,width:354,height:44});
+    expect.soft(tabs.y).toBe(140);
+    expect.soft(action).toEqual({x:16,y:35,width:92,height:32});
+  }
+});
+
+test('142 · пояснение к правилам доступа видно полностью', async ({page}) => {
+  const screen = 'settings:integrations@Singularity~rules';
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:920});
+    await page.goto('/#screen='+encodeURIComponent(screen));
+    const text = page.locator('#screen .row .caption').filter({hasText:'не подошло ни одно правило'}).first();
+    await text.waitFor({timeout:5000});
+    await page.evaluate(()=>document.fonts.ready);
+    expect.soft(await text.evaluate(t=>t.scrollHeight-t.clientHeight), 'скрытая высота при ширине '+width).toBe(0);
+  }
+});
+
+test('Шапка ПК · 28 px на «Здоровье», остальные 20 px, положение подзаголовка сохранено', async ({page}) => {
+  await page.setViewportSize({width:1440,height:920});
+  for (const [screen,x,y,size='20px'] of [['health',302,12,'28px'],['calendar',302,12],['settings:storages@local',510,40],['settings:integrations@Singularity~rules',510,40]]) {
+    await page.goto('/#screen='+encodeURIComponent(screen));
+    const head=page.locator('#screen[data-screen="'+screen+'"] .header h1');
+    await head.waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    const props=await head.evaluate(h=>{
+      const {x,y,height}=h.getBoundingClientRect();
+      return {x,y,height,size:getComputedStyle(h).fontSize};
+    });
+    expect.soft(props,screen).toEqual({x,y,height:screen==='health'?31:26,size});
+    if (screen==='calendar') expect.soft(Math.round((await page.locator('#screen .header .label').boundingBox()).y)).toBe(47);
+  }
+});
+
+test('137 · локальное хранилище в одноразовом контейнере имеет стабильный путь', async ({page}) => {
+  test.skip(process.env.SEMA_CAPTURE_STORAGE !== 'isolated');
+  await page.setViewportSize({width:1440,height:920});
+  await page.goto('/#screen=settings%3Astorages%40local');
+  const storage=page.locator('#sec-entity .caption').first();
+  await expect(storage).toContainText('папка сервера /data/files',{timeout:3000});
+});
+
+test('013–018 и 033–035 · у редактора письма правильный заголовок и ширина', async ({page}) => {
+  const cases={'013':'Новое письмо','014':'Ответить','015':'Ответить всем','016':'Пересылка',
+    '018':'Черновик','033':'Ответить','034':'Ответить всем','035':'Пересылка'};
+  for (const {id,screen} of require('./screens.json').pages.filter(p=>cases[p.id])) {
+    await page.setViewportSize({width:1440,height:920});
+    await page.goto('/#screen='+encodeURIComponent(screen));
+    const root=page.locator('#screen[data-screen="'+screen+'"]');
+    const form=root.locator('form[data-mail-compose]');
+    await form.waitFor({timeout:8000});
+    await page.evaluate(()=>document.fonts.ready);
+    expect.soft(await root.locator('.header h1').innerText(),id).toBe(cases[id]);
+    const box=await form.boundingBox();
+    expect.soft([box.x,box.width],id).toEqual([302,1120]);
+    expect.soft((await form.locator('[name=to]').boundingBox()).x,id).toBe(489);
+    const body=await form.locator('[name=body]').boundingBox();
+    expect.soft([body.x,body.width,Math.round(body.height)],id).toEqual([321,1082,322]);
+  }
+});
+
+test('089 · последствия настроек почты видны сразу и сворачиваются с клавиатуры', async ({page})=>{
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:920});
+    await page.goto('about:blank');
+    await page.goto('/#screen=settings%3Amail~common');
+    const hint=page.locator('.setting-hint').filter({hasText:'из его архива'}).first();
+    await hint.waitFor({timeout:4000});
+    await page.evaluate(()=>document.fonts.ready);
+    const open=await hint.evaluate(e=>[e.getAttribute('aria-expanded'),e.clientHeight,e.scrollHeight]);
+    expect.soft(open[0]).toBe('true');
+    expect.soft(open[1]).toBeGreaterThanOrEqual(open[2]);
+    await hint.press('Enter');
+    expect.soft(await hint.getAttribute('aria-expanded')).toBe('false');
+    await hint.press('Space');
+    expect.soft(await hint.getAttribute('aria-expanded')).toBe('true');
+  }
+});
+
+test('120–121, 141–143 · в заголовке полное имя модели и подключения', async ({page})=>{
+  const names={'120':'Qwen 3','121':'OpenRouter · Qwen 3','141':'Singularity','142':'Singularity','143':'Singularity'};
+  for(const {id,screen} of require('./screens.json').pages.filter(p=>names[p.id])) {
+    await page.goto('/#screen='+encodeURIComponent(screen));
+    const head=page.locator('#screen[data-screen="'+screen+'"] .header h1');
+    await head.waitFor({timeout:4000});
+    expect.soft(await head.innerText(),id).toBe(names[id]);
+  }
+});
+
+test('От кого · виден адрес, значение для сохранения остаётся ключом ящика', async ({page})=>{
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:920});
+    await page.goto('/#screen=mail-client%3Areply~2');
+    const from = page.locator('form[data-mail-compose] select[name=account]');
+    await from.waitFor();
+    expect.soft(await from.locator('option:checked').innerText()).toBe('проба · demo@example.org');
+    expect.soft(await from.inputValue()).toBe('проба');
+  }
+});
+
+test('Настройки · мобильные пояснения к правилам, модели, файлам и сети не обрезаны', async ({page})=>{
+  const examples={'105':'words:не хватает средств','119':'Без ключа модель','136':'файл старше','154':'с самого сервера'};
+  await page.setViewportSize({width:390,height:844});
+  for (const {id,screen} of require('./screens.json').pages.filter(p=>examples[p.id])) {
+    await page.goto('/#screen='+encodeURIComponent(screen));
+    const caption=page.locator('#screen[data-screen="'+screen+'"] .row .caption').filter({hasText:examples[id]}).first();
+    await caption.waitFor({timeout:4000});
+    await page.evaluate(()=>document.fonts.ready);
+    const dims=await caption.evaluate(el=>{
+      const r=document.createRange();
+      r.selectNodeContents(el);
+      return [el.offsetHeight,Math.round(r.getBoundingClientRect().height),getComputedStyle(el).overflow];
+    });
+    expect.soft(dims[0],id).toBeGreaterThanOrEqual(dims[1]);
+    expect.soft(dims[2],id).toBe('visible');
+  }
+});
+
+test('Почта · при изменении ширины действия доступны без прокрутки шапки', async ({page}) => {
+  for (const screen of ['inbox','inbox@проба','msg:6','msg:5']) {
+    await page.goto('/#screen='+encodeURIComponent(screen));
+    const header=page.locator('#screen[data-screen="'+screen+'"] .header .controls');
+    await header.waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    for(const width of [320,360,390,430,600,720,768,820,1024,1280,1440,1920]){
+      await page.setViewportSize({width,height:844});
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      const overflow=await header.evaluate(h=>Math.max(h.scrollWidth-h.clientWidth,document.documentElement.scrollWidth-innerWidth));
+      expect.soft(overflow,screen+' '+width).toBe(0);
+    }
+  }
+});
+
+test('Нижняя панель · «Меню» выделено только вне закреплённых разделов', async ({page}) => {
+  for (const width of [320,390,600]) {
+    await page.setViewportSize({width,height:844});
+    for (const screen of ['settings','health','calendar','inbox']) {
+      await page.goto('/#screen='+screen);
+      await page.locator('#screen[data-screen="'+screen+'"]').waitFor();
+      const active = await page.locator('#tabbar .tab').evaluateAll(tabs => tabs
+        .filter(t => getComputedStyle(t).backgroundColor !== 'rgba(0, 0, 0, 0)')
+        .map(t => t.querySelector('.tab-name').innerText));
+      expect.soft(active,screen+' '+width).toEqual([{calendar:'Календарь', inbox:'Почта'}[screen] || 'Меню']);
+    }
+  }
+});
+
+test('098 · кнопка получения QR совпадает с макетом и остаётся доступной на узком экране', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/#screen=settings:wechat');
+  const qr=page.getByRole('button',{name:'Получить QR',exact:true});
+  await qr.waitFor();
+  await page.evaluate(()=>document.fonts.ready);
+  expect.soft(await qr.boundingBox()).toEqual({x:264,y:279,width:91,height:44});
+  for (const width of [320,360,430,600]) {
+    await page.setViewportSize({width,height:844});
+    const box=await qr.boundingBox();
+    expect(box.x+box.width).toBeLessThanOrEqual(width-16);
+    expect(await qr.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await qr.click({trial:true});
+  }
+});

@@ -1,0 +1,2241 @@
+{
+  "source": "337dd8e1b199cc8de03f7202f774b85d5825b644b22313ac25f252c677299922",
+  "pages": [
+    {
+      "id": "001",
+      "title": "Чат с Сёмой",
+      "screen": "ask",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        2000
+      ]
+    },
+    {
+      "id": "002",
+      "title": "Чаты",
+      "screen": "chats",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "003",
+      "title": "Telegram · Технический форум",
+      "screen": "chat:2",
+      "mobile": [
+        390,
+        890
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "004",
+      "title": "Уведомления",
+      "screen": "notifications",
+      "mobile": [
+        390,
+        916
+      ],
+      "desktop": [
+        1440,
+        984
+      ]
+    },
+    {
+      "id": "005",
+      "title": "Уведомления · Серверы",
+      "screen": "notifications@servers",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "006",
+      "title": "Уведомления · Почта",
+      "screen": "notifications@mail",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "007",
+      "title": "Уведомления · Запросы",
+      "screen": "notifications@requests",
+      "mobile": [
+        390,
+        916
+      ],
+      "desktop": [
+        1440,
+        984
+      ]
+    },
+    {
+      "id": "008",
+      "title": "Уведомления · История",
+      "screen": "notifications@done",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "009",
+      "title": "Почта · все ящики",
+      "screen": "inbox",
+      "mobile": [
+        390,
+        1521
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "010",
+      "title": "Почта · один ящик",
+      "screen": "inbox@проба",
+      "mobile": [
+        390,
+        1521
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "011",
+      "title": "Письмо · счёт",
+      "screen": "msg:1",
+      "mobile": [
+        390,
+        1292
+      ],
+      "desktop": [
+        1440,
+        1000
+      ]
+    },
+    {
+      "id": "012",
+      "title": "Письмо · переезд",
+      "screen": "msg:2",
+      "mobile": [
+        390,
+        1235
+      ],
+      "desktop": [
+        1440,
+        984
+      ]
+    },
+    {
+      "id": "013",
+      "title": "Новое письмо · Черновики",
+      "screen": "mail-client:new",
+      "mobile": [
+        390,
+        1000
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "014",
+      "title": "Ответить",
+      "screen": "mail-client:reply~2",
+      "mobile": [
+        390,
+        1000
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "015",
+      "title": "Ответить всем",
+      "screen": "mail-client:all~2",
+      "mobile": [
+        390,
+        1000
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "016",
+      "title": "Переслать",
+      "screen": "mail-client:forward~2",
+      "mobile": [
+        390,
+        1000
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "017",
+      "title": "Черновики",
+      "screen": "mail-client:drafts",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "018",
+      "title": "Изменить черновик",
+      "screen": "mail-client:draft~sample0",
+      "mobile": [
+        390,
+        1050
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "019",
+      "title": "Отправленные",
+      "screen": "mail-client:sent",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "020",
+      "title": "Отправленное письмо",
+      "screen": "mail-client:draft~sample1",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "021",
+      "title": "Отправители",
+      "screen": "senders",
+      "mobile": [
+        390,
+        860
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "022",
+      "title": "Отправители · один ящик",
+      "screen": "senders@проба",
+      "mobile": [
+        390,
+        860
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "023",
+      "title": "Проверка отправителя · TypeSafe",
+      "screen": "msg:6",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "024",
+      "title": "Проверка отправителя · Google",
+      "screen": "msg:5",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "025",
+      "title": "Стёрто с сервера",
+      "screen": "purged",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "026",
+      "title": "Группы дайджеста",
+      "screen": "digest:groups",
+      "mobile": [
+        390,
+        1500
+      ],
+      "desktop": [
+        1440,
+        992
+      ]
+    },
+    {
+      "id": "027",
+      "title": "Почтовые ящики",
+      "screen": "mail-client:folders",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "028",
+      "title": "Папки ящика",
+      "screen": "mail-client:folders~eyJBY2NvdW50Ijoi0L_RgNC-0LHQsCIsIkZvbGRlciI6IiIsIlVJRCI6MCwiVmFsaWRpdHkiOjB9",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "029",
+      "title": "Папка · входящие",
+      "screen": "mail-client:folder~eyJBY2NvdW50Ijoi0L_RgNC-0LHQsCIsIkZvbGRlciI6IklOQk9YIiwiVUlEIjowLCJWYWxpZGl0eSI6MH0",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "030",
+      "title": "Папка · Notes",
+      "screen": "mail-client:folder~eyJBY2NvdW50Ijoi0L_RgNC-0LHQsCIsIkZvbGRlciI6Ik5vdGVzIiwiVUlEIjowLCJWYWxpZGl0eSI6MH0",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "031",
+      "title": "Папка · архив",
+      "screen": "mail-client:folder~eyJBY2NvdW50Ijoi0L_RgNC-0LHQsCIsIkZvbGRlciI6ItCQ0YDRhdC40LIiLCJVSUQiOjAsIlZhbGlkaXR5IjowfQ",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "032",
+      "title": "Письмо на сервере",
+      "screen": "mail-client:letter~eyJBY2NvdW50Ijoi0L_RgNC-0LHQsCIsIkZvbGRlciI6IklOQk9YIiwiVUlEIjoxLCJWYWxpZGl0eSI6MX0",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "033",
+      "title": "Из папки · ответить",
+      "screen": "mail-client:live-reply~eyJBY2NvdW50Ijoi0L_RgNC-0LHQsCIsIkZvbGRlciI6IklOQk9YIiwiVUlEIjoxLCJWYWxpZGl0eSI6MX0",
+      "mobile": [
+        390,
+        1000
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "034",
+      "title": "Из папки · ответить всем",
+      "screen": "mail-client:live-all~eyJBY2NvdW50Ijoi0L_RgNC-0LHQsCIsIkZvbGRlciI6IklOQk9YIiwiVUlEIjoxLCJWYWxpZGl0eSI6MX0",
+      "mobile": [
+        390,
+        1000
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "035",
+      "title": "Из папки · переслать",
+      "screen": "mail-client:live-forward~eyJBY2NvdW50Ijoi0L_RgNC-0LHQsCIsIkZvbGRlciI6IklOQk9YIiwiVUlEIjoxLCJWYWxpZGl0eSI6MX0",
+      "mobile": [
+        390,
+        1000
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "036",
+      "title": "Адресная книга",
+      "screen": "account-sync:contacts~проба",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "037",
+      "title": "Заметки",
+      "screen": "account-sync:notes~проба",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "038",
+      "title": "Открытая заметка",
+      "screen": "account-sync:note~%D0%BF%D1%80%D0%BE%D0%B1%D0%B0~1",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "039",
+      "title": "Календарь · Неделя",
+      "screen": "calendar",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "040",
+      "title": "Календарь · Месяц",
+      "screen": "calendar:month",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "041",
+      "title": "Новое событие",
+      "screen": "calendar:new~2026-12-17",
+      "mobile": [
+        390,
+        1302
+      ],
+      "desktop": [
+        1440,
+        927
+      ]
+    },
+    {
+      "id": "042",
+      "title": "Событие из письма · переезд",
+      "screen": "calendar:from-mail~2",
+      "mobile": [
+        390,
+        1352
+      ],
+      "desktop": [
+        1440,
+        927
+      ]
+    },
+    {
+      "id": "043",
+      "title": "Событие из письма · счёт",
+      "screen": "calendar:from-mail~1",
+      "mobile": [
+        390,
+        1352
+      ],
+      "desktop": [
+        1440,
+        927
+      ]
+    },
+    {
+      "id": "044",
+      "title": "Из письма · TypeSafe",
+      "screen": "calendar:from-mail~6",
+      "mobile": [
+        390,
+        1352
+      ],
+      "desktop": [
+        1440,
+        927
+      ]
+    },
+    {
+      "id": "045",
+      "title": "Из письма · Google",
+      "screen": "calendar:from-mail~5",
+      "mobile": [
+        390,
+        1352
+      ],
+      "desktop": [
+        1440,
+        927
+      ]
+    },
+    {
+      "id": "046",
+      "title": "Событие · звонок",
+      "screen": "calendar:event~demo0",
+      "mobile": [
+        390,
+        1255
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "047",
+      "title": "Событие · подтверждение",
+      "screen": "calendar:event~demo1",
+      "mobile": [
+        390,
+        1255
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "048",
+      "title": "Подключённые календари",
+      "screen": "calendar:google",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "049",
+      "title": "Файлы",
+      "screen": "files",
+      "mobile": [
+        390,
+        1030
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "050",
+      "title": "Поставщики",
+      "screen": "vendors",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "051",
+      "title": "Категории трат",
+      "screen": "categories",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "052",
+      "title": "Задачи",
+      "screen": "tasks",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "053",
+      "title": "Новая задача",
+      "screen": "tasks",
+      "mobile": [
+        390,
+        1639
+      ],
+      "desktop": [
+        1440,
+        1128
+      ]
+    },
+    {
+      "id": "054",
+      "title": "Изменить задачу",
+      "screen": "tasks",
+      "mobile": [
+        390,
+        1597
+      ],
+      "desktop": [
+        1440,
+        1104
+      ]
+    },
+    {
+      "id": "055",
+      "title": "Скрипты · редактор",
+      "screen": "scripts",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "056",
+      "title": "Модули",
+      "screen": "modules",
+      "mobile": [
+        390,
+        2446
+      ],
+      "desktop": [
+        1440,
+        1808
+      ]
+    },
+    {
+      "id": "057",
+      "title": "Серверы под присмотром",
+      "screen": "modules@servery",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "058",
+      "title": "Курсы валют",
+      "screen": "module:rates:rates",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "059",
+      "title": "Настройки NetSchool",
+      "screen": "module:netscool:settings",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "060",
+      "title": "Серверы · Машины",
+      "screen": "settings:servers",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "061",
+      "title": "Добавить сервер",
+      "screen": "settings:servers@new",
+      "mobile": [
+        390,
+        856
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "062",
+      "title": "Серверы · Самостоятельность",
+      "screen": "settings:servers~auto",
+      "mobile": [
+        390,
+        1363
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "063",
+      "title": "Серверы · Что делалось",
+      "screen": "settings:servers~log",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "064",
+      "title": "Сервер · обзор",
+      "screen": "settings:servers@Стенд",
+      "mobile": [
+        390,
+        1369
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "065",
+      "title": "Сервер · правила",
+      "screen": "settings:servers@Стенд~rules",
+      "mobile": [
+        390,
+        1474
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "066",
+      "title": "Сервер · самостоятельность",
+      "screen": "settings:servers@Стенд~auto",
+      "mobile": [
+        390,
+        1307
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "067",
+      "title": "Сервер · журнал",
+      "screen": "settings:servers@Стенд~log",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "068",
+      "title": "Память · Записи",
+      "screen": "memory",
+      "mobile": [
+        390,
+        1301
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "069",
+      "title": "Память · Области и доступ",
+      "screen": "memory~areas",
+      "mobile": [
+        390,
+        1479
+      ],
+      "desktop": [
+        1440,
+        1017
+      ]
+    },
+    {
+      "id": "070",
+      "title": "Память · Граф",
+      "screen": "memory:graph",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "071",
+      "title": "Память · Сессии",
+      "screen": "memory:sessions",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "072",
+      "title": "Память · Журнал",
+      "screen": "memory:log",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "073",
+      "title": "Область · личное",
+      "screen": "memory@личное",
+      "mobile": [
+        390,
+        1301
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "074",
+      "title": "Область · финансы",
+      "screen": "memory@финансы",
+      "mobile": [
+        390,
+        1301
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "075",
+      "title": "Область · код",
+      "screen": "memory@код",
+      "mobile": [
+        390,
+        1301
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "076",
+      "title": "Область · серверы",
+      "screen": "memory@серверы",
+      "mobile": [
+        390,
+        1301
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "077",
+      "title": "Область · проект",
+      "screen": "memory@проект",
+      "mobile": [
+        390,
+        1301
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "078",
+      "title": "Здоровье",
+      "screen": "health",
+      "mobile": [
+        390,
+        4787
+      ],
+      "desktop": [
+        1440,
+        3200
+      ]
+    },
+    {
+      "id": "079",
+      "title": "Очередь",
+      "screen": "queue",
+      "mobile": [
+        390,
+        2216
+      ],
+      "desktop": [
+        1440,
+        1208
+      ]
+    },
+    {
+      "id": "080",
+      "title": "Обзор настроек",
+      "screen": "settings",
+      "mobile": [
+        390,
+        3523
+      ],
+      "desktop": [
+        1440,
+        2912
+      ]
+    },
+    {
+      "id": "081",
+      "title": "Каналы",
+      "screen": "settings:channels",
+      "mobile": [
+        390,
+        845
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "082",
+      "title": "Поведение",
+      "screen": "settings:behavior",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "083",
+      "title": "Система",
+      "screen": "settings:system",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "084",
+      "title": "Безопасность",
+      "screen": "settings:security",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "085",
+      "title": "Журнал настроек",
+      "screen": "settings:changes",
+      "mobile": [
+        390,
+        927
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "086",
+      "title": "Почта · Ящики",
+      "screen": "settings:mail",
+      "mobile": [
+        390,
+        862
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "087",
+      "title": "Новый ящик · личный",
+      "screen": "settings:mail@new",
+      "mobile": [
+        390,
+        1141
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "088",
+      "title": "Почта · Спам",
+      "screen": "settings:mail~spam",
+      "mobile": [
+        390,
+        1829
+      ],
+      "desktop": [
+        1440,
+        984
+      ]
+    },
+    {
+      "id": "089",
+      "title": "Почта · Общее",
+      "screen": "settings:mail~common",
+      "mobile": [
+        390,
+        2578
+      ],
+      "desktop": [
+        1440,
+        1456
+      ]
+    },
+    {
+      "id": "090",
+      "title": "Ящик · обработка",
+      "screen": "settings:mail@проба",
+      "mobile": [
+        390,
+        1316
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "091",
+      "title": "Ящик · подключение",
+      "screen": "settings:mail@проба~conn",
+      "mobile": [
+        390,
+        1541
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "092",
+      "title": "Ящик · синхронизация",
+      "screen": "settings:mail@проба~sync",
+      "mobile": [
+        390,
+        1348
+      ],
+      "desktop": [
+        1440,
+        1016
+      ]
+    },
+    {
+      "id": "093",
+      "title": "Ящик · папки",
+      "screen": "settings:mail@проба~folders",
+      "mobile": [
+        390,
+        1146
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "094",
+      "title": "Ящик · отправка",
+      "screen": "settings:mail@проба~send",
+      "mobile": [
+        390,
+        1325
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "095",
+      "title": "Ящик · хранение",
+      "screen": "settings:mail@проба~keep",
+      "mobile": [
+        390,
+        1292
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "096",
+      "title": "Telegram",
+      "screen": "settings:telegram",
+      "mobile": [
+        390,
+        1047
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "097",
+      "title": "MAX",
+      "screen": "settings:max",
+      "mobile": [
+        390,
+        1404
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "098",
+      "title": "WeChat",
+      "screen": "settings:wechat",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "099",
+      "title": "Управление ботами · Telegram",
+      "screen": "settings:bots",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "100",
+      "title": "Управление ботами · MAX",
+      "screen": "settings:bots~max",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "101",
+      "title": "Добавить бота · Telegram",
+      "screen": "settings:bots@new~telegram",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "102",
+      "title": "Добавить бота · MAX",
+      "screen": "settings:bots@new~max",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "103",
+      "title": "Каналы уведомлений",
+      "screen": "settings:notify",
+      "mobile": [
+        390,
+        1815
+      ],
+      "desktop": [
+        1440,
+        1040
+      ]
+    },
+    {
+      "id": "104",
+      "title": "Добавить канал",
+      "screen": "settings:notify@new",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "105",
+      "title": "Уведомления · Правила почты",
+      "screen": "settings:notify~rules",
+      "mobile": [
+        390,
+        2029
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "106",
+      "title": "Уведомления · Что показывать",
+      "screen": "settings:notify~show",
+      "mobile": [
+        390,
+        1299
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "107",
+      "title": "Модели и роли · Роли",
+      "screen": "settings:models",
+      "mobile": [
+        390,
+        4547
+      ],
+      "desktop": [
+        1440,
+        1840
+      ]
+    },
+    {
+      "id": "108",
+      "title": "Модели и роли · Модели",
+      "screen": "settings:models~list",
+      "mobile": [
+        390,
+        979
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "109",
+      "title": "Модели и роли · Провайдеры",
+      "screen": "settings:models~providers",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "110",
+      "title": "Модели и роли · Проблемы",
+      "screen": "settings:models~issues",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "111",
+      "title": "Классификатор писем",
+      "screen": "settings:models~classifier",
+      "mobile": [
+        390,
+        1697
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "112",
+      "title": "Подключить провайдера",
+      "screen": "settings:models@new",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "113",
+      "title": "Провайдер · TypeSafe",
+      "screen": "settings:models@provider:TypeSafe",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "114",
+      "title": "OpenRouter · ключ и модели",
+      "screen": "settings:models@provider:OpenRouter",
+      "mobile": [
+        390,
+        1164
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "115",
+      "title": "OpenRouter · Цены",
+      "screen": "settings:models@provider:OpenRouter~prices",
+      "mobile": [
+        390,
+        1248
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "116",
+      "title": "OpenRouter · Остаток",
+      "screen": "settings:models@provider:OpenRouter~balance",
+      "mobile": [
+        390,
+        1556
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "117",
+      "title": "Провайдер · OpenAI",
+      "screen": "settings:models@provider:OpenAI",
+      "mobile": [
+        390,
+        1003
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "118",
+      "title": "Локальные модели",
+      "screen": "settings:models@provider:на этой машине",
+      "mobile": [
+        390,
+        1088
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "119",
+      "title": "Модель · Резерв Qwen",
+      "screen": "settings:models@Резерв Qwen",
+      "mobile": [
+        390,
+        2717
+      ],
+      "desktop": [
+        1440,
+        1784
+      ]
+    },
+    {
+      "id": "120",
+      "title": "Модель · тестовая",
+      "screen": "settings:models@Qwen 3",
+      "mobile": [
+        390,
+        2717
+      ],
+      "desktop": [
+        1440,
+        1768
+      ]
+    },
+    {
+      "id": "121",
+      "title": "Модель · OpenRouter",
+      "screen": "settings:models@OpenRouter · Qwen 3",
+      "mobile": [
+        390,
+        2516
+      ],
+      "desktop": [
+        1440,
+        1680
+      ]
+    },
+    {
+      "id": "122",
+      "title": "Перевод",
+      "screen": "settings:translate",
+      "mobile": [
+        390,
+        1177
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "123",
+      "title": "Поиск",
+      "screen": "settings:search",
+      "mobile": [
+        390,
+        1604
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "124",
+      "title": "Скиллы",
+      "screen": "settings:skills",
+      "mobile": [
+        390,
+        1801
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "125",
+      "title": "Добавить скилл",
+      "screen": "settings:skills@new",
+      "mobile": [
+        390,
+        1554
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "126",
+      "title": "Классификация спама",
+      "screen": "settings:skills@decision-mail-spam",
+      "mobile": [
+        390,
+        1747
+      ],
+      "desktop": [
+        1440,
+        1160
+      ]
+    },
+    {
+      "id": "127",
+      "title": "Linux-сервер",
+      "screen": "settings:skills@linux-admin",
+      "mobile": [
+        390,
+        1747
+      ],
+      "desktop": [
+        1440,
+        1133
+      ]
+    },
+    {
+      "id": "128",
+      "title": "MikroTik RouterOS",
+      "screen": "settings:skills@mikrotik",
+      "mobile": [
+        390,
+        1747
+      ],
+      "desktop": [
+        1440,
+        1133
+      ]
+    },
+    {
+      "id": "129",
+      "title": "Права root на сервере",
+      "screen": "settings:skills@sudo-narrow",
+      "mobile": [
+        390,
+        1747
+      ],
+      "desktop": [
+        1440,
+        1160
+      ]
+    },
+    {
+      "id": "130",
+      "title": "Коммиты в репозиториях",
+      "screen": "settings:skills@git-commits",
+      "mobile": [
+        390,
+        1747
+      ],
+      "desktop": [
+        1440,
+        1160
+      ]
+    },
+    {
+      "id": "131",
+      "title": "Модуль-интеграция",
+      "screen": "settings:skills@module-integration",
+      "mobile": [
+        390,
+        1747
+      ],
+      "desktop": [
+        1440,
+        1688
+      ]
+    },
+    {
+      "id": "132",
+      "title": "Развитие",
+      "screen": "settings:learning",
+      "mobile": [
+        390,
+        1561
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "133",
+      "title": "Хранилища · Где лежат",
+      "screen": "settings:storages",
+      "mobile": [
+        390,
+        920
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "134",
+      "title": "Добавить хранилище · диск",
+      "screen": "settings:storages@new",
+      "mobile": [
+        390,
+        1332
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "135",
+      "title": "Добавить хранилище · Яндекс",
+      "screen": "settings:storages@new~yadisk",
+      "mobile": [
+        390,
+        921
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "136",
+      "title": "Хранилища · Откуда берутся",
+      "screen": "settings:storages~sources",
+      "mobile": [
+        390,
+        2199
+      ],
+      "desktop": [
+        1440,
+        1280
+      ]
+    },
+    {
+      "id": "137",
+      "title": "Локальное хранилище",
+      "screen": "settings:storages@local",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "138",
+      "title": "Инструменты",
+      "screen": "settings:tools",
+      "mobile": [
+        390,
+        1474
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "139",
+      "title": "Интеграции",
+      "screen": "settings:integrations",
+      "mobile": [
+        390,
+        1087
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "140",
+      "title": "Добавить сервер MCP",
+      "screen": "settings:integrations@new",
+      "mobile": [
+        390,
+        938
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "141",
+      "title": "MCP · Обзор",
+      "screen": "settings:integrations@Singularity",
+      "mobile": [
+        390,
+        2422
+      ],
+      "desktop": [
+        1440,
+        1528
+      ]
+    },
+    {
+      "id": "142",
+      "title": "MCP · Правила",
+      "screen": "settings:integrations@Singularity~rules",
+      "mobile": [
+        390,
+        4793
+      ],
+      "desktop": [
+        1440,
+        3544
+      ]
+    },
+    {
+      "id": "143",
+      "title": "MCP · Журнал",
+      "screen": "settings:integrations@Singularity~log",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "144",
+      "title": "Агенты",
+      "screen": "settings:agents",
+      "mobile": [
+        390,
+        1099
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "145",
+      "title": "Пригласить агента",
+      "screen": "settings:agents@new",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "146",
+      "title": "Агенты · Шлюз",
+      "screen": "settings:agents~gateway",
+      "mobile": [
+        390,
+        964
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "147",
+      "title": "Работа Сёмы · Самонаблюдение",
+      "screen": "settings:watch",
+      "mobile": [
+        390,
+        1758
+      ],
+      "desktop": [
+        1440,
+        1088
+      ]
+    },
+    {
+      "id": "148",
+      "title": "Работа Сёмы · Экран и связь",
+      "screen": "settings:watch~screen",
+      "mobile": [
+        390,
+        1299
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "149",
+      "title": "Работа Сёмы · Чаты и ветки",
+      "screen": "settings:watch~chats",
+      "mobile": [
+        390,
+        1352
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "150",
+      "title": "Работа Сёмы · Обновления",
+      "screen": "settings:watch~updates",
+      "mobile": [
+        390,
+        1143
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "151",
+      "title": "Вход и доступ · Ключи",
+      "screen": "settings:access",
+      "mobile": [
+        390,
+        1157
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "152",
+      "title": "Вход и доступ · Кто внутри",
+      "screen": "settings:access~inside",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "153",
+      "title": "Вход и доступ · Токены",
+      "screen": "settings:access~tokens",
+      "mobile": [
+        390,
+        1348
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "154",
+      "title": "Вход и доступ · Доверенная сеть",
+      "screen": "settings:access~network",
+      "mobile": [
+        390,
+        1776
+      ],
+      "desktop": [
+        1440,
+        1056
+      ]
+    },
+    {
+      "id": "155",
+      "title": "Вход и доступ · Кто стучался",
+      "screen": "settings:access~log",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "156",
+      "title": "Удостоверяющий центр",
+      "screen": "settings:agent-ca",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "157",
+      "title": "Ключи и секреты · Секреты",
+      "screen": "settings:secrets",
+      "mobile": [
+        390,
+        918
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "158",
+      "title": "Добавить секрет",
+      "screen": "settings:secrets@new",
+      "mobile": [
+        390,
+        1089
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "159",
+      "title": "Ключи и секреты · Шифрование",
+      "screen": "settings:secrets~crypt",
+      "mobile": [
+        390,
+        1273
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "160",
+      "title": "Ключи и секреты · Журнал",
+      "screen": "settings:secrets~log",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "161",
+      "title": "Ключ · TypeSafe · Обзор",
+      "screen": "settings:secrets@model:TypeSafe",
+      "mobile": [
+        390,
+        919
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "162",
+      "title": "Ключ · TypeSafe · Кому выдан",
+      "screen": "settings:secrets@model:TypeSafe~grants",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "163",
+      "title": "Ключ · TypeSafe · Журнал",
+      "screen": "settings:secrets@model:TypeSafe~log",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "164",
+      "title": "Ключ · OpenRouter · Обзор",
+      "screen": "settings:secrets@model:OpenRouter",
+      "mobile": [
+        390,
+        919
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "165",
+      "title": "Ключ · OpenRouter · Кому выдан",
+      "screen": "settings:secrets@model:OpenRouter~grants",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "166",
+      "title": "Ключ · OpenRouter · Журнал",
+      "screen": "settings:secrets@model:OpenRouter~log",
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "167",
+      "title": "Что ушло наружу",
+      "screen": "settings:sent",
+      "mobile": [
+        390,
+        1251
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "168",
+      "title": "Журнал отправок · все",
+      "screen": "settings:sent~log",
+      "mobile": [
+        390,
+        983
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "169",
+      "title": "Вход с ключом",
+      "screen": null,
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "170",
+      "title": "Контрольная фраза",
+      "screen": null,
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "171",
+      "title": "Вход по коду",
+      "screen": null,
+      "mobile": [
+        390,
+        844
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    },
+    {
+      "id": "172",
+      "title": "Первый запуск",
+      "screen": null,
+      "mobile": [
+        390,
+        1529
+      ],
+      "desktop": [
+        1440,
+        920
+      ]
+    }
+  ]
+}
