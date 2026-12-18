@@ -803,6 +803,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			err = s.buildMessage(doc, id, want)
 		}
 	default:
+		if screenName == "inbox" {
+			doc.Active = "inbox"
+		}
 		doc.Tabs, doc.ActiveTab = mailTabs, mailTabs[0].ID
 		err = s.buildInbox(doc, filter, limit, account, search, отсев)
 		newMail := mailClientLink("new", "Написать")

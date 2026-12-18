@@ -307,3 +307,44 @@ test('021 и 022 · вкладка отправителей не сдвигае�
     }
   }
 });
+
+test('П01 · письма видны при входе до разбора спама, без открытия переписки', async ({page}) => {
+  const requests = [];
+  page.on('request', r => {
+    if (new URL(r.url()).searchParams.get('screen')?.startsWith('msg:')) requests.push(r.url());
+  });
+  const address = 'inbox@owner@example.org';
+  await page.setViewportSize({width:1910,height:800});
+  await page.goto('/#screen='+encodeURIComponent(address));
+  const groups = page.locator('.inbox-groups');
+  const preview = page.locator('.inbox-preview');
+  const first = groups.locator('.mail-inbox-row').first();
+  await expect(first).toBeInViewport();
+  await expect(preview).toContainText('Анна Ковалёва');
+  await expect(page.locator('.inbox-review')).toContainText('Похоже на спам');
+  for (const width of [1910,1440,1200,1199,768,390,320,1440]) {
+    await page.setViewportSize({width,height:800});
+    await expect(first).toBeInViewport();
+    await expect(preview).toBeVisible({visible:width>=1200});
+    if (width <= 390) await expect(page.locator('#tabbar .tab.selected .tab-name')).toHaveText('Почта');
+    for (const panel of [groups,page.locator('.inbox-review')]) {
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth),String(width)).toBe(true);
+    }
+    if (width>=1200) {
+      const rail=await groups.boundingBox();
+      expect(rail.x+rail.width).toBeLessThanOrEqual((await preview.boundingBox()).x);
+    }
+  }
+  const summary=page.locator('.inbox-spam > summary');
+  const batch=page.locator('.inbox-spam').getByText('Подтвердить все, кроме отмеченных',{exact:true});
+  await expect(batch).toBeHidden();
+  await summary.press('Enter');
+  await expect(batch).toBeVisible();
+  expect(requests).toEqual([]);
+  const target=await first.getAttribute('data-goto');
+  await preview.getByRole('link',{name:'Открыть письмо'}).click();
+  await expect(page.locator('#screen')).toHaveAttribute('data-screen',target);
+  await expect(page.locator('#mail-list [aria-current]')).toHaveAttribute('data-mail-target',target);
+  await page.locator('#mail-list .mail-return').click();
+  await expect(batch).toBeVisible();
+});

@@ -250,9 +250,35 @@ const markupTemplate = `
   {{end}}
 
   <div class="feed" id="feed"{{if .Composer}} role="log" aria-live="polite" aria-relevant="additions" aria-label="Переписка"{{end}}>
+    {{with .Inbox}}
+    <div class="inbox-layout">
+      <section class="inbox-groups" aria-label="Входящие">
+        <h2>Входящие</h2>
+        {{range .Groups}}{{template "block" .}}{{end}}
+      </section>
+      <div class="inbox-review">
+        {{with .First}}
+        <article class="inbox-preview" aria-label="Предпросмотр письма">
+          <div class="inbox-label">Предпросмотр</div>
+          <h2>{{.Title}}</h2>
+          <div class="inbox-from"><strong>{{.Name}}</strong> {{if .MailTime}}<time>{{.MailTime}}</time>{{end}}</div>
+          {{if .Meta}}<div class="inbox-source">{{.Meta}}</div>{{end}}
+          {{if .Caption}}<p>{{.Caption}}</p>{{end}}
+          <div class="row clickable" data-goto="{{.GoTo}}"><a class="row-link action primary" href="#screen={{.GoTo}}">Открыть письмо</a></div>
+        </article>
+        {{end}}
+        {{range .Other}}
+          {{if eq .ID "spam-groups"}}
+          <details class="inbox-spam"><summary>{{.Title}}</summary>{{template "block" .}}</details>
+          {{else}}{{template "block" .}}{{end}}
+        {{end}}
+      </div>
+    </div>
+    {{else}}
     <div class="column {{if eq .Width "read"}}read{{end}}">
       {{range .Blocks}}{{template "block" .}}{{end}}
     </div>
+    {{end}}
   </div>
 
   {{if .SaveBar}}
