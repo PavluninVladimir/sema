@@ -1119,7 +1119,13 @@ button.action:disabled { opacity: 0.5; cursor: default; }
     .tab[hx-get="/ui?screen=notifications"] .tab-name { line-height: 14px; }
   }
   @media (max-width: 340px) {
-    .tab[hx-get="/ui?screen=calendar"] .tab-name { letter-spacing: -.04em; }
+    .tab[hx-get="/ui?screen=calendar"] .tab-name {
+      letter-spacing: -.04em;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      hyphens: auto;
+      line-height: 14px;
+    }
   }
   /* Счётчик начинается за правым краем значка (у «123» цифры иначе
      ложились прямо на рисунок) и сидит на уровне его верха; обводка цветом
@@ -1691,12 +1697,16 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
   #panel.sections .item[hx-get="/ui?screen=settings"] { min-width: 62px; }
   #panel.sections .item.selected[hx-get="/ui?screen=settings"] { min-width: 63px; }
   #panel.sections .item[hx-get$=":channels"] { min-width: 71px; }
-  #panel.sections .item.selected[hx-get$=":channels"] { min-width: 73px; }
+  #panel.sections .item.selected[hx-get$=":channels"] { min-width: 73px; padding-inline-end: 5px; }
   #panel.sections .item[hx-get$=":behavior"] { min-width: 97px; }
   #panel.sections .item.selected[hx-get$=":behavior"] { min-width: 99px; }
   #panel.sections .item[hx-get$=":system"] { min-width: 80px; }
   #panel.sections .item.selected[hx-get$=":system"] { min-width: 82px; }
   #panel.sections .item[hx-get$=":security"] { min-width: 121px; }
+  #panel.sections ~ #screen[data-screen="settings"] .header .label {
+    text-rendering: geometricPrecision;
+    letter-spacing: -.025em;
+  }
   /* Внутри controls шаблон оставляет переводы строк. :empty не
      срабатывает, и пустой блок добавляет второй ряд с зазором 6 px. */
   #panel.sections ~ #screen .header .controls:not(:has(> *)) { display: none; }
