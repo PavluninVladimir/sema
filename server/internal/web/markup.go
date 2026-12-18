@@ -134,6 +134,13 @@ const markupTemplate = `
       aria-label="{{.PanelTitle}} — открыть список" aria-haspopup="dialog" aria-controls="panel" aria-expanded="false"
       data-act="panel">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
     <div class="heading">
+      {{with .PhoneBell}}
+      <button class="phone-bell" type="button" aria-label="Уведомления{{if .Count}} · {{.Count}}{{end}}"
+        hx-get="/ui?screen={{.Addr}}" hx-target="#window" hx-swap="innerHTML">
+        {{icon "bell" "tab-icon"}}
+        {{if .Count}}<span class="tab-count">{{.Count}}</span>{{end}}
+      </button>
+      {{end}}
       {{if or .Breadcrumb .Here}}
       <nav class="crumbs" aria-label="Где мы находимся">
         {{range .Breadcrumb}}<button class="crumb" {{attrs .}}>{{.Name}}</button><svg class="crumb-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.2 4 4 4-4 4"></path></svg>{{end}}

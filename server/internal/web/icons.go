@@ -36,7 +36,8 @@ var iconPaths = map[string]string{
 	"at":            `<circle cx="8" cy="8" r="2.6"/><path d="M10.6 5.5V9a1.9 1.9 0 0 0 3.4 1.1A6.3 6.3 0 1 0 11 13.5"/>`,
 	"cube":          `<path d="M8 1.5l5.8 3.2v6.6L8 14.5l-5.8-3.2V4.7z"/><path d="M2.2 4.7L8 8l5.8-3.3"/><path d="M8 8v6.5"/>`,
 	// работа Сёмы
-	"clock": `<circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.5 1.8"/>`,
+	"checklist": `<path d="M1.5 4.5 3 6l3-3M8 5h6M1.5 11 3 12.5l3-3M8 11.5h6"/>`,
+	"clock":     `<circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.5 1.8"/>`,
 	"chevron.left.forwardslash.chevron.right": `<path d="M5.5 4.5L2.5 8l3 3.5"/><path d="M10.5 4.5L13.5 8l-3 3.5"/>`,
 	"terminal":              `<path d="M1.5 2.5h13v11h-13z"/><path d="M4 6l2.5 2L4 10"/><path d="M8.5 10.5h3.5"/>`,
 	"puzzlepiece.extension": `<path d="M6 2.5h4v2a1.3 1.3 0 1 0 2.6 0V2.5"/><path d="M2.5 6v4h2a1.3 1.3 0 1 1 0 2.6H2.5"/><path d="M2.5 6h3.5V2.5"/><path d="M6 13.5h7.5V6"/>`,

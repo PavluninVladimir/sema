@@ -413,6 +413,9 @@ func toScreen(d *Document) web.Screen {
 		}
 		п.Section = section
 		э.Items = append(э.Items, п)
+		if э2.ID == notifyScreen {
+			э.PhoneBell = &п
+		}
 	}
 	э.Owner = d.Owner
 	э.Waiting = d.Wait
@@ -421,11 +424,19 @@ func toScreen(d *Document) web.Screen {
 	// «Почты» в меню стоит 3 по всем ящикам, и полоса не должна
 	// говорить другое число про то же самое
 	for _, в := range d.PhoneTabs {
+		// Владелец мог закрепить уведомления вручную.
+		if в.ID == notifyScreen {
+			э.PhoneBell = nil
+		}
 		счёт, level := в.Badge, в.Level
 		if len(в.Children) > 0 {
 			счёт, level = childSummary(в, счёт, level)
 		}
-		э.TabBar = append(э.TabBar, web.Item{Addr: в.ID, Name: в.Title, Icon: в.Icon,
+		icon := в.Icon
+		if в.ID == "tasks" {
+			icon = "checklist"
+		}
+		э.TabBar = append(э.TabBar, web.Item{Addr: в.ID, Name: в.Title, Icon: icon,
 			Count: счёт, Level: level, Selected: в.ID == d.Active || insidePath(в, d.Screen)})
 	}
 	for _, п := range d.Panel {

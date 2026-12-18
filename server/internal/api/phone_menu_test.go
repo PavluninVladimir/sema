@@ -113,3 +113,19 @@ func TestPhoneTabsPreserveOwnerChoice(t *testing.T) {
 		t.Errorf("сохранённый выбор изменился: %+v", doc.PhoneTabs)
 	}
 }
+
+func TestPhoneBellFollowsMenu(t *testing.T) {
+	item := Screen{ID: notifyScreen, Title: "Уведомления", Badge: "4", Icon: "bell"}
+	doc := &Document{Screen: "inbox", Screens: []Screen{item}}
+	bell := toScreen(doc).PhoneBell
+	if bell == nil || bell.Addr != notifyScreen || bell.Count != "4" {
+		t.Fatalf("колокольчик не соответствует меню: %+v", bell)
+	}
+	doc.PhoneTabs = []Screen{item}
+	if toScreen(doc).PhoneBell != nil {
+		t.Fatal("дублирование закреплённых уведомлений")
+	}
+	if toScreen(&Document{}).PhoneBell != nil {
+		t.Fatal("показан недоступный раздел")
+	}
+}
