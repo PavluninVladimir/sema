@@ -37,6 +37,12 @@ func isCaptureStand(t *testing.T) bool {
 // У длинных строк в проверке переполнения остаются свои данные.
 func seedCapture(t *testing.T, s *Server) {
 	t.Helper()
+	// В снимках оба чата получают новые сообщения после последнего чтения.
+	// Отметка чтения и сообщения должны относиться к одному тестовому дню
+	// независимо от времени запуска CI и перехода через полночь.
+	today := time.Now().UTC()
+	readAt := time.Date(today.Year(), today.Month(), today.Day(), 9, 59, 0, 0, time.UTC)
+	s.chatReadNow = func() time.Time { return readAt }
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -333,6 +339,9 @@ func TestCaptureFixture(t *testing.T) {
 		if chat.LastAt.IsZero() || chat.IsContainer() {
 			continue
 		}
+		if !s.chatUnread(chat) {
+			t.Errorf("стенд: чат %d уже прочитан до первого снимка", chat.ID)
+		}
 		s.markChatRead(chat.ID)
 		if !s.chatUnread(chat) {
 			t.Errorf("стенд: сообщение в чате %d должно быть позже тестовой отметки чтения", chat.ID)
@@ -434,13 +443,7 @@ func pinCaptureDates(t *testing.T, s *Server) {
 			t.Fatal(err)
 		}
 	}
-	// В снимках оба чата получают новые сообщения после последнего чтения.
-	// Отметка чтения и сообщения должны относиться к одному тестовому дню
-	// независимо от времени запуска CI и перехода через полночь.
-	today := time.Now().UTC()
-	day := today.Format("2006-01-02")
-	readAt := time.Date(today.Year(), today.Month(), today.Day(), 9, 59, 0, 0, time.UTC)
-	s.chatReadNow = func() time.Time { return readAt }
+	day := s.chatReadNow().Format("2006-01-02")
 	for _, query := range []string{
 		"UPDATE chat_msgs SET created_at=datetime(? || ' 10:00:00', '+' || id || ' seconds')",
 		"UPDATE chats SET created_at=datetime(? || ' 09:00:00', '+' || id || ' seconds')",
