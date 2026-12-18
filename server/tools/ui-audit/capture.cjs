@@ -47,6 +47,17 @@ test('Проверка всех экранов на тестовом стенд�
       const row = {key, screen, title, errors:[]};
       const fail = error => row.errors.push(error.message.slice(0,180));
       page.on('pageerror', fail);
+      // Firefox: воспроизводим холодный старт. При первом расчёте прокрутки
+      // вкладок шрифт ещё загружается. Снимок делаем только после fonts.ready.
+      // В лабораторном прогоне не вмешиваемся в сетевые тайминги.
+      let releaseFonts;
+      if (!lab) {
+        const ready = new Promise(resolve => { releaseFonts = resolve; });
+        await page.route(/\.woff2(?:\?|$)/, async route => {
+          await ready;
+          await route.fallback();
+        });
+      }
       try {
         const login = id >= '169' && id <= '171';
         await page.setExtraHTTPHeaders(id==='172' ? {'X-Sema-Test-First-Run':'1'} : {});
@@ -61,6 +72,7 @@ test('Проверка всех экранов на тестовом стенд�
         } else if (id==='172') {
           await page.getByRole('heading',{name:'Здравствуйте. Давайте познакомимся'}).waitFor();
         } else await page.waitForFunction(s => document.querySelector('#screen')?.dataset.screen === s, screen);
+        releaseFonts?.();
         if (id === '053' || id === '054') {
           // В Docker --network none Chromium считает даже доступный loopback отключённым.
           if (lab && new URL(baseURL).hostname === '127.0.0.1' && !await page.evaluate(()=>navigator.onLine)) {
@@ -127,6 +139,7 @@ test('Проверка всех экранов на тестовом стенд�
         fail(e);
       }
       finally {
+        releaseFonts?.();
         if (id==='053'||id==='054') {
           const cancel=page.getByRole('button',{name:'Отмена',exact:true}).first();
           if (await cancel.isVisible()) {

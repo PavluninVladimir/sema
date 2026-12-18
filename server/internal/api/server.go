@@ -27,6 +27,7 @@ import (
 )
 
 type Server struct {
+	chatReadNow       func() time.Time // nil — системные часы
 	calendarNow       func() time.Time // nil — системные часы
 	calendarMu        sync.Mutex
 	calendarPending   *calendarOAuthLink

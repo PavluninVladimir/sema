@@ -2359,8 +2359,11 @@ func (s *Server) chatUnread(c *store.Chat) bool {
 
 // markChatRead — чат открыли: с этого момента он прочитан.
 func (s *Server) markChatRead(chatID int64) {
-	_ = s.eng.Store().SetSetting(fmt.Sprintf("chat.read.%d", chatID),
-		time.Now().Format(time.RFC3339))
+	now := time.Now()
+	if s.chatReadNow != nil {
+		now = s.chatReadNow()
+	}
+	_ = s.eng.Store().SetSetting(fmt.Sprintf("chat.read.%d", chatID), now.Format(time.RFC3339))
 }
 
 // chatThreads — треды разговора: ветки Сёмы под ним.

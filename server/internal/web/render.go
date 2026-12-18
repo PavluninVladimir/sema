@@ -293,6 +293,7 @@ type Block struct {
 	Caption      string
 	Meta         string
 	MetaInline   bool
+	MailTime     string
 	Selectable   bool     // строка отмечается флажком для группового действия
 	Unit         string   // мелким рядом со значением показателя
 	Columns      []string // подписи колонок матрицы
