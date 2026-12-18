@@ -4281,3 +4281,82 @@ document.addEventListener('keydown', (evt) => {
 try {
   if (localStorage.getItem('sema.push.offer.open') === '1' && !sema.offerDismissed()) document.body.classList.add('push-offer');
 } catch (e) { /* приватное окно */ }
+
+// Обе панели почты делят одну настройку. После подмены ленты htmx
+// прежний разделитель может исчезнуть, даже если экран остался тот же.
+(() => {
+  const key = 'sema.mail.width';
+  let preferred = 0;
+  try { preferred = Number(localStorage.getItem(key)); } catch (_) {}
+  let current;
+  const observer = new ResizeObserver(() => current?.layout());
+  function install() {
+    const list = document.querySelector('#mail-list, .inbox-groups');
+    if (list && current?.list === list && current.bar.isConnected) return;
+    observer.disconnect();
+    current?.bar.remove();
+    current = null;
+    if (!list) return;
+    const host = list.parentElement;
+    const bar = document.createElement('div');
+    bar.className = 'mail-divider';
+    bar.tabIndex = 0;
+    bar.setAttribute('role', 'separator');
+    bar.setAttribute('aria-orientation', 'vertical');
+    bar.setAttribute('aria-label', 'Ширина списка писем');
+    bar.title = 'Перетащите или используйте стрелки. Двойной щелчок или Enter — сбросить';
+    list.after(bar);
+    const min = list.id === 'mail-list' ? 300 : 320;
+    const max = () => Math.max(min, Math.floor(host.getBoundingClientRect().right - list.getBoundingClientRect().left - 420));
+    const clamp = n => Math.min(max(), Math.max(min, n));
+    function layout() {
+      if (!bar.getClientRects().length) return;
+      const target = list.id === 'mail-list' ? list : host;
+      if (Number.isFinite(preferred) && preferred > 0) target.style.setProperty('--mail-width', clamp(preferred) + 'px');
+      else target.style.removeProperty('--mail-width');
+      bar.setAttribute('aria-valuemin', min);
+      bar.setAttribute('aria-valuemax', max());
+      bar.setAttribute('aria-valuenow', list.offsetWidth);
+      bar.setAttribute('aria-valuetext', list.offsetWidth + ' пикселей');
+    }
+    function save() {
+      try {
+        if (preferred) localStorage.setItem(key, String(preferred));
+        else localStorage.removeItem(key);
+      } catch (_) { /* В приватном окне ширина остаётся в памяти. */ }
+    }
+    function reset() { preferred = 0; layout(); save(); }
+    bar.addEventListener('dblclick', reset);
+    bar.addEventListener('keydown', e => {
+      const step = e.shiftKey ? 40 : 10;
+      const values = {ArrowLeft: list.offsetWidth - step, ArrowRight: list.offsetWidth + step, Home: min, End: max()};
+      if (e.key === 'Enter') { e.preventDefault(); reset(); return; }
+      if (!Object.hasOwn(values, e.key)) return;
+      e.preventDefault();
+      preferred = clamp(values[e.key]);
+      layout();
+      save();
+    });
+    let drag;
+    bar.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      bar.setPointerCapture(e.pointerId);
+      drag = {id:e.pointerId, x:e.clientX, width:list.offsetWidth, old:preferred};
+    });
+    bar.addEventListener('pointermove', e => {
+      if (drag?.id !== e.pointerId || !bar.hasPointerCapture(e.pointerId)) return;
+      preferred = clamp(drag.width + e.clientX - drag.x);
+      layout();
+    });
+    bar.addEventListener('pointercancel', () => {
+      if (drag) { preferred = drag.old; drag = null; layout(); }
+    });
+    bar.addEventListener('lostpointercapture', () => { if (drag) save(); drag = null; });
+    current = {list, bar, layout};
+    observer.observe(host);
+    observer.observe(list);
+    layout();
+  }
+  document.body.addEventListener('htmx:after:swap', install);
+  install();
+})();
