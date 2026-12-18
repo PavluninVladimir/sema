@@ -383,14 +383,22 @@ test.describe('Телефон · сенсорный ввод', () => {
 
 test('Почта · разделитель сохраняет ширину и оставляет место письму', async ({page}) => {
   await page.setViewportSize({width:1440, height:920});
-  await page.goto('/#screen=inbox');
-  const open = async () => {
-    await page.locator('#feed .row[data-goto="msg:6"]').first().click();
-    await expect(page.locator('#mail-list')).toBeVisible();
-  };
-  await open();
+  page.setDefaultTimeout(5000);
+  // Стенд геометрии добавляет два входящих. Подозрительные письма
+  // находятся в закрытом разделе и не подходят для перехода к чтению.
+  await page.goto('/#screen='+encodeURIComponent('inbox@owner@example.org'));
   const divider = page.getByRole('separator', {name:'Ширина списка писем'});
+  const groups = page.locator('.inbox-groups');
   const list = page.locator('#mail-list');
+  const open = async () => {
+    await groups.locator('.mail-inbox-row:visible .row-link').first().click();
+    await expect(list).toBeVisible();
+  };
+  await expect(groups).toBeVisible();
+  await divider.press('Home');
+  await expect.poll(() => groups.evaluate(el => el.offsetWidth)).toBe(320);
+  await divider.press('Enter');
+  await open();
   const width = () => list.evaluate(el => el.offsetWidth);
   const initial = await width();
   await divider.press('ArrowRight');
