@@ -14,6 +14,10 @@ func TestMailInboxRow(t *testing.T) {
 	if b.Name != m.FromName || b.Title != m.Subject || b.Caption != "В пятницу или в субботу?" || b.MailTime != "10:42" || b.Meta != "anna@example.org · home" || b.Style != "mail-inbox-row" || b.GoTo != "msg:42" {
 		t.Fatalf("Письмо: %+v", b)
 	}
+	m.Snippet = "  " + m.Subject + "\n"
+	if got := msgRowIn(m, nil, "").Caption; got != "" {
+		t.Fatalf("фрагмент повторяет тему: %q", got)
+	}
 	m.Date = time.Time{}
 	m.FromName = ""
 	m.Subject = ""

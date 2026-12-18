@@ -294,6 +294,9 @@ func msgRowIn(m *store.Message, actions []Action, insideAccount string) Componen
 	}
 	meta = strings.TrimPrefix(meta, " · ")
 	caption := clipRunes(strings.Join(strings.Fields(m.Snippet), " "), 120)
+	if caption == strings.Join(strings.Fields(m.Subject), " ") {
+		caption = ""
+	}
 	var facts []Prop
 	// «почему» показываем, только когда причина что-то объясняет: «папка
 	// INBOX» под каждым письмом — это шум на весь экран
