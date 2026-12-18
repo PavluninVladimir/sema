@@ -411,6 +411,9 @@ const rememberInbox = (source, address) => {
     items, address: screen.dataset.screen, path: screen.getAttribute('hx-get'),
     query: screen.querySelector('#search')?.defaultValue || '',
     top: screen.querySelector('#feed')?.scrollTop || 0,
+    groupsTop: screen.querySelector('.inbox-groups')?.scrollTop || 0,
+    reviewTop: screen.querySelector('.inbox-review')?.scrollTop || 0,
+    spamOpen: !!screen.querySelector('.inbox-spam[open]'),
   };
 };
 
@@ -420,6 +423,12 @@ const showMailList = () => {
   const current = screen.dataset.screen;
   if (current === mailList.address) {
     const feed = screen.querySelector('#feed');
+    const spam = screen.querySelector('.inbox-spam');
+    if (spam) spam.open = mailList.spamOpen;
+    const groups = screen.querySelector('.inbox-groups');
+    const review = screen.querySelector('.inbox-review');
+    if (groups) groups.scrollTop = mailList.groupsTop;
+    if (review) review.scrollTop = mailList.reviewTop;
     if (feed) feed.scrollTop = mailList.top;
     mailList = null;
     return;

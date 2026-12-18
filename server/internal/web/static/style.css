@@ -3437,3 +3437,28 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 @media (max-width: 1199px) {
   .mail-compact-return { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
 }
+
+/* Список и предпросмотр используют один документ входящих. */
+.inbox-layout { overflow-wrap: anywhere; }
+.inbox-groups, .inbox-review { min-width: 0; padding: 14px var(--side-phone, 16px); }
+.inbox-layout h2 { font-size: var(--fs-title); line-height: 1.3; margin: 0 0 16px; }
+.inbox-review > * { margin-bottom: 24px; }
+.inbox-preview { display: none; }
+@media (min-width: 1200px) {
+  .inbox-layout { display: grid; grid-template-columns: clamp(320px, 26.5vw, 381px) minmax(0, 1fr); height: 100%; }
+  .inbox-groups, .inbox-review { overflow-y: auto; min-height: 0; padding: 18px; }
+  .inbox-groups { border-right: 1px solid var(--border); background: var(--bg); }
+  .inbox-groups .mail-inbox-row { padding-block: 14px; }
+  .inbox-review { padding: 22px clamp(18px, 2vw, 42px); }
+  .inbox-preview { display: block; border-bottom: 1px solid var(--border); padding-bottom: 22px; }
+  .inbox-label, .inbox-source, .inbox-from time { color: var(--text-muted); font-size: var(--fs-meta); }
+  .inbox-label { margin-bottom: 8px; }
+  .inbox-from { display: flex; justify-content: space-between; gap: 12px; }
+  .inbox-source { margin-top: 4px; }
+  .inbox-preview p { max-width: 70ch; line-height: 1.6; }
+  .inbox-preview .row { padding: 0; margin-top: 16px; width: fit-content; border: 0; }
+}
+.inbox-spam { border-block: 1px solid var(--border); }
+.inbox-spam > summary { cursor: pointer; padding: 14px 0; font-size: var(--fs-body); font-weight: 600; }
+.inbox-spam > summary::before { content: "›"; display: inline-block; margin-right: 10px; color: var(--accent); }
+.inbox-spam[open] > summary::before { transform: rotate(90deg); }

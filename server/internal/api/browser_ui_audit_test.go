@@ -88,6 +88,17 @@ func TestBrowserUIAuditStand(t *testing.T) {
 	}
 	// Прогрев до HoldRef мог сохранить состояние очереди без ошибки.
 	s.eng.ResetHealth()
+	if os.Getenv("SEMA_GEOMETRY") == "1" && isCaptureStand(t) {
+		for i, subject := range []string{"Переезд: дата и список мебели", "Проверка сметы"} {
+			if err := s.eng.Store().InsertMessage(&store.Message{
+				MessageID: fmt.Sprintf("<inbox%d@example.org>", i), Account: "owner@example.org",
+				FromName: "Анна Ковалёва", FromAddr: "anna@example.org", Subject: subject,
+				Snippet: "Грузчики могут в пятницу или в субботу утром.", Status: store.StatusInboxOK, Date: time.Now().Add(-time.Duration(i) * time.Minute),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	handler := s.Handler()
 	if os.Getenv("SEMA_UI_AUDIT_FIXTURE") == "capture" {
 		empty, db := emptyServer(t)

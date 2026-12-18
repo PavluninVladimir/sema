@@ -9,7 +9,7 @@ case "$command" in
     ;;
   capture|lab|geometry)
     node --test screens.test.cjs
-    if [ "$command" = geometry ]; then exec ./node_modules/.bin/playwright test -c capture.config.cjs geometry.cjs; fi
+    if [ "$command" = geometry ]; then export SEMA_GEOMETRY=1; exec ./node_modules/.bin/playwright test -c capture.config.cjs geometry.cjs; fi
     if [ "$command" = lab ]; then export SEMA_LAB=1; fi
     export SEMA_CAPTURE_DIR="${SEMA_CAPTURE_DIR:-/reports/$command}"
     exec ./node_modules/.bin/playwright test -c capture.config.cjs capture.cjs
