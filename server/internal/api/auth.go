@@ -306,7 +306,7 @@ func (s *Server) handleAuthState(w http.ResponseWriter, r *http.Request) {
 	restricted := id.Kind == "session" && id.Session != nil && id.Session.Restricted
 	writeJSON(w, map[string]any{
 		"passkeys": s.eng.Store().CountPasskeys(), "local": auth.IsLocal(r), "localOpen": s.auth.LocalOpen(),
-		"loggedIn": id.Kind == "session" || id.Kind == "local", "kind": id.Kind, "rpId": s.auth.RPID(), "origin": s.auth.Origin(),
+		"loggedIn": id.Kind == "session" || id.Kind == "local" || id.Kind == "desk", "kind": id.Kind, "rpId": s.auth.RPID(), "origin": s.auth.Origin(),
 		// заведена ли фраза, страница входа обязана знать: кнопка, которая
 		// заведомо не сработает, хуже честного объяснения. Что вход фразой
 		// у Сёмы есть, и так видно по самой странице — тайны здесь нет
@@ -331,6 +331,8 @@ func (s *Server) canRegister(r *http.Request) bool {
 	switch id.Kind {
 	case "local":
 		return true // с самой машины, пока ей доверяют без входа
+	case "desk":
+		return true // Sema Desk на этой машине: та же рука, что у окна
 	case "session":
 		if id.Session.BySetupCode() {
 			return s.eng.Store().CountPasskeys() == 0
@@ -1662,7 +1664,7 @@ func (s *Server) mayAdmin(r *http.Request) bool {
 	if id.Kind == "token" {
 		return id.Token != nil && auth.HasScope(id.Token, "all")
 	}
-	return id.Kind == "session" || id.Kind == "local"
+	return id.Kind == "session" || id.Kind == "local" || id.Kind == "desk"
 }
 
 func (s *Server) accessActions(req actionRequest) (string, error) {

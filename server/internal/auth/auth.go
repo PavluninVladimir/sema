@@ -434,7 +434,7 @@ func NormalizeIP(ip string) string {
 
 // Identity — кто пришёл: сессия, токен, локальный без входа или никто.
 type Identity struct {
-	Kind    string // session | token | local | none
+	Kind    string // session | token | local | desk | none
 	Who     string // для журнала: session:<passkey id>, token:<имя>, local
 	Session *store.Session
 	Token   *store.APIToken
@@ -471,6 +471,11 @@ func (a *Auth) Identify(r *http.Request) Identity {
 	}
 	if c, err := r.Cookie("sema_session"); err == nil && c.Value != "" {
 		candidates = append(candidates, c.Value)
+	}
+	// пропуск Sema Desk проверяется первым: по виду он похож на токен,
+	// и разбор токенов назвал бы его неизвестным
+	if deskIdentity(r, bearer) {
+		return Identity{Kind: "desk", Who: "desk"}
 	}
 	for _, v := range candidates {
 		sessionFormat := strings.HasPrefix(v, SessionPrefix)
