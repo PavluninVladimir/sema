@@ -238,6 +238,19 @@ func (e *Engine) QueueMinFreeMB() int {
 // проверка пропускается.
 func LoadPerCPU() (float64, bool) { return loadPerCPU() }
 
+// ReportedLoadPerCPU использует тот же источник измерений, что и «Здоровье».
+// Решения о запуске работ всегда опираются на фактическую нагрузку.
+func (e *Engine) ReportedLoadPerCPU() (float64, bool) {
+	e.healthMu.Lock()
+	probe := e.healthProbe
+	e.healthMu.Unlock()
+	if probe != nil {
+		_, _, load := probe()
+		return load, true
+	}
+	return LoadPerCPU()
+}
+
 func loadPerCPU() (float64, bool) {
 	raw, err := os.ReadFile("/proc/loadavg")
 	if err != nil {

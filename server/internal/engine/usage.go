@@ -363,6 +363,15 @@ type HealthCard struct {
 	Key, Title, Value, Meta, Level string // level: ok | warn | bad
 }
 
+// SetHealthProbe задаёт источник аптайма и показаний машины для этого движка.
+// При nil используются системные счётчики. Уже собранные карточки устаревают.
+func (e *Engine) SetHealthProbe(probe func() (time.Duration, MachineStats, float64)) {
+	e.healthMu.Lock()
+	defer e.healthMu.Unlock()
+	e.healthProbe = probe
+	e.healthWhen = time.Time{}
+}
+
 // HealthCards — карточки состояния и общий уровень для точки в меню.
 //
 // Считаются не чаще раза в десять секунд. Точка в меню стоит на каждом
@@ -420,6 +429,13 @@ func (e *Engine) healthCards() (cards []HealthCard, level string) {
 		return "ok"
 	}
 	// сервер
+	var uptime time.Duration
+	var machine MachineStats
+	if e.healthProbe != nil {
+		uptime, machine, _ = e.healthProbe()
+	} else {
+		uptime, machine = time.Since(processStarted), ReadMachine()
+	}
 	var last *store.ProcessStat
 	if list, err := e.store.ProcessStats(time.Now().Add(-3 * time.Minute)); err == nil && len(list) > 0 {
 		last = list[len(list)-1]
@@ -430,10 +446,10 @@ func (e *Engine) healthCards() (cards []HealthCard, level string) {
 		cards = append(cards, HealthCard{Key: "server", Title: "Сервер", Value: humanDuration(time.Duration(last.Uptime) * time.Second),
 			Meta: fmt.Sprintf("аптайм · %s памяти · %d горутин · CPU %.0f%%", humanBytes(last.RSS), last.Goroutines, last.CPUPct), Level: l})
 	} else {
-		cards = append(cards, HealthCard{Key: "server", Title: "Сервер", Value: humanDuration(time.Since(processStarted)), Meta: "аптайм · первый снимок через минуту", Level: "ok"})
+		cards = append(cards, HealthCard{Key: "server", Title: "Сервер", Value: humanDuration(uptime), Meta: "аптайм · первый снимок через минуту", Level: "ok"})
 	}
 	// машина: температура и нагрузка хозяйского железа видны и из контейнера
-	if m := ReadMachine(); m.HasTemp || m.Load1 > 0 {
+	if m := machine; m.HasTemp || m.Load1 > 0 {
 		l := "ok"
 		if m.HasTemp {
 			l = grade(th["health.temp_c"], m.TempC)

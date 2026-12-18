@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
@@ -23,13 +24,25 @@ func TestBrowserUIAuditStand(t *testing.T) {
 		t.Fatal("стенд доступен только на loopback")
 	}
 	var s *Server
-	if os.Getenv("SEMA_UI_AUDIT_FIXTURE") == "populated" {
+	switch os.Getenv("SEMA_UI_AUDIT_FIXTURE") {
+	case "lighthouse":
+		s = lighthouseServer(t)
+	case "capture":
 		s, _ = phoneFixtures(t)
-	} else {
+		seedCapture(t, s)
+	case "populated":
+		s, _ = phoneFixtures(t)
+	default:
 		s, _ = testServer(t)
 	}
 	modelsFixAdd(t, s, engine.ModelConf{Name: "Резерв Qwen", Type: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "qwen"})
-	if err := s.eng.SetRoleField(engine.RoleFilter, "model", "тестовая"); err != nil {
+	local := "тестовая"
+	router := engine.ModelConf{Name: "OpenRouter fixture", Type: "openai", BaseURL: "https://openrouter.ai/api/v1", Model: "fixture"}
+	if isCaptureStand(t) {
+		local = "Qwen 3"
+		router.Name, router.Model = "OpenRouter · Qwen 3", "Qwen 3"
+	}
+	if err := s.eng.SetRoleField(engine.RoleFilter, "model", local); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.eng.SetProviderKey(engine.TypeSafeProvider, "ключ-на-тестовом-стенде"); err != nil {
@@ -38,7 +51,7 @@ func TestBrowserUIAuditStand(t *testing.T) {
 	if _, err := s.eng.Store().HoldRef(engine.WorkSessionFold, "1", "Тестовая ошибка свёртки"); err != nil {
 		t.Fatal(err)
 	}
-	modelsFixAdd(t, s, engine.ModelConf{Name: "OpenRouter fixture", Type: "openai", BaseURL: "https://openrouter.ai/api/v1", Model: "fixture"})
+	modelsFixAdd(t, s, router)
 	if err := s.eng.SetProviderKey("OpenRouter", "ключ-для-тестового-openrouter"); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +77,27 @@ func TestBrowserUIAuditStand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	if isCaptureStand(t) {
+		pinCaptureDates(t, s)
+	}
+	// Прогрев до HoldRef мог сохранить состояние очереди без ошибки.
+	s.eng.ResetHealth()
+	handler := s.Handler()
+	if os.Getenv("SEMA_UI_AUDIT_FIXTURE") == "capture" {
+		empty, db := emptyServer(t)
+		if err := db.SetSetting(auth.SettingLocalOpen, "true"); err != nil {
+			t.Fatal(err)
+		}
+		firstRun, configured := empty.Handler(), handler
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Sema-Test-First-Run") == "1" {
+				firstRun.ServeHTTP(w, r)
+				return
+			}
+			configured.ServeHTTP(w, r)
+		})
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	defer server.Close()
 	fmt.Printf("Стенд готов на http://%s\n", listener.Addr())
 	err = server.Serve(listener)

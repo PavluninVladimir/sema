@@ -18,6 +18,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/andybalholm/brotli"
+	"golang.org/x/net/http/httpguts"
 )
 
 //go:embed static
@@ -118,6 +121,9 @@ func Handler() http.Handler {
 		if v := r.URL.Query().Get("v"); v != "" && v == build && name != "index.html" && name != "sw.js" {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
+		if compressible(name) {
+			w.Header().Add("Vary", "Accept-Encoding")
+		}
 		etag := `"` + build + "-" + name + `"`
 		w.Header().Set("ETag", etag)
 		if etagMatches(r.Header.Get("If-None-Match"), etag) {
@@ -138,9 +144,13 @@ func Handler() http.Handler {
 		// шрифты и картинки уже сжаты — их gzip только греет процессор;
 		// про «сжато в самом формате» знаем только мы. Остальное сжато
 		// заранее, один раз на сборку
-		if compressible(name) && len(p.raw) >= gzipMin && AcceptsGzip(r) {
+		if len(p.br) > 0 && httpguts.HeaderValuesContainsToken(r.Header.Values("Accept-Encoding"), "br") {
+			w.Header().Set("Content-Encoding", "br")
+			_, _ = w.Write(p.br)
+			return
+		}
+		if len(p.gz) > 0 && AcceptsGzip(r) {
 			w.Header().Set("Content-Encoding", "gzip")
-			w.Header().Add("Vary", "Accept-Encoding")
 			_, _ = w.Write(p.gz)
 			return
 		}
@@ -256,10 +266,10 @@ var shellSet = func() map[string]bool {
 func IsShell(path string) bool { return shellSet[path] }
 
 // shellFile — файл оболочки, готовый к отдаче: метка сборки подставлена,
-// комментарии вырезаны (strip.go), сжатие gzip(9) сделано один раз. Раньше
+// комментарии вырезаны (strip.go), gzip и Brotli рассчитаны один раз. Раньше
 // каждый запрос сжимался заново быстрым уровнем: 147 КБ по сети на холодный
 // заход вместо 58 (perf-pass 6.1).
-type shellFile struct{ raw, gz []byte }
+type shellFile struct{ raw, gz, br []byte }
 
 var shellFiles sync.Map // имя → *shellFile
 
@@ -285,6 +295,16 @@ func prepare(name string, b []byte) *shellFile {
 		_, _ = zw.Write(b)
 		_ = zw.Close()
 		f.gz = buf.Bytes()
+		// Крупные файлы первого экрана. Уровень 6 ограничивает затраты при
+		// первом обращении, повторные запросы читают уже готовые байты.
+		if name == "style.css" || name == "app.js" || name == "htmx.js" {
+			var out bytes.Buffer
+			writer := brotli.NewWriterLevel(&out, 6)
+			_, _ = writer.Write(b)
+			if writer.Close() == nil && out.Len() < len(f.gz) {
+				f.br = out.Bytes()
+			}
+		}
 	}
 	v, _ := shellFiles.LoadOrStore(name, f)
 	return v.(*shellFile)

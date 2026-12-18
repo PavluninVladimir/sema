@@ -391,11 +391,12 @@ type Field struct {
 	// этого не годится: две формы на одном экране законно держат поля с
 	// одним именем («Стирать обычные письма» у ящика и у всех сразу), и
 	// тогда подпись одной формы переключала бы поле другой
-	AnchorID string
-	Label    string
-	Hint     string
-	Value    string
-	Options  []string
+	AnchorID     string
+	Label        string
+	Hint         string
+	Value        string
+	Options      []string
+	OptionLabels []string
 	// Тона — цвет выбранного варианта сегментного переключателя по
 	// порядку вариантов: ok, warn, alert. Цвет только у выбранного: три
 	// раскрашенных кнопки сразу кричали бы, а человеку нужно видеть ответ

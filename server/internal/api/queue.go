@@ -146,7 +146,7 @@ func (s *Server) buildQueue(doc *Document) error {
 		cloudAfter = 0
 	}
 	load := "нет данных (эта машина не Linux)"
-	if v, ok := engine.LoadPerCPU(); ok {
+	if v, ok := s.eng.ReportedLoadPerCPU(); ok {
 		load = fmt.Sprintf("%.2f на ядро сейчас", v)
 	}
 	add(Component{Type: "form", ID: "queue-limits", Title: "Пределы", Collapsed: true,

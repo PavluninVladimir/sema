@@ -44,6 +44,13 @@ func testServer(t *testing.T) (*Server, *store.Store) {
 	// самое уже случалось в engine — там это чинили 10 сентября 2026
 	conf := &config.Config{Data: dir, KeyEnv: "SEMA_KEY"}
 	conf.Files.Dir = filepath.Join(dir, "files")
+	// У одноразового контейнера свой каталог. Никогда не используем существующий.
+	if isCaptureStand(t) && os.Getenv("SEMA_CAPTURE_STORAGE") == "isolated" {
+		if err := os.Mkdir("/data/files", 0700); err != nil {
+			t.Fatal(err)
+		}
+		conf.Files.Dir = "/data/files"
+	}
 	eng, err := engine.New(conf, st)
 	if err != nil {
 		t.Fatalf("движок: %v", err)
@@ -54,8 +61,11 @@ func testServer(t *testing.T) (*Server, *store.Store) {
 		Host: "imap.пример.рф", Port: 993}}); err != nil {
 		t.Fatalf("ящик: %v", err)
 	}
-	if err := eng.AddModel(engine.ModelConf{Name: "тестовая", Type: "openai",
-		BaseURL: "http://127.0.0.1:1/v1", Model: "test"}); err != nil {
+	local := engine.ModelConf{Name: "тестовая", Type: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "test"}
+	if isCaptureStand(t) {
+		local.Name, local.Model = "Qwen 3", "Qwen 3"
+	}
+	if err := eng.AddModel(local); err != nil {
 		t.Fatalf("модель: %v", err)
 	}
 	// тестовый сервер изображает работающего Сёму, обновлённого с прежней

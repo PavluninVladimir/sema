@@ -426,7 +426,7 @@ func toScreen(d *Document) web.Screen {
 			счёт, level = childSummary(в, счёт, level)
 		}
 		э.TabBar = append(э.TabBar, web.Item{Addr: в.ID, Name: в.Title, Icon: в.Icon,
-			Count: счёт, Level: level, Selected: insidePath(в, d.Screen)})
+			Count: счёт, Level: level, Selected: в.ID == d.Active || insidePath(в, d.Screen)})
 	}
 	for _, п := range d.Panel {
 		пункт := web.Item{Addr: п.ID, Name: п.Title, Icon: п.Icon, Small: п.Subtitle, Level: п.Level,
@@ -1322,7 +1322,7 @@ func levelByColor(цвет string) string {
 func toField(поле Field) web.Field {
 	п := web.Field{
 		Kind: поле.Type, Name: поле.Name, Label: поле.Label, Hint: поле.Hint,
-		Value: поле.Value, Options: поле.Options, Unit: поле.Unit,
+		Value: поле.Value, Options: поле.Options, OptionLabels: поле.OptionLabels, Unit: поле.Unit,
 		Immediate: поле.Instant, Min: поле.Min, Max: поле.Max, Step: поле.Step,
 		Tones: поле.Tones, Disabled: поле.Disabled, More: поле.More, Group: поле.Group,
 	}

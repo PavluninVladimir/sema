@@ -76,6 +76,7 @@
      iOS приближает страницу) и 32 у показателя на «Здоровье». */
   --fs-meta: 12px;
   --fs-row: 13px;
+  --fs-compact: 13px;
   --fs-body: 15px;
   --fs-lead: 17px;
   --fs-title: 20px;
@@ -280,6 +281,19 @@ body {
    уехали за первый экран 1280×800 (ux-audit-fixes 6.1). Телефон — свои 44 */
 @media (min-width: 721px) {
   #menu .item { height: 32px; }
+  /* У разделов без счётчика индикатор также стоит в колонке шевронов. */
+  #menu > .item > .dot { margin-right: 2px; }
+  /* Центр стрелки не зависит от ширины и базовой линии символа ›. */
+  #menu .menu-node > summary .chevron {
+    display: grid; place-items: center; font-size: 0; line-height: 0;
+    grid-template-rows: 1fr; grid-template-columns: 1fr;
+  }
+  #menu .menu-node > summary .chevron::before {
+    content: ""; grid-area: 1 / 1; width: 4px; height: 4px;
+    box-sizing: content-box; border: solid currentColor; border-width: 1.5px 1.5px 0 0;
+    transform: translateX(-1px) rotate(45deg);
+  }
+  #menu > .item > .item-name + .dot { margin-left: auto; }
 }
 @media (hover: hover) {
   .item:hover { background: var(--surface); }
@@ -524,6 +538,18 @@ html { touch-action: manipulation; }
   width: var(--control-h-row); height: var(--control-h-row);
 }
 .header h1 { font-size: var(--fs-display); font-weight: 700; margin: 0; line-height: 1.1; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+@media (min-width: 721px) {
+  /* OpenPencil · общая шапка. Сохраняем место под описанием и вкладками. */
+  .header h1 { font-size: var(--fs-title); line-height: 1.3; letter-spacing: -.021em; margin-bottom: 5px; }
+  .header h1 + .label { margin-top: 9px; line-height: 18px; }
+  #screen[data-screen="health"] .header h1 {
+    font-size: var(--fs-display);
+    line-height: 31px;
+    letter-spacing: -.015em;
+    margin-bottom: 0;
+  }
+  #screen[data-screen="health"] .header h1 + .label { margin-top: 4px; }
+}
 .label { font-size: var(--fs-row); line-height: 1.4; color: var(--text-secondary); margin-top: 4px; overflow-wrap: anywhere; }
 .controls { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
@@ -653,7 +679,7 @@ html { touch-action: manipulation; }
    окне вопроса, в ряду её не бывает. 13 сентября 2026 в клиенте было
    четыре высоты (26, 28, 32, 36) и три радиуса, и кнопки читались как
    чужие друг другу. */
-:root { --control-h: 32px; --control-h-row: 28px; --control-radius: 8px; --side-phone: 16px; --tab-h: 56px; }
+:root { --control-h: 32px; --control-h-row: 28px; --control-radius: 8px; --side-phone: 16px; --tab-h: 70px; }
 button.action, .action {
   font: inherit;
   font-size: var(--fs-row);
@@ -1058,40 +1084,52 @@ button.action:disabled { opacity: 0.5; cursor: default; }
      число уходит вправо от значка, а не на него */
   #tabbar {
     display: grid;
-    grid-template-columns: repeat(var(--tabs, 4), minmax(0, 1fr));
+    grid-template-columns: repeat(var(--tabs, 5), minmax(0, 1fr));
     flex: 0 0 auto;
     width: 100%;
     background: var(--card);
     border-top: 1px solid var(--border);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: calc(9px + env(safe-area-inset-bottom, 0px));
     z-index: 21;
   }
   .tab {
     position: relative;
     width: 100%; min-width: 0; justify-self: stretch;
-    height: var(--tab-h); border: 0; background: none; cursor: pointer; padding: 0;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    height: calc(var(--tab-h) - 9px); border: 0; border-radius: 11px; background: none; cursor: pointer; padding: 7px 0 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px;
     color: var(--text-muted);
     text-align: center;
   }
   .tab .tab-glyph { position: relative; display: block; flex: 0 0 22px; width: 22px; height: 22px; }
   .tab .tab-icon { display: block; width: 22px; height: 22px; }
   .tab .tab-name {
-    display: block; max-width: 100%; padding: 0 2px;
+    display: block; width: 100%; padding: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center;
-    font: 500 var(--fs-meta)/1 var(--font-sans);
+    font: 500 var(--fs-meta)/20px var(--font-sans);
   }
-  .tab.selected { color: var(--text); }
-  .tab.selected .tab-name { font-weight: 600; }
+  /* Если текущего раздела нет среди закреплённых, он доступен через меню. */
+  #tabbar:not(:has(.tab.selected)) .tab[data-panel="menu"],
+  .tab.selected { color: var(--accent); background: var(--accent-bg); }
+  #tabbar:not(:has(.tab.selected)) .tab[data-panel="menu"] .tab-name,
+  .tab.selected .tab-name { font-weight: 700; }
+  .tab[hx-get="/ui?screen=notifications"] .tab-name {
+    letter-spacing: -.38px; white-space: normal; hyphens: auto; overflow-wrap: anywhere;
+  }
+  @media (max-width: 389px) {
+    .tab[hx-get="/ui?screen=notifications"] .tab-name { line-height: 14px; }
+  }
+  @media (max-width: 340px) {
+    .tab[hx-get="/ui?screen=calendar"] .tab-name { letter-spacing: -.04em; }
+  }
   /* Счётчик начинается за правым краем значка (у «123» цифры иначе
      ложились прямо на рисунок) и сидит на уровне его верха; обводка цветом
      полосы отделяет его от значка окончательно. Положение отсчитывается от
      значка, поэтому у всех пунктов оно одно и то же */
   .tab .tab-count {
-    position: absolute; top: -6px; left: 100%; margin-left: 1px;
+    position: absolute; top: -4px; left: 100%;
     min-width: 17px; height: 17px; border-radius: 9px; padding: 0 4px;
-    background: var(--accent); color: var(--on-accent);
-    font: 600 var(--fs-meta)/17px var(--font-mono); text-align: center; white-space: nowrap;
+    background: var(--accent-bg); color: var(--accent);
+    font: 650 var(--fs-meta)/17px var(--font-sans); text-align: center; white-space: nowrap;
     box-shadow: 0 0 0 2px var(--card);
   }
   .tab .tab-dot {
@@ -1157,7 +1195,13 @@ button.action:disabled { opacity: 0.5; cursor: default; }
   }
   #screen[data-screen^="chat:"] .header .controls::-webkit-scrollbar { display: none; }
   #screen[data-screen^="chat:"] .header .controls > * { flex: 0 0 auto; }
-  #screen[data-screen^="chat:"] .header .select select { max-width: 46vw; }
+  /* Место для «Ещё» резервируем до распределения ширины списков. */
+  #screen[data-screen^="chat:"] .header .controls > .select {
+    flex: 1 1 0; min-width: 0; max-width: 136px;
+  }
+  #screen[data-screen^="chat:"] .header .select select {
+    width: 100%; min-width: 0; text-overflow: ellipsis; font-size: var(--fs-meta);
+  }
   /* пока шторка открыта, палец прокручивает её, а не содержимое под ней:
      без замка меню стояло на месте, а «подложка» ехала */
   body.panel-open #middle { overflow: hidden; }
@@ -1634,10 +1678,31 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
   }
   #panel.sections .panel-header { display: none; }
   #panel.sections .panel-search { flex: 0 0 100%; margin-bottom: 3px; }
-  #panel.sections .panel-search .search { height: 36px; }
+  #panel.sections .panel-search .search { height: 44px; }
+  #panel.sections .panel-search .search::placeholder { color: var(--text); opacity: 1; }
   #panel.sections .panel-row { flex: 0 0 auto; }
-  #panel.sections .panel-row .item { height: auto; min-height: 36px; padding: 0 8px; }
+  #panel.sections .panel-row .item {
+    height: auto; min-height: 44px; padding: 0 8px;
+    font-size: var(--fs-compact); line-height: 18px;
+  }
   #panel.sections .panel-row .item-icon { display: none; }
+  /* Ширина кнопок из мобильной панели настроек. При увеличении
+     шрифта они растут по тексту и переносятся целиком. */
+  #panel.sections .item[hx-get="/ui?screen=settings"] { min-width: 62px; }
+  #panel.sections .item.selected[hx-get="/ui?screen=settings"] { min-width: 63px; }
+  #panel.sections .item[hx-get$=":channels"] { min-width: 71px; }
+  #panel.sections .item.selected[hx-get$=":channels"] { min-width: 73px; }
+  #panel.sections .item[hx-get$=":behavior"] { min-width: 97px; }
+  #panel.sections .item.selected[hx-get$=":behavior"] { min-width: 99px; }
+  #panel.sections .item[hx-get$=":system"] { min-width: 80px; }
+  #panel.sections .item.selected[hx-get$=":system"] { min-width: 82px; }
+  #panel.sections .item[hx-get$=":security"] { min-width: 121px; }
+  /* Внутри controls шаблон оставляет переводы строк. :empty не
+     срабатывает, и пустой блок добавляет второй ряд с зазором 6 px. */
+  #panel.sections ~ #screen .header .controls:not(:has(> *)) { display: none; }
+  #panel.sections ~ #screen .header .heading > h1:only-child { line-height: 1.1; }
+  #panel.sections ~ #screen .crumbs:not(:has(.here)) .crumb { font-size: var(--fs-meta); }
+  #panel.sections ~ #screen .section-heading { font-size: var(--fs-compact); line-height: 21px; }
 }
 
 .panel-row .title { font: 600 var(--fs-body)/1.3 var(--font-sans); color: var(--text); }
@@ -2083,6 +2148,21 @@ button.busy::after { content: "…"; margin-left: 4px; }
 
 .row .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--avatar-bg); color: #fff;
   display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-meta); font-weight: 600; flex: none; margin-right: 10px; }
+/* Почта, П01 и П12. Размер инициалов не зависит от обычных строк меню. */
+.row .avatar.mail-sender {
+  width: 32px;
+  height: 32px;
+  font-size: var(--fs-meta);
+  line-height: 15px;
+}
+@media (max-width: 720px) {
+  .row .avatar.mail-sender {
+    width: 40px;
+    height: 40px;
+    font-size: var(--fs-compact);
+    line-height: 16px;
+  }
+}
 /* значок файла — не кружок: тип пишется целиком («WEBM» в кружке
    обрезался), лист чуть выше своей ширины, как в макете «Файлы» */
 .row .avatar.file {
@@ -3136,3 +3216,145 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 /* состояние экрана капсулой у заголовка (ux-audit-fixes 8.4) */
 .header h1 .heading-status { font-size: var(--fs-meta); font-weight: 600; letter-spacing: 0; vertical-align: middle; margin-left: 8px; position: relative; top: -2px; }
 .section-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+
+/* Неделя и месяц. На телефоне вкладки и действия остаются видны целиком. */
+@media (max-width: 720px) {
+  #screen:is([data-screen="calendar"], [data-screen^="calendar:week"], [data-screen^="calendar:month"]) .header:has(.tabs-bar) {
+    .label { line-height: 16px; }
+    .tabs-bar { flex: 1 0 100%; }
+    .tabs-bar .segments { width: 140px; padding-inline: 3px; gap: 6px; }
+    .tabs-bar .segment { min-width: 52px; justify-content: center; padding-inline: 4px; }
+    .tabs-bar .segment:first-child { min-width: 58px; }
+    .controls { max-width: 100%; margin-right: clamp(0px, 100% - 337px, 21px); align-items: flex-start; }
+    .controls .primary {
+      position: relative; min-width: 137px; height: 32px; min-height: 32px;
+      padding-inline: 10px; font-size: var(--fs-compact);
+    }
+    .controls .primary::after { content: ""; position: absolute; inset: 0 0 -12px; }
+  }
+}
+
+@media (max-width: 720px) {
+  #screen:is([data-screen="ask"], [data-screen="chats"]) {
+    .filters-bar { flex-wrap: wrap; }
+    .filters-bar .search-box { flex-basis: 100%; }
+    .header .controls:has([hx-vals*="new_chat"]) { min-height: 44px; align-items: flex-start; }
+    .header .controls .primary[hx-vals*="new_chat"] {
+      position: relative; min-width: 92px; height: 32px; min-height: 32px;
+      padding-inline: 10px; font-size: var(--fs-compact);
+    }
+    .header .controls .primary[hx-vals*="new_chat"]::after { content: ""; position: absolute; inset: 0 0 -12px; }
+  }
+}
+
+/* Сетка календаря повторяет расположение дней с понедельника в обоих видах. */
+@media (min-width: 721px) {
+  .column.read:has(> .calendar-grid) { padding: 14px 16px 18px; }
+  #screen:has(.calendar-grid) .header {
+    .segments { width: 116px; }
+    .segment { flex: 1 0 auto; justify-content: center; padding-inline: 5px; font-weight: 500; }
+  }
+}
+.calendar-grid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px 4px;
+  padding: 0 2px 13px; margin-bottom: 12px; border-radius: 12px;
+  background: var(--card); text-align: center; font-size: var(--fs-meta);
+}
+.calendar-grid.calendar-month { padding-bottom: 16px; }
+@media (max-width: 720px) {
+  /* Одинаковая ширина семи карточек, дробный остаток остаётся между ними. */
+  .calendar-grid .calendar-day { width: round(down, 100%, 1px); }
+}
+.calendar-heading { line-height: 28px; color: var(--text-muted); height: 28px; }
+.calendar-day {
+  display: flex; flex-direction: column; min-width: 0; min-height: 37px;
+  background: var(--bg); color: var(--text); text-decoration: none; border-radius: 6px;
+}
+.calendar-day[aria-current="date"] { background: var(--accent-bg); color: var(--accent); }
+.calendar-day time { line-height: 24px; font-weight: 600; }
+.calendar-dots { display: flex; justify-content: center; gap: 4px; padding-top: 1px; }
+.calendar-dots i { background: var(--accent); width: 5px; height: 5px; border-radius: 50%; }
+.calendar-week .calendar-day { min-height: 150px; padding: 0 1px 5px; }
+.calendar-slot {
+  padding: 8px 0; margin-top: 9px; border-radius: 6px;
+  background: var(--accent); color: var(--on-accent); text-decoration: none;
+  line-height: 16px; font-weight: 600; overflow-wrap: anywhere;
+}
+.calendar-slot + .calendar-slot { margin-top: 24px; }
+@media (max-width: 360px) {
+  .calendar-slot { letter-spacing: -.04em; }
+}
+
+/* В правилах доступа пояснение — единственное место с условиями запрета. */
+#screen[data-screen^="settings:integrations@"][data-screen*="~rules"] .row .caption {
+  display: block;
+  -webkit-line-clamp: unset;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  #screen[data-screen^="settings:integrations@"][data-screen*="~rules"] .row .caption {
+    line-height: 1.4;
+    padding-bottom: 1px; /* нижний вынос кириллицы в Firefox под Linux */
+    overflow: visible;
+  }
+}
+
+/* Редактор занимает свободную ширину. Список и просмотр писем остаются узкими. */
+@media (min-width: 721px) {
+  .column.read:has(form[data-mail-compose]) { max-width: 1156px; }
+  form[data-mail-compose] .field:not(.wide-field, .field-switch) {
+    grid-template-columns: 152px minmax(0, 1fr);
+  }
+  form[data-mail-compose] textarea.prose { min-height: 322px; }
+}
+
+/* Пояснения прав доступа, фильтров и хранения должны быть видны до выбора. */
+#screen:is([data-screen="settings:notify~rules"], [data-screen^="settings:models@"],
+           [data-screen="settings:storages~sources"], [data-screen="settings:access~network"])
+  .row:not(.notify, #sec-entity .row) .body > .caption {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Почта. На узком экране прокручиваются только вкладки.
+   Действия переносятся целиком, включая кнопку дополнительного меню. */
+@media (max-width: 720px) {
+  #screen:is([data-screen^="inbox"], [data-screen^="msg:"]) .header {
+    .controls {
+      max-width: 100%; flex-wrap: wrap; justify-content: center;
+      overflow: visible; margin-inline: auto;
+    }
+    .controls > .row-menu { margin-left: 0; }
+    .controls > .action { font-size: var(--fs-compact); padding-inline: 10px; }
+  }
+  #screen[data-screen^="inbox"] .header:has(.tabs-bar) {
+    .tabs-bar { flex: 1 1 100%; }
+    .controls { flex-basis: 100%; }
+  }
+}
+@media (min-width: 380px) and (max-width: 720px) {
+  #screen[data-screen^="inbox"] .header:has(.tabs-bar):not(:has(.heading nav)) {
+    display: grid; grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0 6px; padding-block: 0; align-items: center;
+    .heading { display: contents; }
+    h1 { grid-area: 1 / 1; }
+    .controls { grid-area: 1 / 2; justify-content: flex-end; width: 100%; gap: 4px; }
+    .controls > .action { padding-inline: 8px; }
+    .label { grid-area: 2 / 1 / 3 / -1; margin: 0 0 2px; line-height: 16px; }
+    .tabs-bar { grid-area: 3 / 1 / 4 / -1; }
+  }
+}
+
+/* Вход в WeChat. Дополнительные действия после получения QR сохраняют
+   обычный размер. Длинная подпись может расширить кнопку. */
+@media (max-width: 720px) {
+  #screen[data-screen="settings:wechat"] .row .right-side .action.primary:only-child {
+    min-inline-size: 91px;
+    padding-inline: 6px;
+    margin-inline-end: 9px;
+  }
+}

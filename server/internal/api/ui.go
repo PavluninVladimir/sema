@@ -65,8 +65,8 @@ type Document struct {
 	Screen  string   `json:"screen,omitempty"`
 	Screens []Screen `json:"screens,omitempty"` // сайдбар; пусто — одноэкранный режим
 	Active  string   `json:"active,omitempty"`  // id текущего экрана
-	// PhoneTabs — нижняя полоса на телефоне: три места, куда ходят чаще
-	// всего, плюс «Меню». Экран целиком в кармане не помещается, а
+	// PhoneTabs — нижняя полоса на телефоне с выбранными разделами
+	// и кнопкой «Меню». Экран целиком в кармане не помещается, а
 	// прятать переход к почте за жестом — значит прятать почту
 	PhoneTabs []Screen `json:"phoneTabs,omitempty"`
 	// Owner — чей это Сёма: строка в шапке меню. За одним адресом бывает
@@ -533,14 +533,15 @@ type Field struct {
 	// форме и уходит вместе с остальными. Не путать с Tier: Tier уносит поле
 	// в «Тонкую настройку» экрана отдельной формой, а форма, которая заводит
 	// новое (сервер, ящик), такой не бывает — у неё одна кнопка
-	More      bool     `json:"more,omitempty"`
-	Options   []string `json:"options,omitempty"`
-	Min       float64  `json:"min,omitempty"`
-	Max       float64  `json:"max,omitempty"`
-	Step      float64  `json:"step,omitempty"`
-	Unit      string   `json:"unit,omitempty"`
-	Instant   bool     `json:"instant,omitempty"`   // применять сразу, без кнопки «Сохранить»
-	ErrorLine int      `json:"errorLine,omitempty"` // строка с ошибкой — подсветить в редакторе
+	More         bool     `json:"more,omitempty"`
+	Options      []string `json:"options,omitempty"`
+	OptionLabels []string `json:"option_labels,omitempty"` // подписи вариантов, значения остаются в Options
+	Min          float64  `json:"min,omitempty"`
+	Max          float64  `json:"max,omitempty"`
+	Step         float64  `json:"step,omitempty"`
+	Unit         string   `json:"unit,omitempty"`
+	Instant      bool     `json:"instant,omitempty"`   // применять сразу, без кнопки «Сохранить»
+	ErrorLine    int      `json:"errorLine,omitempty"` // строка с ошибкой — подсветить в редакторе
 	// Tier — rare: поле редкое, и проход foldRare унесёт его в «Тонкую
 	// настройку» отдельной формой с теми же подписью и действием
 	Tier string `json:"tier,omitempty"`

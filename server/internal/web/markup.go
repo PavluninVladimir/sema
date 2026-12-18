@@ -588,6 +588,25 @@ const markupTemplate = `
   {{end}}
 
   {{if eq .Kind "раздел"}}
+  {{if or (eq .Style "calendar-week") (eq .Style "calendar-month")}}
+  <section class="calendar-grid {{.Style}}" aria-label="{{.Title}}">
+    {{range .Columns}}<span class="calendar-heading">{{.}}</span>{{end}}
+    {{range .Children}}
+      {{if not .ID}}<span class="calendar-blank" aria-hidden="true"></span>
+      {{else if .GoTo}}
+        <a class="calendar-day" href="#screen={{.GoTo}}" aria-label="{{.Caption}}"{{if eq .Style "today"}} aria-current="date"{{end}}>
+          <time datetime="{{.ID}}">{{.Text}}</time>
+          <span class="calendar-dots" aria-hidden="true">{{range .Children}}<i></i>{{end}}</span>
+        </a>
+      {{else}}
+        <div class="calendar-day"{{if eq .Style "today"}} aria-current="date"{{end}}>
+          <time datetime="{{.ID}}" title="{{.Title}}">{{.Text}}</time>
+          {{range .Children}}<a class="calendar-slot" href="#screen={{.GoTo}}" aria-label="{{.Text}} · {{.Title}}">{{.Text}}</a>{{end}}
+        </div>
+      {{end}}
+    {{end}}
+  </section>
+  {{else}}
   <div class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}{{if eq .Style "undo"}} undo{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
     {{if .Fragment}}
       {{/* содержимое приедет при раскрытии: тело пустое, поле поиска и
@@ -629,6 +648,7 @@ const markupTemplate = `
   </div>
   {{end}}
 
+  {{end}}
   {{/* вид «ожидание», а класс «думает»: класс «ожидание» уже занят
        заглушкой «Подключаюсь к Сёме…» в оболочке */}}
   {{if eq .Kind "ожидание"}}
@@ -1061,7 +1081,7 @@ const markupTemplate = `
         <input id="fld-{{.AnchorID}}" type="file" name="{{.Name}}" multiple>
       {{else if eq .Kind "picker"}}
         <select id="fld-{{.AnchorID}}" name="{{.Name}}" {{if .Immediate}}hx-post="/do" hx-target="#window" hx-swap="innerHTML" hx-include="closest form"{{end}}>
-          {{$val := .Value}}{{range .Options}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}
+          {{$val := .Value}}{{$labels := .OptionLabels}}{{range $i, $opt := .Options}}<option value="{{$opt}}" {{if eq $opt $val}}selected{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}</option>{{end}}
         </select>
       {{else if eq .Kind "toggle"}}
         <input id="fld-{{.AnchorID}}" class="hidden-checkbox" type="checkbox" name="{{.Name}}" value="true" {{if or (eq .Value "on") (eq .Value "true")}}checked{{end}}>

@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 )
 
 type Server struct {
+	calendarNow       func() time.Time // nil — системные часы
 	calendarMu        sync.Mutex
 	calendarPending   *calendarOAuthLink
 	calendarProviders map[string]calendar.Provider
@@ -595,7 +597,12 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		},
 	}
 	// разделы, которые принесли модули: клиент не пересобирается
-	for _, sc := range s.eng.ModuleScreens() {
+	// В меню видны названия разделов, которые могут отличаться от имён модулей.
+	sections := s.eng.ModuleScreens()
+	slices.SortStableFunc(sections, func(a, b engine.ModuleScreen) int {
+		return strings.Compare(a.Title, b.Title)
+	})
+	for _, sc := range sections {
 		icon := sc.Icon
 		if icon == "" {
 			icon = "puzzlepiece.extension"
@@ -1337,7 +1344,7 @@ func (s *Server) mailboxBadge(name string) Badge {
 	return Badge{Text: name, Color: "#8E8E93"}
 }
 
-// barTabs — три места, куда ходят чаще всего. Берём их из самого
+// barTabs — быстрые переходы на телефоне. Берём их из самого
 // меню, а не описываем заново: у пункта уже есть значок, название,
 // счётчик и уровень, и второй список разошёлся бы с первым. Названного
 // раздела нет (модуль выключили) — вкладка просто не показывается.
@@ -1356,11 +1363,9 @@ func barTabs(меню []Screen, names []string, screen string) []Screen {
 		if !ok {
 			continue
 		}
-		// на полосе «Уведомления» зовутся «Ждут вас» и в закреплённом
-		// блоке, и здесь: заголовок пункта меняется со счётчиком, а
-		// подпись вкладки должна стоять на месте
+		// Число решений уже есть на значке, подпись остаётся постоянной.
 		if э.ID == notifyScreen {
-			э.Title = "Ждут вас"
+			э.Title = "Уведомления"
 		}
 		out = append(out, э)
 	}
