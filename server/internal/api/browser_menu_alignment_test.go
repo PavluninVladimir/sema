@@ -80,13 +80,13 @@ func TestBrowserPhoneMenuAlignment(t *testing.T) {
     if(box.y!==773||box.height!==71) errors.push('панель y='+box.y+' высота='+box.height)
     const tabs=[...bar.querySelectorAll('.tab')], step=innerWidth/5
     if(tabs.length!==5) errors.push('вкладок '+tabs.length)
-    const names=['Меню','Уведомления','Почта','Календарь','Чаты']
+    const names=['Меню','Почта','Календарь','Задачи','Чаты']
     const current=document.getElementById('screen').dataset.screen
     tabs.forEach((tab,i)=>{
       const r=tab.getBoundingClientRect(), name=tab.querySelector('.tab-name')
       if(r.x!==i*step||r.width!==step||name.textContent!==names[i]||name.scrollWidth>name.clientWidth||!tab.querySelector('svg.tab-icon'))
         errors.push(name.textContent+' x='+r.x+' ширина='+r.width+' текст='+name.scrollWidth+'/'+name.clientWidth)
-      if(tab.classList.contains('selected')!==(i===(current==='calendar'?3:2))) errors.push('выбор '+name.textContent)
+      if(tab.classList.contains('selected')!==(name.textContent===(current==='calendar'?'Календарь':'Почта'))) errors.push('выбор '+name.textContent)
     })
     return errors
  })()`, &issues, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })); err != nil {
