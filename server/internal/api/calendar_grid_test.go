@@ -70,7 +70,9 @@ func TestBrowserCalendarGrid(t *testing.T) {
 	for _, size := range []struct {
 		w, h        int64
 		x, y, width int
-	}{{1440, 920, 498, 140, 728}, {390, 844, 16, 162, 358}} {
+		// на ПК сетка во всё окно справа от меню: колонки посередине нет
+		// с 18 декабря 2026, поэтому x — край меню плюс поле, а не середина
+	}{{1440, 920, 300, 140, 1124}, {390, 844, 16, 162, 358}} {
 		for _, tc := range []struct {
 			screen string
 			height int
