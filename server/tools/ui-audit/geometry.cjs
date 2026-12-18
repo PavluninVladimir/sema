@@ -211,3 +211,73 @@ test('098 · кнопка получения QR совпадает с макет
     await qr.click({trial:true});
   }
 });
+
+test('П01 и П12 · длинное имя не вытесняет время, меню закреплено внизу', async ({page}) => {
+  for (const width of [1440, 390, 320, 768]) {
+    await page.setViewportSize({width, height:844});
+    await page.goto('about:blank');
+    await page.goto('/#screen=inbox');
+    const row = page.locator('#screen[data-screen="inbox"] .mail-inbox-row:visible')
+      .filter({has:page.locator('.mail-time')}).first();
+    await expect(row.locator('.name-line .row-link')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const layout = await row.evaluate(el => {
+      const sender = el.querySelector('.name-line .row-link');
+      const clock = el.querySelector('.mail-time');
+      sender.textContent = 'ДлинноеИмя'.repeat(30);
+      const a = sender.parentElement.getBoundingClientRect();
+      const b = clock.getBoundingClientRect();
+      return {senderWidth:a.width, gap:b.left-a.right, offset:Math.abs(a.y-b.y),
+        right:b.right, time:clock.textContent, clipped:clock.scrollWidth>clock.clientWidth};
+    });
+    expect(layout.senderWidth, String(width)).toBeGreaterThan(0);
+    expect(layout.gap).toBeGreaterThanOrEqual(0);
+    expect(layout.offset).toBeLessThan(5);
+    expect(layout.right).toBeLessThanOrEqual(width);
+    expect(layout.time).toMatch(/^\d{2}:\d{2}$/);
+    expect(layout.clipped).toBe(false);
+    expect((await row.locator('.avatar').boundingBox()).width).toBe(width<=720?40:32);
+    if (width <= 390) {
+      const bar = page.locator('#tabbar');
+      await expect(bar).toBeVisible();
+      const bounds = await bar.boundingBox();
+      expect(bounds.y+bounds.height).toBe(844);
+    }
+  }
+});
+
+test('П01 · переходы в списке, сужение окна и возврат в выбранный ящик', async ({page}) => {
+  await page.setViewportSize({width:1440, height:920});
+  page.setDefaultTimeout(5000);
+  const address = 'inbox@owner@example.org';
+  await page.goto('/#screen='+encodeURIComponent(address));
+  const screen = page.locator('#screen');
+  const first = screen.locator('.mail-inbox-row:visible').filter({has:page.locator('.row-link')}).first();
+  const target = await first.getAttribute('data-goto');
+  await first.locator('.row-link').click();
+  await expect(screen).toHaveAttribute('data-screen', target);
+  const list = page.locator('#mail-list');
+  await expect(list).toBeVisible({timeout:3000});
+  await expect(list.locator('[aria-current]')).toHaveAttribute('data-mail-target',target);
+  await expect(list.locator('.mail-context')).toHaveText('owner@example.org');
+  await expect(list.getByRole('link',{name:'Папки'})).toHaveAttribute('data-mail-target','mail-client:folders');
+  const next = list.locator('.mail-entry:not([aria-current])').first();
+  const nextTarget = await next.getAttribute('data-mail-target',{timeout:3000});
+  await next.press('Enter');
+  await expect(screen).toHaveAttribute('data-screen',nextTarget);
+  await expect(list.locator('[aria-current]')).toHaveAttribute('data-mail-target',nextTarget);
+  for (const width of [1440, 1200, 768, 390, 320, 390]) {
+    await page.setViewportSize({width,height:844});
+    await expect(list).toBeVisible({visible:width >= 1200});
+    expect(await screen.evaluate(el => el.scrollWidth <= el.clientWidth &&
+      el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    if (width >= 1200) {
+      const rail = await list.boundingBox();
+      expect(rail.x + rail.width).toBeLessThanOrEqual((await screen.boundingBox()).x);
+    }
+  }
+  await expect(screen).toHaveAttribute('data-screen',nextTarget);
+  await page.getByRole('link',{name:'К списку писем'}).click({timeout:3000});
+  await expect(screen).toHaveAttribute('data-screen',address);
+  await expect(list).toHaveCount(0);
+});

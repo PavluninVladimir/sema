@@ -385,6 +385,7 @@ type Component struct {
 	// строкой снизу: в списке писем адрес и время стоят в одну линию с
 	// отправителем, а тема идёт следующей строкой
 	MetaInline bool   `json:"metaInline,omitempty"`
+	MailTime   string `json:"mailTime,omitempty"`
 	IconColor  string `json:"iconColor,omitempty"`
 	Selectable bool   `json:"selectable,omitempty"` // строку можно отметить для группового действия
 	Detail     string `json:"detail,omitempty"`     // разворачиваемое содержимое (клик по строке)

@@ -383,8 +383,109 @@ window.sema = {
 // их делает браузер сам. Переход по строке, открытие файла, «показать
 // ещё», копирование, внешняя ссылка.
 const screenNow = () => (document.getElementById('screen') || {}).getAttribute?.('data-screen') || '';
+// П01 и П12. Список живёт только до выхода из переписки. В историю,
+// кэш и URL не записываем ни текст писем, ни поисковый запрос.
+let mailList = null;
+const rememberInbox = (source, address) => {
+  const screen = document.getElementById('screen');
+  if (!screen || !/^inbox(?:@|$)/.test(screen.dataset.screen) ||
+      !source?.closest('#feed') || !/^msg:\d+$/.test(address)) return;
+  const items = new Map();
+  for (const row of screen.querySelectorAll('.row[data-goto^="msg:"]')) {
+    if (!row.getClientRects().length || !row.querySelector('.avatar.mail-sender')) continue;
+    const target = row.dataset.goto;
+    if (items.has(target)) continue;
+    const text = selector => row.querySelector(selector)?.textContent.trim() || '';
+    items.set(target, {
+      sender: text('.name-line .title'), subject: text('.main'), preview: text('.caption'),
+      avatar: text('.avatar'), color: row.querySelector('.avatar').style.backgroundColor,
+      time: text('.mail-time'),
+    });
+  }
+  if (!items.has(address)) return;
+  mailList = {
+    tabs: Array.from(screen.querySelectorAll('.tabs-bar .segment[hx-get]'), tab => ({
+      target: new URL(tab.getAttribute('hx-get'), location.origin).searchParams.get('screen'),
+      label: tab.textContent.trim(),
+    })).filter(tab => tab.target?.startsWith('mail-client:')),
+    items, address: screen.dataset.screen, path: screen.getAttribute('hx-get'),
+    query: screen.querySelector('#search')?.defaultValue || '',
+    top: screen.querySelector('#feed')?.scrollTop || 0,
+  };
+};
+
+const showMailList = () => {
+  const screen = document.getElementById('screen');
+  if (!mailList || !screen) return;
+  const current = screen.dataset.screen;
+  if (current === mailList.address) {
+    const feed = screen.querySelector('#feed');
+    if (feed) feed.scrollTop = mailList.top;
+    mailList = null;
+    return;
+  }
+  const selected = current.split('~')[0];
+  if (!mailList.items.has(selected)) { mailList = null; return; }
+  if (document.getElementById('mail-list')) return;
+  const list = document.createElement('nav');
+  list.id = 'mail-list';
+  list.setAttribute('aria-label', 'Список писем');
+  const add = (parent, tag, cls, value) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    node.textContent = value;
+    parent.append(node);
+    return node;
+  };
+  const back = add(list, 'a', 'mail-return', '‹ К списку писем');
+  back.href = '#screen=' + encodeURIComponent(mailList.address);
+  back.dataset.mailTarget = mailList.address;
+  const account = mailList.address.slice('inbox@'.length);
+  add(list, 'div', 'mail-context', mailList.query ? 'Поиск · ' + mailList.query : account || 'Все ящики');
+  if (mailList.tabs.length) {
+    const tabs = add(list, 'div', 'mail-list-tabs', '');
+    for (const {target, label} of mailList.tabs) {
+      const tab = add(tabs, 'a', 'mail-folder', label);
+      tab.href = '#screen=' + encodeURIComponent(target);
+      tab.dataset.mailTarget = target;
+    }
+  }
+  const entries = add(list, 'div', 'mail-entries', '');
+  for (const [target, item] of mailList.items) {
+    const link = add(entries, 'a', 'mail-entry', '');
+    link.href = '#screen=' + encodeURIComponent(target);
+    link.dataset.mailTarget = target;
+    if (target === selected) link.setAttribute('aria-current', 'page');
+    const avatar = add(link, 'span', 'mail-initials', item.avatar);
+    avatar.style.backgroundColor = item.color;
+    avatar.setAttribute('aria-hidden', 'true');
+    const body = add(link, 'span', 'mail-lines', '');
+    const line = add(body, 'span', 'name-line', '');
+    add(line, 'strong', 'mail-sender-name', item.sender);
+    if (item.time) add(line, 'time', 'mail-time', item.time);
+    if (item.subject) add(body, 'span', 'mail-subject', item.subject);
+    if (item.preview) add(body, 'span', 'mail-preview', item.preview);
+  }
+  const navigateMail = event => {
+    const link = event.target.closest('a[data-mail-target]');
+    if (!link || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    if (link.dataset.mailTarget !== selected) openScreen(link.dataset.mailTarget, 0);
+  };
+  list.addEventListener('click', navigateMail);
+  const phoneBack = back.cloneNode(true);
+  phoneBack.classList.add('mail-compact-return');
+  phoneBack.addEventListener('click', navigateMail);
+  screen.querySelector('.heading')?.prepend(phoneBack);
+  screen.before(list);
+  entries.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+};
+document.body.addEventListener('htmx:after:swap', showMailList);
+
 const openScreen = (url, limit, source, withFilter) => {
-  let path = '/ui?screen=' + encodeURIComponent(url);
+  rememberInbox(source, url);
+  const returning = mailList && mailList.address === url && screenNow().startsWith('msg:');
+  let path = returning ? mailList.path : '/ui?screen=' + encodeURIComponent(url);
   if (limit) path += '&limit=' + limit;
   if (withFilter) {
     // «показать ещё» остаётся на том же чипе и с тем же поиском

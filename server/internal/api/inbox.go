@@ -264,7 +264,7 @@ func mailSenderAvatar(m *store.Message) string {
 	return initialOf(name, strings.TrimSpace(m.FromAddr))
 }
 
-// msgRowIn: showAccount != "" — не показываем метку ящика (мы уже внутри него).
+// Внутри одного ящика не повторяем его имя на каждой строке.
 func msgRowIn(m *store.Message, actions []Action, insideAccount string) Component {
 	// уверенность видна всегда, когда она есть: по ней человек решает, на
 	// какие письма смотреть внимательно, а какие подтверждать пачкой.
@@ -285,14 +285,15 @@ func msgRowIn(m *store.Message, actions []Action, insideAccount string) Componen
 	if m.FromName != "" {
 		meta = m.FromAddr
 	}
+	clock := ""
 	if !m.Date.IsZero() {
-		meta += " · " + m.Date.Format("15:04")
+		clock = m.Date.Format("15:04")
 	}
 	if insideAccount == "" && m.Account != "" {
 		meta += " · " + m.Account
 	}
 	meta = strings.TrimPrefix(meta, " · ")
-	caption := ""
+	caption := clipRunes(strings.Join(strings.Fields(m.Snippet), " "), 120)
 	var facts []Prop
 	// «почему» показываем, только когда причина что-то объясняет: «папка
 	// INBOX» под каждым письмом — это шум на весь экран
@@ -316,6 +317,8 @@ func msgRowIn(m *store.Message, actions []Action, insideAccount string) Componen
 		Subtitle:    from,
 		Meta:        meta,
 		MetaInline:  true,
+		MailTime:    clock,
+		Style:       "mail-inbox-row",
 		Caption:     caption,
 		Facts:       facts,
 		Badge:       badge,

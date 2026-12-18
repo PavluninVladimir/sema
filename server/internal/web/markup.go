@@ -857,13 +857,16 @@ const markupTemplate = `
         {{if or .Name .MetaInline}}
         <div class="name-line">
           {{if .Name}}<span class="title">{{if $hasLink}}{{template "row-link" .}}{{else}}{{.Name}}{{end}}</span>{{end}}
-          {{if and .MetaInline .Meta}}<span class="meta-inline">{{.Meta}}</span>{{end}}
+          {{if eq .Style "mail-inbox-row"}}
+            {{if .MailTime}}<time class="mail-time">{{.MailTime}}</time>{{end}}
+          {{else if and .MetaInline .Meta}}<span class="meta-inline">{{.Meta}}</span>{{end}}
         </div>
         {{end}}
         {{if and .Title .MetaInline}}<div class="main">{{if $linkInTitle}}{{template "row-link" .}}{{else}}{{.Title}}{{end}}</div>{{end}}
         {{if .Caption}}<div class="caption">{{.Caption}}</div>{{end}}
         {{if .Facts}}<div class="facts">{{range .Facts}}<span><span class="label">{{.Label}}</span><span class="value">{{.Value}}</span></span>{{end}}</div>{{end}}
-        {{if and .Meta (not .MetaInline)}}<div class="meta">{{.Meta}}</div>{{end}}
+        {{if and .Meta (eq .Style "mail-inbox-row")}}<div class="mail-source" title="{{.Meta}}">{{.Meta}}</div>
+        {{else if and .Meta (not .MetaInline)}}<div class="meta">{{.Meta}}</div>{{end}}
         {{if .Fraction}}<div class="gauge"><div class="fill" style="width:{{percent .Fraction}}"></div></div>{{end}}
       </div>
       <div class="right-side">
