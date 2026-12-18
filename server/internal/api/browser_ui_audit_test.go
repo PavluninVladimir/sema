@@ -55,14 +55,20 @@ func TestBrowserUIAuditStand(t *testing.T) {
 	if err := s.eng.SetProviderKey("OpenRouter", "ключ-для-тестового-openrouter"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.eng.Notify(&store.Notification{Key: "price:OpenRouter", Title: "Цены · OpenRouter: новых 1", Level: "info"}); err != nil {
+	// В снимках нужны карточки. Фоновая доставка на отсутствующий Mac
+	// записывала notify.mac_last_err уже после подготовки журнала.
+	notify := s.eng.Notify
+	if isCaptureStand(t) {
+		notify = s.eng.Store().PutNotification
+	}
+	if _, err := notify(&store.Notification{Source: "core", Key: "price:OpenRouter", Title: "Цены · OpenRouter: новых 1", Level: "info"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.eng.InstallModule(&engine.Module{Name: serverSettingsModule, Title: "Серверы под присмотром", Instructions: "Серверный модуль"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.eng.Notify(&store.Notification{
-		Key: "role:Арбитр", Title: "Роль «Арбитр»: модель не отвечает", Level: "warn",
+	if _, err := notify(&store.Notification{
+		Source: "core", Key: "role:Арбитр", Title: "Роль «Арбитр»: модель не отвечает", Level: "warn",
 		Actions: []store.NotifyAction{{Kind: "goto", Label: "Открыть модели", Screen: modelsScreen}},
 	}); err != nil {
 		t.Fatal(err)

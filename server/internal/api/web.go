@@ -739,7 +739,7 @@ func childCount(э Screen) int {
 func toBlock(к Component) web.Block {
 	б := web.Block{
 		ID: к.ID, Text: к.Text, Title: к.Title, Name: к.Subtitle,
-		Caption: к.Caption, Meta: к.Meta, MetaInline: к.MetaInline, Level: к.Level, Style: к.Style,
+		Caption: к.Caption, Meta: к.Meta, MetaInline: к.MetaInline, MailTime: к.MailTime, Level: к.Level, Style: к.Style,
 		Selectable: к.Selectable, Unit: к.Unit, Columns: к.Columns,
 		Collapsed: к.Collapsed, Open: к.Expanded, Expand: к.Expand, Toggle: к.Toggle, Deferred: к.Deferred,
 		Fragment: к.Lazy, FragmentSearch: к.SearchHint,
