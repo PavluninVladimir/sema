@@ -912,7 +912,7 @@ button.action:disabled { opacity: 0.5; cursor: default; }
 /* ---- шторка меню и полоса вкладок: только телефон ---- */
 /* на широком экране рельс меню стоит слева всегда, и ни ручка, ни шапка,
    ни поиск ему не нужны: шестнадцать разделов там видны целиком */
-.grabber, .menu-header, #tabbar, .menu-nothing, #dim-overlay { display: none; }
+.phone-bell, .grabber, .menu-header, #tabbar, .menu-nothing, #dim-overlay { display: none; }
 #menu .menu-search { display: none; }
 
 /* телефон: одна колонка, меню приезжает снизу шторкой */
@@ -1134,13 +1134,20 @@ button.action:disabled { opacity: 0.5; cursor: default; }
      ложились прямо на рисунок) и сидит на уровне его верха; обводка цветом
      полосы отделяет его от значка окончательно. Положение отсчитывается от
      значка, поэтому у всех пунктов оно одно и то же */
-  .tab .tab-count {
+  .phone-bell {
+    float: right; position: relative; display: grid; place-items: center;
+    width: 44px; height: 44px; margin-inline-start: 4px; padding: 0;
+    border: 0; border-radius: 11px; background: none; color: var(--text); cursor: pointer;
+  }
+  .phone-bell .tab-icon { width: 24px; height: 24px; }
+  .tab .tab-count, .phone-bell > .tab-count {
     position: absolute; top: -4px; left: 100%;
     min-width: 17px; height: 17px; border-radius: 9px; padding: 0 4px;
     background: var(--accent-bg); color: var(--accent);
     font: 650 var(--fs-meta)/17px var(--font-sans); text-align: center; white-space: nowrap;
     box-shadow: 0 0 0 2px var(--card);
   }
+  .phone-bell > .tab-count { inset: 2px 0 auto auto; }
   .tab .tab-dot {
     position: absolute; top: -2px; left: 100%; margin-left: 1px;
     width: 8px; height: 8px; border-radius: 50%;
@@ -1687,6 +1694,8 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
   }
   #panel.sections .panel-header { display: none; }
   #panel.sections .panel-search { flex: 0 0 100%; margin-bottom: 3px; }
+  #panel.sections .panel-search:has(+ .phone-bell) { flex-basis: calc(100% - 48px); min-width: 0; }
+  #panel.sections .phone-bell { flex: 0 0 44px; margin: 0; }
   #panel.sections .panel-search .search { height: 44px; }
   #panel.sections .panel-search .search::placeholder { color: var(--text); opacity: 1; }
   #panel.sections .panel-row { flex: 0 0 auto; }
@@ -3257,6 +3266,7 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 /* Неделя и месяц. На телефоне вкладки и действия остаются видны целиком. */
 @media (max-width: 720px) {
   #screen:is([data-screen="calendar"], [data-screen^="calendar:week"], [data-screen^="calendar:month"]) .header:has(.tabs-bar) {
+    .phone-bell { margin-block-start: -3px; }
     .label { line-height: 16px; }
     .tabs-bar { flex: 1 0 100%; }
     .tabs-bar .segments { width: 140px; padding-inline: 3px; gap: 6px; }
@@ -3273,6 +3283,9 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 
 @media (max-width: 720px) {
   #screen:is([data-screen="ask"], [data-screen="chats"]) {
+    .heading:has(.phone-bell) { position: relative; padding-inline-end: 48px; }
+    .phone-bell { position: absolute; inset: 0 0 auto auto; }
+    .header:has(.phone-bell) .controls { max-width: calc(100% - 48px); }
     .filters-bar { flex-wrap: wrap; }
     .filters-bar .search-box { flex-basis: 100%; }
     .header .controls:has([hx-vals*="new_chat"]) { min-height: 44px; align-items: flex-start; }
@@ -3369,11 +3382,13 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
     .controls { flex-basis: 100%; }
   }
 }
-@media (min-width: 380px) and (max-width: 720px) {
+@media (min-width: 444px) and (max-width: 720px) {
   #screen[data-screen^="inbox"] .header:has(.tabs-bar):not(:has(.heading nav)) {
     display: grid; grid-template-columns: max-content minmax(0, 1fr);
     gap: 0 6px; padding-block: 0; align-items: center;
     .heading { display: contents; }
+    &:has(.phone-bell) { grid-template-columns: max-content minmax(0, 1fr) 44px; }
+    .phone-bell { grid-area: 1 / 3; margin: 0; }
     h1 { grid-area: 1 / 1; }
     .controls { grid-area: 1 / 2; justify-content: flex-end; width: 100%; gap: 4px; }
     .controls > .action { padding-inline: 8px; }

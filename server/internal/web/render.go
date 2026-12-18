@@ -88,6 +88,7 @@ type Screen struct {
 	// кладёт их в страницу один раз и берёт оттуда, открывая список.
 	OptionSets map[string][]string
 	TabBar     []Item
+	PhoneBell  *Item
 	Limit      int // сколько строк показано: «Показать ещё» просит вдвое больше
 	// ---- снимок экрана на устройстве (offline-snapshot, группа 4) ----
 	//

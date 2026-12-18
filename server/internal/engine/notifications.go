@@ -31,7 +31,7 @@ const (
 
 // phoneTabsDefault — что стоит на нижней полосе телефона, кроме «Меню».
 // Сохранённый выбор владельца по-прежнему заменяет этот список.
-const phoneTabsDefault = "notifications,inbox,calendar,ask"
+const phoneTabsDefault = "inbox,calendar,tasks,ask"
 
 // PhoneTabs — разделы нижней полосы по порядку.
 func (e *Engine) PhoneTabs() []string {
