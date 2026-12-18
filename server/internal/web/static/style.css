@@ -3328,13 +3328,9 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
   -webkit-line-clamp: unset;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-@media (max-width: 720px) {
-  #screen[data-screen^="settings:integrations@"][data-screen*="~rules"] .row .caption {
-    line-height: 1.4;
-    padding-bottom: 1px; /* нижний вынос кириллицы в Firefox под Linux */
-    overflow: visible;
-  }
+  line-height: 1.4;
+  padding-bottom: 1px; /* нижний вынос кириллицы в Firefox под Linux */
+  overflow: visible;
 }
 
 /* Редактор занимает свободную ширину. Список и просмотр писем остаются узкими. */
