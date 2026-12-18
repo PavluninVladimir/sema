@@ -413,7 +413,7 @@ func toScreen(d *Document) web.Screen {
 		}
 		п.Section = section
 		э.Items = append(э.Items, п)
-		if э2.ID == notifyScreen {
+		if э2.ID == notifyScreen && d.Active != notifyScreen && d.Screen != notifyScreen {
 			э.PhoneBell = &п
 		}
 	}

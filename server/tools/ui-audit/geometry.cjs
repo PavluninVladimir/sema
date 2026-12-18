@@ -349,20 +349,34 @@ test('П01 · письма видны при входе до разбора сп
   await expect(batch).toBeVisible();
 });
 
-test('Телефон · порядок разделов, переходы и уведомления', async ({page}) => {
-  for (const width of [320,390,720]) {
-    await page.setViewportSize({width,height:844});
-    await page.goto('/#screen=inbox');
-    await expect(page.locator('#tabbar .tab-name')).toHaveText(['Меню','Почта','Календарь','Задачи','Чаты']);
-    const bell=page.locator('.header .phone-bell');
-    await expect(bell).toBeVisible();
-    await page.locator('#tabbar .tab').filter({hasText:'Календарь'}).click();
-    await expect(page.locator('#screen')).toHaveAttribute('data-screen','calendar');
-    await bell.press('Enter');
-    await expect(page.locator('#screen')).toHaveAttribute('data-screen','notifications');
-    await page.locator('#tabbar .tab').filter({hasText:'Задачи'}).click();
-    await expect(page.locator('#screen')).toHaveAttribute('data-screen','tasks');
-  }
-  await page.setViewportSize({width:1280,height:844});
-  await expect(page.locator('.phone-bell')).toBeHidden();
+test.describe('Телефон · сенсорный ввод', () => {
+  test.use({hasTouch:true});
+  test('Порядок разделов, переходы и уведомления', async ({page}) => {
+    for (const width of [320,390,720]) {
+      await page.setViewportSize({width,height:844});
+      await page.goto('/#screen=inbox');
+      await expect(page.locator('#tabbar .tab-name')).toHaveText(['Меню','Почта','Календарь','Задачи','Чаты']);
+      const bell=page.locator('.header .phone-bell');
+      await expect(bell).toBeVisible();
+      await page.locator('#tabbar .tab').filter({hasText:'Календарь'}).tap();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','calendar');
+      await expect(bell).toHaveCSS('width','44px');
+      await expect(bell).toHaveCSS('height','44px');
+      await bell.press('Enter');
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','notifications');
+      await expect(bell).toHaveCount(0);
+      await page.locator('#tabbar .tab').filter({hasText:'Задачи'}).tap();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','tasks');
+      await page.locator('#tabbar .tab').filter({hasText:'Чаты'}).tap();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','ask');
+      await page.locator('#tabbar .tab').filter({hasText:'Почта'}).tap();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','inbox');
+      await bell.tap();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','notifications');
+      await page.locator('#tabbar .tab').filter({hasText:'Календарь'}).press('Enter');
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','calendar');
+    }
+    await page.setViewportSize({width:1280,height:844});
+    await expect(page.locator('.phone-bell')).toBeHidden();
+  });
 });

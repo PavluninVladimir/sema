@@ -121,6 +121,12 @@ func TestPhoneBellFollowsMenu(t *testing.T) {
 	if bell == nil || bell.Addr != notifyScreen || bell.Count != "4" {
 		t.Fatalf("колокольчик не соответствует меню: %+v", bell)
 	}
+	for _, screen := range []string{notifyScreen, notifyScreen + "@requests"} {
+		current := &Document{Screen: screen, Active: notifyScreen, Screens: []Screen{item}}
+		if toScreen(current).PhoneBell != nil {
+			t.Fatalf("колокольчик ведёт в текущий раздел %s", screen)
+		}
+	}
 	doc.PhoneTabs = []Screen{item}
 	if toScreen(doc).PhoneBell != nil {
 		t.Fatal("дублирование закреплённых уведомлений")
