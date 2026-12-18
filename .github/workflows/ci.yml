@@ -69,6 +69,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   e2e-container:
+    # Только утверждённые в настройках репозитория SHA. Для push в main
+    # и PR без отдельного решения всегда используется общий эталон.
+    env:
+      VISUAL_BASE_SHA: ${{ github.event_name == 'pull_request' && vars[format('SEMA_VISUAL_BASE_SHA_PR_{0}', github.event.pull_request.number)] || vars.SEMA_VISUAL_BASE_SHA }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -104,12 +108,12 @@ jobs:
       - name: Проверить закреплённый идентификатор эталона
         if: ${{ !cancelled() }}
         env:
-          BASE_SHA: ${{ vars.SEMA_VISUAL_BASE_SHA }}
+          BASE_SHA: ${{ env.VISUAL_BASE_SHA }}
         run: |
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Не утверждён эталон Firefox (SEMA_VISUAL_BASE_SHA)"; exit 1; }
       - uses: actions/checkout@v7
         with:
-          ref: ${{ vars.SEMA_VISUAL_BASE_SHA }}
+          ref: ${{ env.VISUAL_BASE_SHA }}
           path: approved
           sparse-checkout: design/firefox
           persist-credentials: false
