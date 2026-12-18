@@ -380,3 +380,38 @@ test.describe('Телефон · сенсорный ввод', () => {
     await expect(page.locator('.phone-bell')).toBeHidden();
   });
 });
+
+test('Почта · разделитель сохраняет ширину и оставляет место письму', async ({page}) => {
+  await page.setViewportSize({width:1440, height:920});
+  await page.goto('/#screen=inbox');
+  const open = async () => {
+    await page.locator('#feed .row[data-goto="msg:6"]').first().click();
+    await expect(page.locator('#mail-list')).toBeVisible();
+  };
+  await open();
+  const divider = page.getByRole('separator', {name:'Ширина списка писем'});
+  const list = page.locator('#mail-list');
+  const width = () => list.evaluate(el => el.offsetWidth);
+  const initial = await width();
+  await divider.press('ArrowRight');
+  await expect.poll(width).toBe(initial + 10);
+  const box = await divider.boundingBox();
+  await page.mouse.move(box.x + 6, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 86, box.y + 100, {steps:5});
+  await page.mouse.up();
+  await expect.poll(width).toBe(initial + 90);
+  await page.locator('#mail-list .mail-return').click();
+  await open();
+  await expect.poll(width).toBe(initial + 90);
+  await divider.press('End');
+  await page.setViewportSize({width:1200, height:800});
+  await expect.poll(() => page.locator('#screen').evaluate(el => el.offsetWidth)).toBeGreaterThanOrEqual(420);
+  await divider.press('Enter');
+  await page.setViewportSize({width:1440, height:920});
+  await expect.poll(width).toBe(initial);
+  await page.setViewportSize({width:390, height:844});
+  await expect(divider).toBeHidden();
+  await expect(list).toBeHidden();
+  await expect(page.locator('.mail-compact-return')).toBeVisible();
+});
