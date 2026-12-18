@@ -51,6 +51,7 @@ type Engine struct {
 
 	// карточки «Здоровья» с коротким сроком: точка в меню на каждом экране
 	healthMu         sync.Mutex
+	healthProbe      func() (time.Duration, MachineStats, float64)
 	healthCardsCache []HealthCard
 	healthLevel      string
 	healthWhen       time.Time

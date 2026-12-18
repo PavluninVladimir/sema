@@ -12,6 +12,7 @@ import "html/template"
 // iconPaths — путь внутри viewBox="0 0 16 16". Имена те же, что шлёт сервер.
 var iconPaths = map[string]string{
 	// почта и файлы
+	"calendar":       `<path d="M2.5 4h11v10h-11zM5 2v3M11 2v3M2.5 7h11M5 9.5h1.5M9 9.5h1.5M5 12h1.5"/>`,
 	"tray.full":      `<path d="M1.5 9.5h3l1 2h5l1-2h3"/><path d="M2.5 3.5h11a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"/>`,
 	"envelope":       `<path d="M1.5 4.5h13v8h-13z"/><path d="M1.5 5l6.5 4.5L14.5 5"/>`,
 	"archivebox":     `<path d="M1.5 3.5h13v3h-13z"/><path d="M2.5 6.5v6h11v-6"/><path d="M6.5 9h3"/>`,
@@ -80,6 +81,10 @@ func Icon(name, class string) template.HTML {
 	d, ok := iconPaths[name]
 	if !ok || name == "" {
 		return ""
+	}
+	// В нижней навигации у календаря лёгкая рамка без сетки дней.
+	if name == "calendar" && class == "tab-icon" {
+		d = `<g stroke-width="1.2"><rect x="2.667" y="3.333" width="10.666" height="10" rx="1.333"/><path d="M5.333 2v2.667M10.667 2v2.667M2.667 6.667h10.666"/></g>`
 	}
 	return template.HTML(`<svg class="` + template.HTMLEscapeString(class) +
 		`" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" ` +

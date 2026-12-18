@@ -48,7 +48,7 @@ jobs:
       - name: Календарь в Chrome
         env:
           SEMA_BROWSER: '1'
-        run: go test ./internal/api -run '^TestBrowserCalendarLocalEvent$' -count=1 -timeout 2m
+        run: go test ./internal/api -run '^(TestBrowserCalendarLocalEvent|TestBrowserCalendarGrid|TestBrowserPhoneMenuAlignment|TestBrowserDesktopMenuAlignment|TestBrowserSettingsPhoneGeometry)$' -count=1 -timeout 2m
       - name: Настройки, Telegram, чаты и здоровье в Chrome
         env:
           SEMA_BROWSER: '1'
@@ -70,11 +70,16 @@ jobs:
 
   e2e-container:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: node --test server/tools/ui-audit/workflow.test.cjs
       - name: Собрать образ Playwright со стендом Сёмы
         run: docker build --file server/tools/ui-audit/Dockerfile --tag sema-e2e server
       - name: E2E и бюджет задержки в Firefox
@@ -86,6 +91,34 @@ jobs:
         run: |
           docker run --rm --init --network none \
             --mount "type=bind,source=$RUNNER_TEMP/sema-e2e,target=/reports" sema-e2e lighthouse
+      - name: Проверить координаты и снять 172 пары в Firefox
+        run: |
+          docker run --rm --init --network none sema-e2e geometry
+          docker run --rm --init --network none \
+            -e SEMA_RESIZE=1 --mount "type=bind,source=$RUNNER_TEMP/sema-e2e,target=/reports" sema-e2e capture
+      - name: Измерить загрузку и реакцию на клавишу в Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm --init --network none \
+            --mount "type=bind,source=$RUNNER_TEMP/sema-e2e,target=/reports" sema-e2e lab
+      - name: Проверить закреплённый идентификатор эталона
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ vars.SEMA_VISUAL_BASE_SHA }}
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Не утверждён эталон Firefox (SEMA_VISUAL_BASE_SHA)"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ vars.SEMA_VISUAL_BASE_SHA }}
+          path: approved
+          sparse-checkout: design/firefox
+          persist-credentials: false
+      - name: Сверить реестр и каждый пиксель
+        working-directory: server
+        run: |
+          cmp tools/ui-audit/screens.json ../approved/design/firefox/screens.json
+          go run ./tools/pixelcheck -pairs 172 -expected ../approved/design/firefox \
+            -actual "$RUNNER_TEMP/sema-e2e/capture" -out "$RUNNER_TEMP/sema-pixel-diff"
       - name: Передать файлы отчёта пользователю раннера
         if: always()
         run: |
@@ -96,7 +129,9 @@ jobs:
         if: always()
         with:
           name: sema-playwright-e2e
-          path: ${{ runner.temp }}/sema-e2e
+          path: |
+            ${{ runner.temp }}/sema-e2e
+            ${{ runner.temp }}/sema-pixel-diff
           if-no-files-found: ignore
           retention-days: 7
 

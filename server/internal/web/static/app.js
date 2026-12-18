@@ -3260,6 +3260,25 @@ document.body.addEventListener('htmx:before:request', closePicker);
 // кнопка, пока значение расходится с умолчанием: сервер ставит `is-default`
 // при показе, а здесь класс держится в такт тому, что человек набирает.
 (() => {
+  const setHint = (hint, open) => {
+    hint.classList.toggle('open', open);
+    hint.setAttribute('aria-expanded', String(open));
+    hint.title = open ? 'Свернуть подсказку' : 'Показать подсказку целиком';
+  };
+  // В почте пояснения описывают последствия автоматических действий.
+  // Раскрываем только новые строки, сохраняя выбор при подмене фрагмента.
+  const seenHints = new WeakSet();
+  const showMailHints = () => {
+    const screen = document.querySelector('#screen[data-screen^="settings:mail"]');
+    if (!screen) return;
+    screen.querySelectorAll('.setting-hint').forEach(hint => {
+      if (seenHints.has(hint)) return;
+      seenHints.add(hint);
+      setHint(hint, true);
+    });
+  };
+  document.body.addEventListener('htmx:after:swap', showMailHints);
+  showMailHints();
   const rowOf = (el) => (el && el.closest ? el.closest('.field.setting') : null);
   const controlsOf = (row) => Array.from(row.querySelectorAll('input, select, textarea')).filter((el) => el.type !== 'hidden');
   const isOn = (v) => ['true', 'on', '1', 'да'].includes(String(v).trim().toLowerCase());
@@ -3308,10 +3327,7 @@ document.body.addEventListener('htmx:before:request', closePicker);
       return;
     }
     const hint = evt.target.closest && evt.target.closest('.setting-hint');
-    if (hint) {
-      const open = hint.classList.toggle('open');
-      hint.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
+    if (hint) setHint(hint, !hint.classList.contains('open'));
   });
   document.body.addEventListener('keydown', (evt) => {
     if (evt.key !== 'Enter' && evt.key !== ' ') return;

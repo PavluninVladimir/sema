@@ -1,0 +1,91 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сёма · Сверка экранов</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fbfaf7;color:#18191c;font:15px/1.5 system-ui,sans-serif}
+header{padding:18px 24px;border-bottom:1px solid #dedbd4;background:#fff}h1,h2,p{margin:0 0 6px}h1{font-size:23px}h2{font-size:20px}
+main{display:grid;grid-template-columns:280px 1fr}aside{background:#f3f1eb;padding:14px;position:sticky;top:0;height:100vh;overflow:auto}
+section{padding:22px;min-width:0}button,input,select{font:inherit;padding:8px 10px;border:1px solid #dcd9d2;background:white;color:inherit;border-radius:8px}
+button{cursor:pointer}aside>*{width:100%;margin-bottom:8px}nav button{display:block;width:100%;text-align:left;background:none;border:0}
+button[aria-pressed=true]{color:#fff;background:#214edb}small{display:block;font-size:12px;opacity:.8}
+#pictures{display:flex;align-items:flex-start;gap:14px;overflow:auto;margin-top:14px}figure{margin:0;flex:1;min-width:0}
+img{display:block;width:100%;height:auto;margin:auto}figcaption{text-align:center;padding:8px;font-weight:600}
+#pictures.zoom figure{flex:none}#pictures.zoom img{width:auto}.warn{color:#a32e19}summary{cursor:pointer;color:#1648c3}
+table{width:100%;text-align:left;font-variant-numeric:tabular-nums}a{color:#1648c3}td{border-bottom:1px solid #e8e5de}
+#metrics{font-variant-numeric:tabular-nums}#buttons{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+@media(max-width:740px){main{display:block}aside{height:auto;position:static}nav{max-height:160px;overflow:auto}#pictures{display:block}section{padding:12px}}
+</style>
+<header><h1>Сёма · Сверка экранов</h1><p id="totals"></p><p id="sizes"></p>
+<details><summary id="lh"></summary><p>Порог LCP ≤ 2500 мс, CLS ≤ 0,1, TBT ≤ 200 мс. Лабораторный TBT не измеряет полевой INP.</p><table><thead><tr><th>Отчёт</th><th>Профиль</th><th>Балл</th><th>LCP, мс</th><th>CLS</th><th>TBT, мс</th></tr></thead><tbody id="audits"></tbody></table></details></header>
+<main><aside><input id="query" type="search" placeholder="Экран или номер" aria-label="Поиск"><select id="device" aria-label="Устройство"><option value="mobile">Телефон</option><option value="desktop">Компьютер</option></select>
+<select id="order" aria-label="Сортировка"><option value="index">По номеру</option><option value="diff">Больше отличий</option><option value="unstable">Меняются при повторе</option><option value="worse">Выросло число отличий</option><option value="lcp">Дольше загрузка</option><option value="clip">Обрезка в макете</option></select><nav></nav></aside>
+<section><h2 id="name"></h2><p id="status" class="warn"></p><p id="change"></p><p id="clip"></p><p id="metrics"></p><small>Синтетический замер Chromium на тестовых данных. Для форм 053 и 054 в контейнере имитируется доступность сети после проверки локального сервера. Прочерк означает отсутствие измерения. Экспорт OpenPencil и Firefox могут различаться в сглаживании шрифта, времени и данных.</small>
+<div id="buttons"><button id="both">Рядом</button><button id="diff">Разница</button><button id="compare">Наложение</button><input id="opacity" aria-label="Непрозрачность" type="range" min="0" max="100" value="50" hidden><button id="zoom">Масштаб 1:1</button></div><div id="pictures"></div></section></main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id), node=(tag,text)=>{const a=document.createElement(tag);a.textContent=text;return a};
+const nav=document.querySelector('nav'), pic=el('pictures'), num=n=>n==null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:5});
+el('totals').textContent='172 экрана · 344 кадра · совпали '+data.items.filter(x=>!x.error).length+' · отличаются или не проверены '+data.items.filter(x=>x.error).length;
+el('lh').textContent='Lighthouse · '+data.lighthouse.length+' отчёта · 100 баллов у '+data.lighthouse.filter(r=>r.score===100).length;
+if(data.items[0].previous!=null) {
+ const better=data.items.filter(x=>x.count<x.previous).length;
+ el('totals').textContent+=' · меньше отличий на '+better+' кадрах';
+ const worse=data.items.filter(x=>x.count>x.previous).length;
+ el('totals').textContent+=' · больше на '+worse+' · без изменений '+(data.items.length-better-worse);
+ if(!data.currentLab) el('lh').textContent+=' · до последних правок вёрстки';
+}
+if(data.repeat)el('totals').textContent+=' · при повторном запуске Firefox изменились '+data.items.filter(x=>!x.stable).length+' из 344';
+const sizes=[...new Set(data.items.flatMap(x=>x.widths))].sort((a,b)=>a-b);
+if(sizes.length){
+ const checks=data.items.reduce((s,x)=>s+x.widths.length,0);
+ el('sizes').textContent='Адаптивность · '+checks+' проверок ширины · '+sizes.join(', ')+' px. Проверены границы страницы, заголовки, кнопки шапки и поля ввода.';
+}
+for(const r of data.lighthouse){
+ const tr=node('tr',''),a=node('a',r.screen);a.href=data.lighthouseFolder+'/'+(r.suite==='base'?'':r.suite+'/')+r.profile+'/'+r.screen.replaceAll(':','-')+'.report.html';tr.append(node('td',''));tr.firstChild.append(a);
+ for(const v of [r.profile==='mobile'?'Телефон':'ПК',num(r.score),num(r.lcp),num(r.cls),num(r.tbt)])tr.append(node('td',v));el('audits').append(tr);
+}
+let current=data.items.find(x=>x.key===location.hash.slice(1))||data.items.find(x=>x.key==='039-mobile'), mode='both';
+el('device').value=current.key.split('-')[1];
+function draw(){
+ const x=current,m=x.metrics;location.hash=x.key;
+ el('name').textContent=x.key.slice(0,3)+' · '+x.title+' · '+x.width+' × '+x.height;
+ el('status').textContent=[x.count?num(x.count)+' пикселей отличаются ('+num(+(100*x.count/(x.width*x.height)).toFixed(2))+' %)':x.error||'Совпадает',...x.capture,...x.lab,...x.alerts].join(' · ');
+ el('change').textContent=x.previous==null?'':'Предыдущая сверка — '+num(x.previous)+' пикс. · сейчас — '+num(x.count)+' пикс. · изменение '+(x.count>x.previous?'+':'')+num(x.count-x.previous)+' пикс.';
+ if(data.repeat){
+   el('change').append(' · ',node('span',x.stable?'Повторный снимок идентичен. ':'При повторе кадр изменился. '));
+   const link=node('a','Открыть повторный снимок');link.href=data.repeat+'/'+x.key+'.png';el('change').append(link);
+ }
+ const clip=el('clip');clip.replaceChildren();
+ if(x.key==='142-desktop')clip.textContent='В исходном макете название Singularity переносится на три строки и перекрывает адрес. В приложении название помещается в одну строку.';
+ if(x.key==='039-mobile')clip.textContent='У подписи «Меню» совпадают координаты и размер блока (0, 806, 78 × 20). Отрисовка букв различается. В исходных макетах у «Почты» на телефоне 7 писем, на ПК 4.';
+ if(x.clipped){
+   clip.textContent='В OpenPencil часть слоёв выходит за окно высотой '+x.clipped.height+' px. ';
+   if(x.preview){const link=node('a','Посмотреть вариант без обрезки');link.href='preview/'+x.key+'.png';clip.append(link)}
+ }
+ el('metrics').textContent=(data.currentLab||x.previous==null?'':'Замер '+data.labFolder+' · ')+'LCP '+num(m?.lcp)+' мс · CLS '+num(m?.cls)+' · максимальная длительность события '+num(m?.events.length?Math.max(...m.events):null)+' мс';
+ for(const b of nav.children)b.setAttribute('aria-pressed',b.dataset.key===x.key);
+ for(const id of ['both','diff','compare'])el(id).setAttribute('aria-pressed',mode===id);
+ el('opacity').hidden=mode!=='compare';pic.replaceChildren();
+ function image(label,path){
+  const fig=node('figure',''),img=new Image();img.src=path;img.alt=label;img.style.maxWidth=x.width+'px';fig.append(node('figcaption',label),img);pic.append(fig);return img;
+ }
+ const file=x.key+'.png';
+ const ref=image('OpenPencil','design/'+file);
+ if(mode==='both')image('Сёма · Firefox',data.folder+'/'+file);
+ else if(mode==='diff') {if(x.count)image('Отличия','diff-'+data.folder+'/'+file+'/diff.png');}
+ else {const overlay=new Image();overlay.src=data.folder+'/'+file;const box=node('div','');box.style='position:relative;margin:auto;max-width:'+x.width+'px';ref.replaceWith(box);box.append(ref,overlay);overlay.style='position:absolute;inset:0;width:100%;opacity:'+el('opacity').value/100;el('opacity').oninput=()=>overlay.style.opacity=el('opacity').value/100;}
+}
+function list(){
+ const q=el('query').value.toLowerCase(),order=el('order').value;
+ const rows=data.items.filter(x=>x.key.endsWith(el('device').value)&&(x.title+x.group+x.key).toLowerCase().includes(q));
+ if(order==='unstable')rows.sort((a,b)=>Number(a.stable)-Number(b.stable));
+ if(order==='worse')rows.sort((a,b)=>(b.count-b.previous)-(a.count-a.previous));
+ if(order==='clip')rows.sort((a,b)=>Number(!!b.clipped)-Number(!!a.clipped));
+ if(order==='diff')rows.sort((a,b)=>b.count-a.count);
+ if(order==='lcp')rows.sort((a,b)=>(b.metrics?.lcp||0)-(a.metrics?.lcp||0));
+ nav.replaceChildren();for(const x of rows){const b=node('button',x.key.slice(0,3)+' · '+x.title);b.dataset.key=x.key;b.append(node('small',x.group));b.onclick=()=>{current=x;draw()};nav.append(b)}
+ if(rows.length&&!rows.includes(current))current=rows[0];draw();
+}
+el('device').onchange=()=>{current=data.items.find(x=>x.key===current.key.slice(0,4)+el('device').value);list()};
+el('query').oninput=list;el('order').onchange=list;for(const id of ['both','diff','compare'])el(id).onclick=()=>{mode=id;draw()};
+el('zoom').onclick=()=>{el('zoom').setAttribute('aria-pressed',pic.classList.toggle('zoom'))};list();
+</script></html>

@@ -248,6 +248,22 @@ func msgRow(m *store.Message, actions []Action) Component {
 	return msgRowIn(m, actions, "")
 }
 
+// В списке и поиске у одного отправителя одинаковые инициалы.
+// Названия организаций часто содержат кавычки, например ТСЖ «Северный».
+func mailSenderAvatar(m *store.Message) string {
+	name := strings.TrimSpace(m.FromName)
+	if letters := initials(strings.Map(func(r rune) rune {
+		switch r {
+		case '«', '»', '“', '”', '"':
+			return -1
+		}
+		return r
+	}, name)); letters != "" {
+		return letters
+	}
+	return initialOf(name, strings.TrimSpace(m.FromAddr))
+}
+
 // msgRowIn: showAccount != "" — не показываем метку ящика (мы уже внутри него).
 func msgRowIn(m *store.Message, actions []Action, insideAccount string) Component {
 	// уверенность видна всегда, когда она есть: по ней человек решает, на
@@ -284,11 +300,6 @@ func msgRowIn(m *store.Message, actions []Action, insideAccount string) Componen
 		facts = append(facts, Prop{Label: "Почему", Value: r})
 	}
 
-	initial := "?"
-	for _, r := range from {
-		initial = strings.ToUpper(string(r))
-		break
-	}
 	var hash uint32
 	for _, b := range []byte(m.FromAddr) {
 		hash = hash*31 + uint32(b)
@@ -309,7 +320,8 @@ func msgRowIn(m *store.Message, actions []Action, insideAccount string) Componen
 		Facts:       facts,
 		Badge:       badge,
 		BadgeColor:  color,
-		Avatar:      initial,
+		Avatar:      mailSenderAvatar(m),
+		AvatarShape: "mail-sender",
 		AvatarColor: avatarPalette[hash%uint32(len(avatarPalette))],
 		Actions:     actions,
 	}
@@ -398,7 +410,7 @@ func messageSearchQuery(m *store.Message) Component {
 	}
 	return Component{Type: "row", ID: "найдено-" + strconv.FormatInt(m.ID, 10),
 		Subtitle: subjectOr(m.Subject), Caption: label,
-		Avatar: initialOf(m.FromName, m.FromAddr), AvatarColor: "#6E6E73",
+		Avatar: mailSenderAvatar(m), AvatarShape: "mail-sender", AvatarColor: "#6E6E73",
 		Actions: []Action{{Action: "$goto", Target: "msg:" + strconv.FormatInt(m.ID, 10), Label: "Открыть"}}}
 }
 

@@ -59,7 +59,11 @@ func (s *Server) buildCalendar(doc *Document, screen string) error {
 }
 
 func (s *Server) calendarRange(doc *Document, part, value string) error {
-	from := time.Now().In(time.Local)
+	now := time.Now()
+	if s.calendarNow != nil {
+		now = s.calendarNow()
+	}
+	from := now.In(time.Local)
 	if value != "" {
 		var err error
 		from, err = time.ParseInLocation(time.DateOnly, value, time.Local)
@@ -91,18 +95,14 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 	if part == "calendar:month" {
 		span = "Месяц"
 	}
-	doc.Components = append(doc.Components, Component{Type: "button", Actions: []Action{
+	navigation := Component{Type: "button", Actions: []Action{
 		calendarLink(part+"~"+previous.Format(time.DateOnly), "‹ "+span+" назад"),
 		calendarLink(part, "Сегодня"),
 		calendarLink(part+"~"+to.Format(time.DateOnly), span+" вперёд ›"),
-	}})
+	}}
 	items, err := s.eng.Store().CalendarEvents(from, to)
 	if err != nil {
 		return err
-	}
-	if len(items) == 0 {
-		doc.Components = append(doc.Components, emptyState("В этом периоде нет событий",
-			"Здесь события, созданные в Сёме, и события подключённых календарей. Новое — «Создать событие» в шапке.", "calendar"))
 	}
 	selected := map[string]bool{"local": true}
 	if calendars, err := s.googleCalendarCollections(); err == nil {
@@ -110,14 +110,22 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 			selected[col.Key()] = true
 		}
 	}
+	visible := items[:0]
+	for _, event := range items {
+		if selected[event.Calendar] {
+			visible = append(visible, event)
+		}
+	}
+	doc.Components = append(doc.Components, calendarGrid(from, to, now, visible, part == "calendar:month"), navigation)
+	if len(visible) == 0 {
+		doc.Components = append(doc.Components, emptyState("В этом периоде нет событий",
+			"Здесь события, созданные в Сёме, и события подключённых календарей. Новое — «Создать событие» в шапке.", "calendar"))
+	}
 	// события по дням: строка «понедельник, 7 декабря», под ней время —
 	// сплошной список с датой в каждой строке читался как журнал, а не
 	// календарь
 	day := ""
-	for _, event := range items {
-		if !selected[event.Calendar] {
-			continue
-		}
+	for _, event := range visible {
 		start := eventDay(event)
 		if d := start.Format(time.DateOnly); d != day {
 			day = d

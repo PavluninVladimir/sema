@@ -19,7 +19,7 @@ func TestBarTabsComeFromMenu(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("раздела нет — вкладки быть не должно: %d вкладок", len(got))
 	}
-	if got[0].Title != "Ждут вас" {
+	if got[0].Title != "Уведомления" {
 		t.Errorf("подпись вкладки должна стоять на месте, а не меняться со счётчиком: %q", got[0].Title)
 	}
 	if got[0].Icon != "bell" || got[1].Badge != "3" {
@@ -82,5 +82,34 @@ func TestWithoutOwnerNoHeaderMenu(t *testing.T) {
 	}
 	if strings.Contains(string(html), `class="menu-header"`) {
 		t.Error("шапка нарисована без хозяина")
+	}
+}
+
+// У вложенного экрана нет отдельной кнопки. Выбор показывает раздел,
+// который сервер уже указал для бокового меню.
+func TestPhoneTabSelectedForDetail(t *testing.T) {
+	for _, tc := range []struct{ screen, active string }{
+		{"calendar:month", calendarScreen}, {"msg:42", "inbox"},
+	} {
+		doc := &Document{Screen: tc.screen, Active: tc.active, PhoneTabs: []Screen{{ID: "inbox"}, {ID: calendarScreen}, {ID: "ask"}}}
+		for _, tab := range toScreen(doc).TabBar {
+			if tab.Selected != (tab.Addr == tc.active) {
+				t.Errorf("%s: вкладка %s, выбрана %v", tc.screen, tab.Addr, tab.Selected)
+			}
+		}
+	}
+}
+
+func TestPhoneTabsPreserveOwnerChoice(t *testing.T) {
+	s, st := testServer(t)
+	if err := st.SetSetting("menu.tabs", "tasks,inbox"); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := s.buildScreen("calendar", "", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.PhoneTabs) != 2 || doc.PhoneTabs[0].ID != "tasks" || doc.PhoneTabs[1].ID != "inbox" {
+		t.Errorf("сохранённый выбор изменился: %+v", doc.PhoneTabs)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strconv"
 	"strings"
 
@@ -70,7 +71,7 @@ func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 		if draft.State == store.MailDraftSent {
 			doc.ActiveTab = mailClientScreen + "sent"
 		}
-		return s.buildClientCompose(doc, draft)
+		return s.buildClientCompose(doc, draft, part)
 	case "new", "reply", "all", "forward", "live-reply", "live-all", "live-forward":
 		draft, err := s.initialMailDraft(page)
 		if err != nil {
@@ -78,7 +79,7 @@ func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 		}
 		draft.ID = rand.Text()
 		doc.ActiveTab = mailClientScreen + "drafts"
-		return s.buildClientCompose(doc, draft)
+		return s.buildClientCompose(doc, draft, part)
 	default:
 		return fmt.Errorf("неизвестный экран почты")
 	}
@@ -120,9 +121,16 @@ func (s *Server) initialMailDraft(page string) (store.MailDraft, error) {
 	}
 }
 
-func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft) error {
+func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft, part string) error {
 	doc.Heading, doc.ToolbarActions = "Новое письмо", nil
-	if draft.Revision > 0 {
+	switch strings.TrimPrefix(part, "live-") {
+	case "reply":
+		doc.Heading = "Ответить"
+	case "all":
+		doc.Heading = "Ответить всем"
+	case "forward":
+		doc.Heading = "Пересылка"
+	case "draft":
 		doc.Heading = "Черновик"
 	}
 	status := mailDraftStatus(draft.State, draft.Detail)
@@ -149,10 +157,15 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft) error 
 		return nil
 	}
 
-	var accounts []string
+	var accounts, labels []string
 	for _, a := range s.eng.Accounts() {
 		if !s.eng.MailboxReadOnly(a.Name) {
 			accounts = append(accounts, a.Name)
+			label := a.Name
+			if addr, err := mail.ParseAddress(a.Username); err == nil && !strings.EqualFold(addr.Address, a.Name) {
+				label += " · " + addr.Address
+			}
+			labels = append(labels, label)
 		}
 	}
 	if len(accounts) == 0 {
@@ -171,7 +184,7 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft) error 
 	content := draft.Content
 	target := draft.ID + "." + strconv.FormatInt(draft.Revision, 10)
 	fields := []Field{
-		{Type: "picker", Name: "account", Label: "От кого", Value: account, Options: accounts},
+		{Type: "picker", Name: "account", Label: "От кого", Value: account, Options: accounts, OptionLabels: labels},
 		{Type: "text", Name: "to", Label: "Кому", Value: content.To, Hint: "Адреса через запятую"},
 		// копия и скрытая копия нужны редко — под «Ещё 2 поля», пока пусты
 		{Type: "text", Name: "cc", Label: "Копия", Value: content.Cc, More: content.Cc == ""},

@@ -7,7 +7,19 @@ case "$command" in
   test)
     exec npm test -- "$@"
     ;;
+  capture|lab|geometry)
+    node --test screens.test.cjs
+    if [ "$command" = geometry ]; then exec ./node_modules/.bin/playwright test -c capture.config.cjs geometry.cjs; fi
+    if [ "$command" = lab ]; then export SEMA_LAB=1; fi
+    export SEMA_CAPTURE_DIR="${SEMA_CAPTURE_DIR:-/reports/$command}"
+    exec ./node_modules/.bin/playwright test -c capture.config.cjs capture.cjs
+    ;;
   audit|lighthouse)
+    if [ "$command" = lighthouse ]; then
+      node --test lighthouse.test.cjs
+      ui-audit-server -test.run='^TestLighthouse'
+      export SEMA_UI_AUDIT_FIXTURE=lighthouse
+    fi
     SEMA_UI_AUDIT_STAND=127.0.0.1:18766 ui-audit-server \
       -test.run='^TestBrowserUIAuditStand$' -test.v -test.timeout=1h &
     fixture_pid=$!
@@ -31,7 +43,7 @@ case "$command" in
     exec node audit.cjs --live "$@"
     ;;
   *)
-    echo 'Укажите test, audit, lighthouse или live' >&2
+    echo 'Укажите test, audit, lighthouse, capture, lab, geometry или live' >&2
     exit 2
     ;;
 esac
