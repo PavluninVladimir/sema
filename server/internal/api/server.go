@@ -338,6 +338,8 @@ func whoActs(id auth.Identity) string {
 		return "вы"
 	case "local":
 		return "вы · с этой машины"
+	case "desk":
+		return "вы · Sema Desk"
 	case "token":
 		if id.Token != nil {
 			return "токен «" + id.Token.Name + "»"

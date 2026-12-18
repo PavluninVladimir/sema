@@ -161,6 +161,8 @@ func (s *Server) liveAccessValid(r *http.Request, id auth.Identity) bool {
 		return current.Kind == "token" && current.Token.ID == id.Token.ID && auth.HasScope(current.Token, "ui")
 	case "local":
 		return s.auth.LocalOpen() && auth.IsLocal(r) && s.localHostAllowed(r.Host)
+	case "desk":
+		return s.auth.Identify(r).Kind == "desk"
 	}
 	return false
 }
