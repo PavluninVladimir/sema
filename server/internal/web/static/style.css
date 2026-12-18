@@ -1138,7 +1138,6 @@ button.action:disabled { opacity: 0.5; cursor: default; }
     border: 0; border-radius: 11px; background: none; color: var(--text); cursor: pointer;
   }
   .phone-bell .tab-icon { width: 24px; height: 24px; }
-  .header .phone-bell .tab-count { inset: 2px 0 auto auto; }
   .tab .tab-count, .phone-bell > .tab-count {
     position: absolute; top: -4px; left: 100%;
     min-width: 17px; height: 17px; border-radius: 9px; padding: 0 4px;
@@ -1146,6 +1145,7 @@ button.action:disabled { opacity: 0.5; cursor: default; }
     font: 650 var(--fs-meta)/17px var(--font-sans); text-align: center; white-space: nowrap;
     box-shadow: 0 0 0 2px var(--card);
   }
+  .phone-bell > .tab-count { inset: 2px 0 auto auto; }
   .tab .tab-dot {
     position: absolute; top: -2px; left: 100%; margin-left: 1px;
     width: 8px; height: 8px; border-radius: 50%;
@@ -1692,6 +1692,8 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
   }
   #panel.sections .panel-header { display: none; }
   #panel.sections .panel-search { flex: 0 0 100%; margin-bottom: 3px; }
+  #panel.sections .panel-search:has(+ .phone-bell) { flex-basis: calc(100% - 48px); min-width: 0; }
+  #panel.sections .phone-bell { flex: 0 0 44px; margin: 0; }
   #panel.sections .panel-search .search { height: 44px; }
   #panel.sections .panel-search .search::placeholder { color: var(--text); opacity: 1; }
   #panel.sections .panel-row { flex: 0 0 auto; }
