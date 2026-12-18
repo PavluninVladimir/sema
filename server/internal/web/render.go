@@ -26,7 +26,7 @@ type Screen struct {
 	Title      string
 	Subheading string
 	Status     *Pill    // состояние капсулой у заголовка
-	Width      string   // read — узкая колонка для чтения
+	Width      string   // read — экран для чтения (письмо, чат); ширины не ограничивает с 18.12.2026
 	Addr       string   // текущий адрес экрана
 	Breadcrumb []Button // обратный путь над заголовком: «‹ Настройки · Почта»
 	Here       string   // где стоим — последнее звено пути, без ссылки
