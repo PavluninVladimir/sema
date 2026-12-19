@@ -162,6 +162,48 @@ func cutLabel(line, low string, names ...string) (string, bool) {
 	return "", false
 }
 
+// holdAssignmentResult возвращает причину, по которой итог пока нельзя
+// принимать. Обычный чат и его собственный блок закрытия не меняются.
+func (e *Engine) holdAssignmentResult(chatID int64, raw string) string {
+	if !strings.Contains(raw, "```sema-step") && !strings.Contains(raw, "```sema-done") {
+		return ""
+	}
+	steps := stepBlock.FindAllStringSubmatch(raw, 2)
+	ends := doneBlock.FindAllStringIndex(raw, 2)
+	a, open := e.store.OpenAssignmentOf(chatID)
+	if !open && !planBlock.MatchString(raw) {
+		return ""
+	}
+	if len(steps)+len(ends) > 1 {
+		return "В ответе несколько итогов. Статус поручения не изменён."
+	}
+	if len(steps) == 1 {
+		kind := stepKind(steps[0][1])
+		if kind == "" {
+			return "Не удалось распознать статус шага. Шаг остаётся открытым."
+		}
+		if kind != "done" {
+			return ""
+		}
+	} else if len(ends) == 0 {
+		return ""
+	}
+	if open && (a.State == store.AssignPaused || a.State == store.AssignDraft) {
+		return "Поручение не запущено или стоит на паузе."
+	}
+	if planBlock.MatchString(raw) || hasToolCalls(raw) || tgBlock.MatchString(raw) || moduleBlock.MatchString(raw) {
+		return "Сначала нужно проверить результат действия. Поручение остаётся открытым."
+	}
+	waiting, err := e.store.ChatAwaitingApproval(chatID)
+	if err != nil {
+		return "Не удалось проверить ожидающие действия. Поручение остаётся открытым."
+	}
+	if waiting {
+		return "Действие в этом чате ещё ждёт вашего решения. Поручение остаётся открытым."
+	}
+	return ""
+}
+
 // findAssignBlocks — блоки поручения в ответе модели: план заводит или
 // правит поручение, итог шага двигает его. Возвращает ответ без блоков.
 func (e *Engine) findAssignBlocks(ctx context.Context, chatID int64, answer string) string {
@@ -290,7 +332,7 @@ func (e *Engine) takeStep(ctx context.Context, chatID int64, kind, text string) 
 			return
 		}
 		_ = e.store.SaveAssignment(a)
-	default:
+	case "done":
 		if text == "" {
 			text = "сделано"
 		}
@@ -320,6 +362,8 @@ func hasToolCalls(answer string) bool {
 
 func stepKind(kind string) string {
 	switch strings.ToLower(strings.Trim(kind, ":")) {
+	case "done", "готово", "сделано", "выполнено":
+		return "done"
 	case "go", "resume", "continue", "продолжить", "дальше":
 		return "go"
 	case "later", "snooze", "потом", "позже", "отложить", "отложено":
@@ -329,7 +373,7 @@ func stepKind(kind string) string {
 	case "fail", "failed", "error", "ошибка", "неудача":
 		return "fail"
 	}
-	return "done"
+	return ""
 }
 
 // assignLater — человек отложил поручение: срок из блока (точное время,
@@ -528,7 +572,7 @@ func (e *Engine) assignPass(ctx context.Context) string {
 			continue
 		}
 		// кнопка человека или тикающий таймер — ход подождёт
-		if e.waitingForHuman(a.Chat) || e.timerPending(a.Chat) {
+		if pending, err := e.store.ChatAwaitingApproval(a.Chat); err != nil || pending || e.timerPending(a.Chat) {
 			continue
 		}
 		if e.assignTurn(a) {
@@ -624,6 +668,10 @@ func (e *Engine) afterAssignTurn(ctx context.Context, id int64, st *assignTurnSt
 	}
 	cur := a.Current()
 	if cur == nil {
+		return
+	}
+	// Пока человек решает, вызывать инструмент или нет, попытки не тратим.
+	if pending, checkErr := e.store.ChatAwaitingApproval(a.Chat); checkErr != nil || pending {
 		return
 	}
 	a.StepTries++

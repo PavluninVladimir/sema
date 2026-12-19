@@ -366,3 +366,13 @@ func (s *Store) touchAssignment(id int64) {
 		s.touch(ScreenChat(chat), ScreenTasks)
 	}
 }
+
+// ChatAwaitingApproval проверяет только действия самой ветки. Зеркало
+// поручения в трекере с chat=0 не задерживает шаги в других чатах.
+func (s *Store) ChatAwaitingApproval(chatID int64) (bool, error) {
+	var waiting bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM mcp_pending WHERE chat=? AND state='waiting')
+		OR EXISTS(SELECT 1 FROM ssh_pending WHERE chat_id=? AND decided='')
+		OR EXISTS(SELECT 1 FROM tg_outbox WHERE sema_chat=? AND state='waiting')`, chatID, chatID, chatID).Scan(&waiting)
+	return waiting, err
+}
