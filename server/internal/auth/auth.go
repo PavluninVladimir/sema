@@ -121,7 +121,12 @@ func (a *Auth) OriginDefault() string { return DefaultOrigin(a.listen) }
 func (a *Auth) SetListen(addr string) { a.listen = addr }
 
 // DefaultOrigin — адрес входа из адреса прослушивания: localhost и порт.
+// У файла-сокета порта нет, и адрес входа — просто localhost: браузер к
+// такому Сёме ходит только через временную дверь (`api/door.go`).
 func DefaultOrigin(listen string) string {
+	if strings.HasPrefix(listen, "unix:") {
+		return "http://localhost"
+	}
 	_, port, err := net.SplitHostPort(listen)
 	if err != nil || port == "" {
 		port = "8765"
@@ -447,6 +452,9 @@ type Identity struct {
 func IsLocal(r *http.Request) bool {
 	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" {
 		return false
+	}
+	if ViaSocket(r) {
+		return true
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

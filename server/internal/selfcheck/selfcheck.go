@@ -21,7 +21,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -168,9 +167,9 @@ func lock(env Env) Result {
 }
 
 func addr(env Env) Result {
-	ln, err := net.Listen("tcp", env.Conf.Listen)
+	ln, err := host.Listen(env.Conf.Listen)
 	if err != nil {
-		return Result{Line: env.Conf.Listen + " занят", Trouble: true,
+		return Result{Line: env.Conf.Listen + " занят: " + err.Error(), Trouble: true,
 			Advice: "остановите того, кто держит порт, или задайте другой: -listen"}
 	}
 	_ = ln.Close()
