@@ -22,11 +22,13 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
+	"github.com/PavluninVladimir/sema/server/internal/host"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 	"github.com/PavluninVladimir/sema/server/internal/web"
 )
 
 type Server struct {
+	door              door             // временная дверь для браузера (door.go)
 	chatReadNow       func() time.Time // nil — системные часы
 	calendarNow       func() time.Time // nil — системные часы
 	screenNow         func() time.Time // nil — системные часы; см. Server.now
@@ -129,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
 	mux.HandleFunc("GET /api/ui", s.handleUI)
+	mux.HandleFunc("POST "+deskDoorPath, s.handleDeskDoor)
 	mux.HandleFunc("GET "+jumpPath, s.handleJump)
 	mux.HandleFunc("POST "+releaseWebhookPath, s.handleGitHubRelease)
 	mux.HandleFunc("POST "+telegramWebhookPath+"{id}", s.handleTelegramBotUpdate)
@@ -240,6 +243,7 @@ type actionRequest struct {
 	// запроса, из тела они не читаются (JSON неэкспортируемое не видит):
 	// присланным клиентом адресом возврата OAuth воспользоваться нельзя.
 	origin    string // адрес Сёмы, с которого нажали: схема и хост
+	desk      bool   // нажали в Sema Desk: браузер вернётся во временную дверь
 	who       string // кто нажал (Identity.Who)
 	ctx       context.Context
 	mailFiles []store.MailDraftFile
@@ -316,6 +320,7 @@ func (s *Server) executeSigned(r *http.Request, req actionRequest) (string, erro
 	st := s.eng.Store()
 	метка := st.LastChange()
 	req.origin, req.who = s.requestOrigin(r), s.auth.Identify(r).Who
+	req.desk = s.auth.Identify(r).Kind == "desk"
 	req.ctx = r.Context()
 	redirect, err := s.execute(req)
 	// счётчики меню устарели: действие могло поменять ящики, полосу
@@ -1290,11 +1295,32 @@ func Serve(ctx context.Context, addr string, eng *engine.Engine) error {
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
 	}()
-	log.Printf("Sema API on http://%s", addr)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	ln, err := host.Listen(addr)
+	if err != nil {
+		return err
+	}
+	// соединение через файл-сокет помечается здесь, при приёме: для пропуска
+	// приложения и «этой машины» оно равно петле (auth.ViaSocket)
+	srv.ConnContext = connContext
+	s.door.inner = handler
+	defer s.door.close()
+	if path, ok := host.SocketPath(addr); ok {
+		log.Printf("Sema API on unix:%s", path)
+	} else {
+		log.Printf("Sema API on http://%s", addr)
+	}
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}
 	return nil
+}
+
+// connContext — отметка соединения, принятого на файл-сокете.
+func connContext(ctx context.Context, c net.Conn) context.Context {
+	if _, ok := c.LocalAddr().(*net.UnixAddr); ok {
+		return auth.MarkSocket(ctx)
+	}
+	return ctx
 }
 
 func boolValue(b bool) string {
