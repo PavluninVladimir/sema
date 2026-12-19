@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
@@ -137,7 +136,7 @@ func (s *Server) balanceForm(p engine.ProviderConf) Component {
 		low = fmt.Sprintf("%g", p.BalanceLow)
 	}
 	base, has := s.eng.BalanceBaseOf(p.Name)
-	amount, date := "", time.Now().Format("2006-01-02")
+	amount, date := "", s.now().Format("2006-01-02")
 	hint := "для оценки: сколько на счёте по личному кабинету и на какую дату — Сёма вычтет свой расход после неё"
 	if has {
 		amount = fmt.Sprintf("%s%g", base.Currency, base.Amount)

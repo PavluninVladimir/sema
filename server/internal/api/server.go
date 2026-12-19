@@ -31,6 +31,7 @@ type Server struct {
 	door              door             // временная дверь для браузера (door.go)
 	chatReadNow       func() time.Time // nil — системные часы
 	calendarNow       func() time.Time // nil — системные часы
+	screenNow         func() time.Time // nil — системные часы; см. Server.now
 	calendarMu        sync.Mutex
 	calendarPending   *calendarOAuthLink
 	calendarProviders map[string]calendar.Provider
@@ -1439,4 +1440,15 @@ func accountTile(host string) (буква, оттенок string) {
 		return "@", "orange"
 	}
 	return "@", "sky"
+}
+
+// now — часы экранов, на которых видна сегодняшняя дата или час: подпись дня
+// у писем почтового клиента, дата «было на» у остатка и тихие часы в
+// объяснении «почему запись молчит». Системные, пока screenNow не задан;
+// стенд снимков закрепляет день, в который снят эталон.
+func (s *Server) now() time.Time {
+	if s.screenNow != nil {
+		return s.screenNow()
+	}
+	return time.Now()
 }

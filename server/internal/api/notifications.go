@@ -161,7 +161,7 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		блок   Component
 	}
 	// почему запись молчит — считаем один раз на весь список
-	молчание := s.eng.DeliveryChecker(list)
+	молчание := s.eng.DeliveryCheckerAt(list, s.now())
 	var собрано []строка
 	for _, n := range list {
 		g := engine.NotifySourceGroup(n)
