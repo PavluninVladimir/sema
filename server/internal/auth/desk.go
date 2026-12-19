@@ -31,7 +31,7 @@ const deskTokenMin = 32
 var deskToken atomic.Pointer[string]
 
 // TakeDeskToken забирает пропуск из окружения и убирает переменную.
-// Пусто — Сёма запущена не приложением, и пропуска нет вовсе.
+// Пусто — Сёма запущен не приложением, и пропуска нет вовсе.
 func TakeDeskToken() (string, error) {
 	v := strings.TrimSpace(os.Getenv(DeskTokenEnv))
 	_ = os.Unsetenv(DeskTokenEnv)
