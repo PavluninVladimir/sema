@@ -1371,8 +1371,13 @@ func (e *Engine) deliveryMinLevel(chans []*store.NotifyChannel) string {
 // Закрытые записи не проверяем: человек их уже разобрал, и «не доставлено»
 // у сделанного — упрёк ни о чём.
 func (e *Engine) DeliveryChecker(list []*store.Notification) func(*store.Notification) string {
+	return e.DeliveryCheckerAt(list, time.Now())
+}
+
+// DeliveryCheckerAt — то же на заданный момент: тихие часы зависят от часа,
+// и экран спрашивает по своим часам (стенд снимков их закрепляет).
+func (e *Engine) DeliveryCheckerAt(list []*store.Notification, now time.Time) func(*store.Notification) string {
 	chans, _ := e.store.NotifyChannels()
-	now := time.Now()
 	var ids []int64
 	for _, n := range list {
 		if n.State == store.NotifyOpen && n.Undelivered() {
