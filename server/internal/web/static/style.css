@@ -3410,7 +3410,7 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 /* Почта · П01. При чтении на узком экране остаётся только возврат. */
 #mail-list {
   display: flex; flex-direction: column; min-height: 0;
-  flex: 0 0 clamp(300px, 26.5vw, 381px);
+  min-width: 0; flex: 0 0 var(--mail-width, clamp(300px, 26.5vw, 381px));
   border-right: 1px solid var(--border); background: var(--bg);
 }
 .mail-return {
@@ -3458,7 +3458,7 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 .inbox-review > * { margin-bottom: 24px; }
 .inbox-preview { display: none; }
 @media (min-width: 1200px) {
-  .inbox-layout { display: grid; grid-template-columns: clamp(320px, 26.5vw, 381px) minmax(0, 1fr); height: 100%; }
+  .inbox-layout { display: grid; grid-template-columns: var(--mail-width, clamp(320px, 26.5vw, 381px)) minmax(0, 1fr); height: 100%; }
   .inbox-groups, .inbox-review { overflow-y: auto; min-height: 0; padding: 18px; }
   .inbox-groups { border-right: 1px solid var(--border); background: var(--bg); }
   .inbox-groups .mail-inbox-row { padding-block: 14px; }
@@ -3475,3 +3475,23 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 .inbox-spam > summary { cursor: pointer; padding: 14px 0; font-size: var(--fs-body); font-weight: 600; }
 .inbox-spam > summary::before { content: "›"; display: inline-block; margin-right: 10px; color: var(--accent); }
 .inbox-spam[open] > summary::before { transform: rotate(90deg); }
+
+.mail-divider { display: none; }
+@media (min-width: 1200px) {
+  .inbox-layout:has(> .mail-divider) {
+    grid-template-columns: var(--mail-width, clamp(320px, 26.5vw, 381px)) 0 minmax(0, 1fr);
+  }
+  .mail-divider {
+    display: block; position: relative; z-index: 1;
+    width: 12px; flex: 0 0 12px; margin-inline: -6px;
+    cursor: col-resize; touch-action: none; user-select: none;
+  }
+  .mail-divider::before {
+    content: ""; position: absolute; inset: 0 5px; background: var(--divider-highlight, transparent);
+  }
+  .mail-divider:focus-visible { outline-offset: -2px; }
+}
+.mail-divider:is(:focus-visible, :active) { --divider-highlight: var(--accent); }
+@media (hover: hover) {
+  .mail-divider:hover { --divider-highlight: var(--accent); }
+}
