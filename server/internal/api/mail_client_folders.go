@@ -92,7 +92,7 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 	for _, entry := range entries {
 		pos.UID, pos.Validity = entry.UID, validity
 		c := Component{Type: "row", Subtitle: subjectOr(entry.Subject), Caption: entry.FromAddr,
-			Meta: clientMailState(entry), Actions: []Action{mailClientLink("letter~"+clientPosition(pos), "Открыть")}}
+			Meta: clientMailState(entry, s.now()), Actions: []Action{mailClientLink("letter~"+clientPosition(pos), "Открыть")}}
 		doc.Components = append(doc.Components, c)
 	}
 	return nil
@@ -100,8 +100,8 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 
 // clientMailState — дата по-человечески («вчера в 18:40», «5 декабря»), как в
 // уведомлениях, и пометки строчными словами
-func clientMailState(entry mail.FolderEntry) string {
-	status := humanWhen(entry.Date, time.Now())
+func clientMailState(entry mail.FolderEntry, now time.Time) string {
+	status := humanWhen(entry.Date, now)
 	if !entry.Seen {
 		status += " · не прочитано"
 	}
@@ -117,7 +117,7 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 		return err
 	}
 	doc.Heading = subjectOr(entry.Subject)
-	doc.Subheading = entry.FromAddr + " · " + clientMailState(entry.FolderEntry)
+	doc.Subheading = entry.FromAddr + " · " + clientMailState(entry.FolderEntry, s.now())
 	doc.Components = append(doc.Components, backCrumb(mailClientScreen+"folder~"+parent, pos.Folder, "Письмо"))
 	// главное действие письма — «Ответить» ниже; «Написать» в шапке остаётся
 	// обычной кнопкой, иначе на экране две заливки

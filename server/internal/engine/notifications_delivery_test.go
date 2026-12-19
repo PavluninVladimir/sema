@@ -95,3 +95,32 @@ func TestDenialNotCountsDelivery(t *testing.T) {
 		t.Errorf("причина отказа потеряна: %q", fails[id])
 	}
 }
+
+// Объяснение молчания считается на час экрана, а не на системные часы:
+// иначе снимок «Уведомлений» зависел от того, в котором часу его сняли
+// (19 декабря 2026 утренний прогон показал «тихие часы» вместо «не дошло»).
+func TestDeliveryCheckerAtGivenHour(t *testing.T) {
+	e, st := newTestEngine(t, "", nil)
+	if err := st.SaveNotifyChannel(&store.NotifyChannel{Kind: "mac", Title: "Мак", Enabled: true,
+		MinLevel: "info", QuietFrom: "23:00", QuietTo: "08:00"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := e.Notify(&store.Notification{Key: "проба:час", Source: "core", Level: "warn", Title: "Проба"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, ok := st.Notification(id)
+	if !ok {
+		t.Fatal("записи нет")
+	}
+	at := func(hour int) string {
+		now := time.Date(2026, 12, 18, hour, 0, 0, 0, time.Local)
+		return e.DeliveryCheckerAt([]*store.Notification{n}, now)(n)
+	}
+	if got := at(6); !strings.Contains(got, "тихие часы 23:00–08:00") {
+		t.Errorf("в 6 утра нужна причина «тихие часы», получено %q", got)
+	}
+	if got := at(12); !strings.Contains(got, "не дошло") || strings.Contains(got, "тихие часы") {
+		t.Errorf("в полдень тихих часов нет, получено %q", got)
+	}
+}
