@@ -89,6 +89,9 @@ type Engine struct {
 	tgAdminLocks map[int64]*sync.Mutex
 	tgVia        tgTransport
 	tgPulse      time.Duration
+	// tgSendVia — подменённая отправка прошедшего проверку прав
+	// (tgSendChecked): в работе nil, в тестах запись вызовов
+	tgSendVia tgSender
 	// tgFetch — как забрать вложение из Telegram: в работе nil (настоящее
 	// скачивание), в тестах подменяется, чтобы голосовые шли без сети
 	tgFetch func(ctx context.Context, c *store.TGChat, f *tg.File) ([]byte, error)
