@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+
+	"github.com/PavluninVladimir/sema/server/internal/host"
 )
 
 // PortBusy — ошибка привязки означает занятый адрес.
@@ -28,12 +30,16 @@ func PortBusy(err error) bool {
 // кто держит порт — под каждую систему; в контейнере — отдельный случай
 // проброса на хозяине.
 func PortDiagnostic(addr, settingName, confPath string, inContainer bool) string {
+	if path, ok := host.SocketPath(addr); ok {
+		return fmt.Sprintf("сокет %s уже слушает другой Сёма: один сокет — один Сёма.\n"+
+			"Остановите того, кто его держит, или задайте другой путь: %s в файле запуска %s (или переменная SEMA_LISTEN, или -listen).", path, settingName, confPath)
+	}
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		port = addr
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "адрес %s уже занят — Сёма не переезжает на другой порт сама: он входит в адрес входа и в адрес у приложения.\n", addr)
+	fmt.Fprintf(&b, "адрес %s уже занят — Сёма не переезжает на другой порт сам: он входит в адрес входа и в адрес у приложения.\n", addr)
 	fmt.Fprintf(&b, "Настройка: %s в файле запуска %s (или переменная SEMA_LISTEN, или -listen).\n", settingName, confPath)
 	b.WriteString("Кто держит порт:\n")
 	switch {
@@ -48,6 +54,6 @@ func PortDiagnostic(addr, settingName, confPath string, inContainer bool) string
 		fmt.Fprintf(&b, "  ss -ltnp 'sport = :%s'   (или lsof -nP -iTCP:%s -sTCP:LISTEN)\n", port, port)
 		fmt.Fprintf(&b, "  Docker на этой машине: docker ps --format '{{.Names}} {{.Ports}}' | grep %s\n", port)
 	}
-	b.WriteString("Чаще всего это вторая Сёма: остановите её, а не меняйте порт.")
+	b.WriteString("Чаще всего это второй Сёма: остановите его, а не меняйте порт.")
 	return b.String()
 }
