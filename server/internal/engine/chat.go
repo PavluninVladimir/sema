@@ -680,13 +680,23 @@ func (e *Engine) finishWithScripts(ctx context.Context, chatID int64, p llm.Prov
 	for step := 1; ; step++ {
 		raw := answer
 		turn.pending = 0
+		// В одном ответе могут прийти и действие, и его мнимый итог.
+		// Проверяем до разбора блоков, пока видны все действия.
+		hold := e.holdAssignmentResult(chatID, raw)
 		// ход дословно повторяет прежний — модель ходит по кругу: блоки не
 		// исполняются второй раз, человеку уходит текст без них
 		if step > 1 && strings.TrimSpace(raw) == strings.TrimSpace(prevRaw) {
 			log.Printf("чат %d: модель повторила прежний ход — шаги закончены", chatID)
+			if hold != "" {
+				return hold
+			}
 			return trimSpeakerPrefix(stripBlocks(raw))
 		}
 		prevRaw = raw
+		if hold != "" {
+			answer = stepBlock.ReplaceAllString(answer, "")
+			answer = doneBlock.ReplaceAllString(answer, "")
+		}
 		// правила и модули модель предлагает, а не применяет: подтверждает человек;
 		// память пишется по режиму области — карточка остаётся в переписке
 		// сравнение без краёв: findRules обрезает пробелы всегда, и хвостовой
@@ -752,6 +762,10 @@ func (e *Engine) finishWithScripts(ctx context.Context, chatID int64, p llm.Prov
 		// сообщение в Telegram: предлагает Сёма, отправляет человек кнопкой
 		answer, tgCards = e.runChatTG(ctx, chatID, answer)
 		clean, cards := e.runChatScripts(ctx, chatID, answer)
+		if hold != "" {
+			// Карточки остаются. Утверждение модели об успехе не публикуем.
+			clean = hold
+		}
 		if step > 1 {
 			clean = trimSpeakerPrefix(clean)
 		}
