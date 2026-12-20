@@ -276,10 +276,6 @@ func (e *Engine) ApproveMCP(ctx context.Context, id int64, approve bool) (string
 	_ = e.store.DecideMCPPending(id, "done")
 	e.store.LogMCP(store.MCPUse{Server: p.Server, Tool: p.Tool, Who: p.Who, Circle: PolicyAsk,
 		OK: err == nil, Args: p.Args, Result: firstNonEmpty(text, fail.Text(0))})
-	if err == nil {
-		// вызов трекера от поручения: номер созданной задачи — из ответа
-		e.assignTrackerApproved(ctx, id, text)
-	}
 	level, value := "ok", clip(text, 1500)
 	if err != nil {
 		level, value = "alert", clipNamed(fail.Line, 500) // в уведомлении — суть, сырой ответ лежит в журнале и карточке

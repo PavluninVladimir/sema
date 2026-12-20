@@ -9,32 +9,28 @@ import (
 // Поручения: работа, которую Сёма доводит до конца сам, шаг за шагом. 4
 // октября 2026 модуль «Дневник» остался заглушкой — за одно обращение
 // интеграцию не написать, а «потом» у Сёмы не существовало. Поручение —
-// запись, а не настроение чата: цель, шаги с итогами, ожидание человека и
-// задача во внешнем трекере живут в базе и переживают перезапуск.
+// запись, а не настроение чата: цель, шаги с итогами и ожидание человека
+// живут в базе и переживают перезапуск.
 
 type Assignment struct {
-	ID             int64
-	Chat           int64  // чат, где просили и где идёт работа
-	Goal           string // цель одной строкой
-	State          string // AssignActive, …
-	StepTries      int    // ходов на текущем шаге без его итога
-	Question       string // что спросили у человека, пока ждём
-	WaitSince      string // с какого времени ждём человека
-	WaitMsg        int64  // последнее сообщение в переписке, когда начали ждать: ответ — то, что новее
-	WaitSecrets    string // каких секретов ждём, через запятую
-	WakeAt         string // человек отложил: в это время поручение само вернётся в работу
-	Summary        string // итог закрытого
-	Tracker        string // сервер MCP трекера задач
-	TrackerTask    string // номер задачи в трекере
-	TrackerPending int64  // вызов создания или закрытия, ждущий кнопки
-	TrackerProject string // проект трекера, названный в плане
-	Turns          int    // ходов ядра всего
-	Since          string // с какого времени поручение идёт само: срок считается от него, ответ человека сдвигает
-	LastTurn       string
-	Created        string
-	Updated        string
-	Closed         string
-	Steps          []AssignStep
+	ID          int64
+	Chat        int64  // чат, где просили и где идёт работа
+	Goal        string // цель одной строкой
+	State       string // AssignActive, …
+	StepTries   int    // ходов на текущем шаге без его итога
+	Question    string // что спросили у человека, пока ждём
+	WaitSince   string // с какого времени ждём человека
+	WaitMsg     int64  // последнее сообщение в переписке, когда начали ждать: ответ — то, что новее
+	WaitSecrets string // каких секретов ждём, через запятую
+	WakeAt      string // человек отложил: в это время поручение само вернётся в работу
+	Summary     string // итог закрытого
+	Turns       int    // ходов ядра всего
+	Since       string // с какого времени поручение идёт само: срок считается от него, ответ человека сдвигает
+	LastTurn    string
+	Created     string
+	Updated     string
+	Closed      string
+	Steps       []AssignStep
 }
 
 type AssignStep struct {
@@ -101,6 +97,9 @@ func (s *Store) migrateAssignments() error {
 			wait_secrets    TEXT NOT NULL DEFAULT '',
 			wake_at         TEXT NOT NULL DEFAULT '',
 			summary         TEXT NOT NULL DEFAULT '',
+			-- tracker*: зеркало поручения в трекере, снято 20 декабря 2026
+			-- (задачи живут только в Сёме); колонки остались без писателей,
+			-- чтобы старые копии базы восстанавливались без оговорок
 			tracker         TEXT NOT NULL DEFAULT '',
 			tracker_task    TEXT NOT NULL DEFAULT '',
 			tracker_pending INTEGER NOT NULL DEFAULT 0,
@@ -142,12 +141,12 @@ func (s *Store) migrateAssignments() error {
 }
 
 const assignCols = `id, chat, goal, state, step_tries, question, wait_since, wait_msg, wait_secrets, wake_at, summary,
-	tracker, tracker_task, tracker_pending, tracker_project, turns, since, last_turn, created, updated, closed`
+	turns, since, last_turn, created, updated, closed`
 
 func scanAssignment(row interface{ Scan(...any) error }) (*Assignment, error) {
 	var a Assignment
 	err := row.Scan(&a.ID, &a.Chat, &a.Goal, &a.State, &a.StepTries, &a.Question, &a.WaitSince, &a.WaitMsg, &a.WaitSecrets, &a.WakeAt,
-		&a.Summary, &a.Tracker, &a.TrackerTask, &a.TrackerPending, &a.TrackerProject, &a.Turns, &a.Since, &a.LastTurn,
+		&a.Summary, &a.Turns, &a.Since, &a.LastTurn,
 		&a.Created, &a.Updated, &a.Closed)
 	if err != nil {
 		return nil, err
@@ -184,8 +183,8 @@ func (s *Store) AddAssignment(a *Assignment, steps []string) (int64, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.Exec(`INSERT INTO assignments (chat, goal, state, tracker_task, tracker_project, since, created, updated)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, a.Chat, a.Goal, a.State, a.TrackerTask, a.TrackerProject, now, now, now)
+	res, err := tx.Exec(`INSERT INTO assignments (chat, goal, state, since, created, updated)
+		VALUES (?, ?, ?, ?, ?, ?)`, a.Chat, a.Goal, a.State, now, now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -271,26 +270,14 @@ func (s *Store) Assignments(limit int, states ...string) ([]Assignment, error) {
 	return out, nil
 }
 
-// AssignmentByTrackerPending — поручение, чей вызов трекера ждёт кнопки.
-func (s *Store) AssignmentByTrackerPending(pending int64) (*Assignment, bool) {
-	if pending <= 0 {
-		return nil, false
-	}
-	var id int64
-	if err := s.db.QueryRow(`SELECT id FROM assignments WHERE tracker_pending = ?`, pending).Scan(&id); err != nil {
-		return nil, false
-	}
-	return s.Assignment(id)
-}
-
 // SaveAssignment — записывает поля поручения (шаги — своими методами).
 func (s *Store) SaveAssignment(a *Assignment) error {
 	a.Updated = time.Now().UTC().Format(time.RFC3339)
 	_, err := s.db.Exec(`UPDATE assignments SET goal = ?, state = ?, step_tries = ?, question = ?, wait_since = ?,
-		wait_msg = ?, wait_secrets = ?, wake_at = ?, summary = ?, tracker = ?, tracker_task = ?, tracker_pending = ?, tracker_project = ?,
+		wait_msg = ?, wait_secrets = ?, wake_at = ?, summary = ?,
 		turns = ?, since = ?, last_turn = ?, updated = ?, closed = ? WHERE id = ?`,
-		a.Goal, a.State, a.StepTries, a.Question, a.WaitSince, a.WaitMsg, a.WaitSecrets, a.WakeAt, a.Summary, a.Tracker, a.TrackerTask,
-		a.TrackerPending, a.TrackerProject, a.Turns, a.Since, a.LastTurn, a.Updated, a.Closed, a.ID)
+		a.Goal, a.State, a.StepTries, a.Question, a.WaitSince, a.WaitMsg, a.WaitSecrets, a.WakeAt, a.Summary,
+		a.Turns, a.Since, a.LastTurn, a.Updated, a.Closed, a.ID)
 	if err == nil {
 		s.touch(ScreenChat(a.Chat), ScreenTasks)
 	}
@@ -367,8 +354,8 @@ func (s *Store) touchAssignment(id int64) {
 	}
 }
 
-// ChatAwaitingApproval проверяет только действия самой ветки. Зеркало
-// поручения в трекере с chat=0 не задерживает шаги в других чатах.
+// ChatAwaitingApproval проверяет только действия самой ветки: вызов без
+// чата (chat=0) не задерживает шаги в других чатах.
 func (s *Store) ChatAwaitingApproval(chatID int64) (bool, error) {
 	var waiting bool
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM mcp_pending WHERE chat=? AND state='waiting')
