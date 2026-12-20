@@ -118,13 +118,13 @@ func TestIOSIconIsPNG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("не прочитан index.html: %v", err)
 	}
-	html := string(data)
+	html := string(prepare("index.html", data).raw)
 
 	if !strings.Contains(html, `<link rel="apple-touch-icon" href="/icon-180.png">`) {
 		t.Fatal("apple-touch-icon не на /icon-180.png")
 	}
 
-	if !strings.Contains(html, `<link rel="icon" href="/icon.svg" type="image/svg+xml">`) {
+	if !strings.Contains(html, `<link rel="icon" href="/favicon.svg?v=`+Build()+`" type="image/svg+xml" sizes="any">`) {
 		t.Fatal("иконка SVG не на месте")
 	}
 
@@ -189,9 +189,9 @@ func TestIconsServedAtManifestPaths(t *testing.T) {
 func TestSVGHashes(t *testing.T) {
 	// Хэши обновляются командой: make icons
 	wantHashes := map[string]string{
-		"icon.svg":          "70e373b2e19c67a71883ee5e51408c30f3cc3780442466d9c6a8c2f6f7ab06e2",
-		"icon-maskable.svg": "9212a6a89bb584be27841d81c55bd5d9899247165e0a8076c31b7acafb102e0e",
-		"icon-badge.svg":    "847c1e3d81b9ef14380b30cb84e41bd6ed46ef9ff427053dc085c5e8f93f140c",
+		"icon.svg":          "5c0aa57501962b894a98b6170518dfb803946ec741355e3b8bc50fffdc1bd0c7",
+		"icon-maskable.svg": "3b6dd023d9715e5b01ad6b504a8513e81c2ff829cca65a87b81b189faf6eb993",
+		"icon-badge.svg":    "b9be32c2c8da3c3fd2d24dfe87927149b91c789d45428ef3d7dbd4a25eb696a2",
 	}
 
 	for name, want := range wantHashes {

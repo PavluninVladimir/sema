@@ -539,7 +539,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 // ---- страница входа ----
 
-const loginPage = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Сёма — вход</title>
+var loginPage = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Сёма — вход</title>
+` + web.IconLinks() + `
 <style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;background:#F7F6F4;color:#1D1D1F;display:flex;min-height:100vh;align-items:center;justify-content:center}
 .card{width:360px;display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center}
 h1{font-size:22px;margin:0}.meta{font-size:12px;color:rgba(60,60,67,.6)}
@@ -548,7 +549,7 @@ button.plain{background:#fff;color:#1D1D1F;border:1px solid rgba(0,0,0,.15)}
 input{width:100%;box-sizing:border-box;height:36px;border:1px solid rgba(0,0,0,.15);border-radius:8px;padding:0 10px;font-size:14px}
 .note{font-size:12px;color:#1D1D1F;background:rgba(255,188,46,.18);border-radius:8px;padding:10px 12px;line-height:1.5}
 .err{font-size:12px;color:#C4271C}.ok{font-size:14px;color:#1E7A32;font-weight:600}</style></head><body>
-<div class="card"><img src="/icon.svg" alt="" width="56" height="56"><h1>Сёма</h1><div class="meta" id="rp"></div>
+<div class="card"><img src="/icon.svg?v=` + web.Build() + `" alt="" width="56" height="56"><h1>Сёма</h1><div class="meta" id="rp"></div>
 <div id="login"><button id="go">Войти с passkey</button></div>
 <div id="reg" style="display:none;width:100%;flex-direction:column;gap:8px"><input id="name" placeholder="Название ключа, например MacBook"><button id="mk" class="plain">Завести passkey</button></div>
 <div id="hint" class="note" style="display:none;width:100%;box-sizing:border-box"></div>
