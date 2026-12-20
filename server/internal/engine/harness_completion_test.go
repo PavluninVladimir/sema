@@ -65,10 +65,6 @@ func TestHarnessUnknownStep(t *testing.T) {
 func harnessFixture(t *testing.T, answers ...string) *mcpChatFix {
 	t.Helper()
 	e, st := newTestEngine(t, "", nil)
-	// Зеркало поручения в трекере не относится к действию самого шага.
-	if err := st.SetSetting(assignTrackerKey, ""); err != nil {
-		t.Fatal(err)
-	}
 	if err := st.SaveMCPServer(&store.MCPServer{
 		Name: "planner", URL: "https://planner.example.org/mcp", Enabled: true, Chat: true,
 		Class: store.ClassPlain, State: "ok", Tools: []string{"task_create"}, ToolInfo: []store.MCPTool{{Name: "task_create"}},
@@ -136,21 +132,6 @@ func TestHarnessPaused(t *testing.T) {
 	f.ask(t, "Что со статусом?")
 	if a = f.assignment(t); a.State != store.AssignPaused || stepStates(a) != "1:todo" {
 		t.Fatalf("ответ закрыл поручение на паузе, состояние %s", a.State)
-	}
-}
-
-func TestHarnessTrackerApprovalIsSeparate(t *testing.T) {
-	f := harnessFixture(t, "```sema-plan\nцель: выбрать имя\n1. Предложить одно имя\n```", "```sema-done:Пример\n```")
-	if err := f.st.SetSetting(assignTrackerKey, "planner"); err != nil {
-		t.Fatal(err)
-	}
-	f.ask(t, "Предложи имя")
-	if a := f.assignment(t); a.TrackerPending == 0 {
-		t.Fatal("нет отдельной карточки трекера")
-	}
-	f.pass(t)
-	if a := f.assignment(t); a.State != store.AssignDone || a.Summary != "Пример" {
-		t.Fatalf("зеркало трекера помешало закрыть поручение, состояние %s", a.State)
 	}
 }
 

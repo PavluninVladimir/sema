@@ -232,16 +232,6 @@ func (s *Server) workText(key string) string {
 		return strconv.FormatBool(s.eng.PprofOn())
 	case "http.redirect_tls":
 		return strconv.FormatBool(s.eng.RedirectTLS())
-	case "assign.tracker":
-		return lim.Tracker
-	case "assign.tracker_project":
-		return lim.TrackerProj
-	case "assign.tracker_create_tool":
-		return lim.CreateTool
-	case "assign.tracker_done_tool":
-		return lim.DoneTool
-	case "assign.tracker_cancel_tool":
-		return lim.CancelTool
 	}
 	return strconv.Itoa(s.workValue(key))
 }

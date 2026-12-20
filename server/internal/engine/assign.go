@@ -33,24 +33,16 @@ import (
 const (
 	WorkerAssign = "assignments"
 
-	assignConfirmKey       = "assign.confirm"             // начинать поручение только кнопкой «Начать»
-	assignMaxStepsKey      = "assign.max_steps"           // шагов в плане не больше
-	assignStepTurnsKey     = "assign.step_turns"          // ходов на шаг без его итога, потом — человеку
-	assignDaysKey          = "assign.days"                // сколько дней поручение идёт само
-	assignTrackerKey       = "assign.tracker"             // сервер MCP трекера: auto, имя или пусто
-	assignTrackerProjKey   = "assign.tracker_project"     // проект трекера для новых задач
-	assignTrackerCreateKey = "assign.tracker_create_tool" // инструмент создания задачи
-	assignTrackerDoneKey   = "assign.tracker_done_tool"   // инструмент «задача сделана»
-	assignTrackerCancelKey = "assign.tracker_cancel_tool" // инструмент «задача отменена»
-
-	assignTrackerAuto = "auto"
+	assignConfirmKey   = "assign.confirm"    // начинать поручение только кнопкой «Начать»
+	assignMaxStepsKey  = "assign.max_steps"  // шагов в плане не больше
+	assignStepTurnsKey = "assign.step_turns" // ходов на шаг без его итога, потом — человеку
+	assignDaysKey      = "assign.days"       // сколько дней поручение идёт само
 )
 
 var (
 	planBlock = regexp.MustCompile("(?s)```sema-plan[^\n]*\n(.*?)```")
 	stepBlock = regexp.MustCompile("(?s)```sema-step:?[ \t]*([^\\s`]*)[ \t]*([^\n`]*)\n?(.*?)```")
 	stepLine  = regexp.MustCompile(`^\s*(?:\d+[.)]|[-*•])\s+(.+)$`)
-	trackerID = regexp.MustCompile(`"id"\s*:\s*"([^"]+)"`)
 )
 
 // AssignCard — карточка поручения в переписке. Рисуется по базе: в
@@ -79,37 +71,31 @@ func assignTurnOf(ctx context.Context) *assignTurnState {
 // AssignLimits — настройки поручений так, как их читает движок; экран
 // показывает то же самое.
 type AssignLimits struct {
-	Confirm              bool
-	MaxSteps, StepTurns  int
-	Days                 int
-	Tracker, TrackerProj string
-	CreateTool, DoneTool string
-	CancelTool           string
+	Confirm             bool
+	MaxSteps, StepTurns int
+	Days                int
 }
 
 func (e *Engine) AssignLimits() AssignLimits {
 	return AssignLimits{
-		Confirm:     e.store.SettingFlag(assignConfirmDef),
-		MaxSteps:    e.store.SettingInt(assignMaxStepsDef),
-		StepTurns:   e.store.SettingInt(assignStepTurnsDef),
-		Days:        e.store.SettingInt(assignDaysDef),
-		Tracker:     e.store.SettingText(assignTrackerDef),
-		TrackerProj: e.store.SettingText(assignTrackerProjDef),
-		CreateTool:  e.store.SettingText(assignTrackerCreateDef),
-		DoneTool:    e.store.SettingText(assignTrackerDoneDef),
-		CancelTool:  e.store.SettingText(assignTrackerCancelDef),
+		Confirm:   e.store.SettingFlag(assignConfirmDef),
+		MaxSteps:  e.store.SettingInt(assignMaxStepsDef),
+		StepTurns: e.store.SettingInt(assignStepTurnsDef),
+		Days:      e.store.SettingInt(assignDaysDef),
 	}
 }
 
 // ---- план ----
 
 type assignPlan struct {
-	goal, project, task string
-	steps               []string
+	goal  string
+	steps []string
 }
 
-// parsePlan — блок плана: «цель: …», пронумерованные шаги, необязательные
-// «проект: …» (проект трекера) и «задача: …» (уже заведённая задача).
+// parsePlan — блок плана: «цель: …» и пронумерованные шаги. Строки
+// «проект: …» и «задача: …» остались от зеркала в трекере (снято 20 декабря
+// 2026): модель по привычке может их написать, и они не должны стать целью
+// или шагом.
 func parsePlan(body string) assignPlan {
 	var p assignPlan
 	var loose []string
@@ -125,17 +111,10 @@ func parsePlan(body string) assignPlan {
 			p.goal = v
 			continue
 		}
-		if v, ok := cutLabel(line, low, "проект", "project"); ok {
-			p.project = v
+		if _, ok := cutLabel(line, low, "проект", "project"); ok {
 			continue
 		}
-		if v, ok := cutLabel(line, low, "задача", "task"); ok {
-			// 11 октября 2026 модель написала «задача: 8» — номер своего же
-			// прошлого поручения, не трекера; зеркало в трекере не завелось,
-			// а «сделано» ушло бы на несуществующий номер
-			if !numericOnly(v) {
-				p.task = v
-			}
+		if _, ok := cutLabel(line, low, "задача", "task"); ok {
 			continue
 		}
 		if m := stepLine.FindStringSubmatch(line); m != nil {
@@ -254,16 +233,13 @@ func (e *Engine) takePlan(ctx context.Context, chatID int64, body string) {
 		log.Printf("поручение %d: план поправлен, шагов %d", a.ID, len(p.steps))
 		return
 	}
-	a := &store.Assignment{Chat: chatID, Goal: p.goal, TrackerTask: p.task, TrackerProject: p.project, State: store.AssignActive}
+	a := &store.Assignment{Chat: chatID, Goal: p.goal, State: store.AssignActive}
 	if e.store.SettingFlag(assignConfirmDef) {
 		a.State = store.AssignDraft
 	}
 	if _, err := e.store.AddAssignment(a, p.steps); err != nil {
 		log.Printf("чат %d: поручение не заведено: %v", chatID, err)
 		return
-	}
-	if full, ok := e.store.Assignment(a.ID); ok {
-		a = full // шаги — для заметки задачи в трекере
 	}
 	_ = e.saveToolCard(chatID, ToolCard{Title: "Поручение", Assign: &AssignCard{ID: a.ID}})
 	log.Printf("чат %d: заведено поручение %d «%s», шагов %d", chatID, a.ID, clip(a.Goal, 60), len(p.steps))
@@ -279,9 +255,6 @@ func (e *Engine) takePlan(ctx context.Context, chatID int64, body string) {
 		b.WriteString("Иду по шагам сам и пишу сюда, что сделано.")
 	}
 	e.assignTell(ctx, chatID, b.String(), true)
-	if a.State == store.AssignActive {
-		e.assignTrackerStart(ctx, a)
-	}
 }
 
 // takeStep — итог текущего шага: сделан, ждёт человека или не удался.
@@ -417,7 +390,7 @@ func (e *Engine) assignWait(ctx context.Context, a *store.Assignment, question, 
 }
 
 // closeAssignment — поручение закрыто: несделанные шаги пропущены, итог в
-// чат и в Telegram, задача в трекере отмечена.
+// чат и в Telegram.
 func (e *Engine) closeAssignment(ctx context.Context, a *store.Assignment, summary string) {
 	if !a.Open() {
 		return
@@ -440,7 +413,6 @@ func (e *Engine) closeAssignment(ctx context.Context, a *store.Assignment, summa
 	_ = e.saveToolCard(a.Chat, ToolCard{Title: "Поручение выполнено", Result: summary, Assign: &AssignCard{ID: a.ID, Kind: "done"}})
 	log.Printf("поручение %d закрыто: %s", a.ID, clip(summary, 120))
 	e.assignTell(ctx, a.Chat, "Поручение «"+a.Goal+"» выполнено: "+summary, false)
-	e.assignTrackerDone(ctx, a)
 }
 
 // ---- что видит модель ----
@@ -450,8 +422,6 @@ func assignHint() string {
 	return "Work that needs more than one answer (an integration module, several steps with a check on live data) " +
 		"is never promised for later. Reply with a plan block instead:\n" +
 		"```sema-plan\nцель: <one line>\n1. <step you can do yourself with blocks>\n2. <next step>\n```\n" +
-		"If the conversation already shows the id of a task tracker task for this work, add a line `задача: <its id>` — Sema then uses it instead of creating another one; " +
-		"never search the tracker for it and never make that a step: Sema mirrors the assignment to the tracker itself. " +
 		"Sema then works through the steps itself, one turn per step, and reports to the user. " +
 		"Steps are actions with blocks (search, a script with sema.web.page, sema-module, sema-mcp); " +
 		"a step that needs the user is a question. Passwords never go into the chat: a module gets them as named secrets.\n"
@@ -762,147 +732,10 @@ func (e *Engine) assignTell(ctx context.Context, chatID int64, text string, forc
 	_ = e.store.AddChatMsg(lane, "sent", text) // видно, что ушло хозяину
 }
 
-// ---- трекер ----
-
-// assignTrackerServer — сервер MCP, где поручение заводит задачу: из
-// настройки, а «auto» — первый открытый чату сервер с инструментом создания.
-func (e *Engine) assignTrackerServer() string {
-	want := strings.TrimSpace(e.store.SettingText(assignTrackerDef))
-	tool := strings.TrimSpace(e.store.SettingText(assignTrackerCreateDef))
-	if want == "" || tool == "" {
-		return ""
-	}
-	for _, m := range e.mcpChatServers() {
-		if want != assignTrackerAuto {
-			if strings.EqualFold(m.Name, want) {
-				return m.Name
-			}
-			continue
-		}
-		if !m.Chat {
-			continue
-		}
-		for _, t := range m.ToolInfo {
-			if t.Name == tool {
-				return m.Name
-			}
-		}
-	}
-	return ""
-}
-
-// assignTrackerStart — задача в трекере при старте. Вызов без чата: если он
-// ждёт кнопки, шаги поручения не стоят (ядро не ходит, пока в чате ждёт
-// кнопка), а номер задачи придёт после кнопки.
-func (e *Engine) assignTrackerStart(ctx context.Context, a *store.Assignment) {
-	server := e.assignTrackerServer()
-	if server == "" {
-		return
-	}
-	a.Tracker = server
-	if a.TrackerTask != "" {
-		_ = e.store.SaveAssignment(a)
-		return
-	}
-	args := map[string]any{"title": a.Goal, "note": assignPlanText(a)}
-	if proj := firstNonEmpty(a.TrackerProject, e.store.SettingText(assignTrackerProjDef)); strings.TrimSpace(proj) != "" {
-		args["projectId"] = strings.TrimSpace(proj)
-	}
-	res := e.RequestMCPFrom(ctx, MCPOrigin{Who: fmt.Sprintf("поручение #%d", a.ID)}, server,
-		e.store.SettingText(assignTrackerCreateDef), args)
-	switch {
-	case res.PendingID > 0:
-		a.TrackerPending = res.PendingID
-	case res.Err != "":
-		log.Printf("поручение %d: задача в трекере не заведена: %s", a.ID, res.Err)
-	default:
-		a.TrackerTask = trackerTaskID(res.Text)
-	}
-	_ = e.store.SaveAssignment(a)
-}
-
-// assignTrackerDone — задача в трекере сделана. Номера ещё нет (создание
-// ждёт кнопки) — отметим после неё.
-func (e *Engine) assignTrackerDone(ctx context.Context, a *store.Assignment) {
-	if a.Tracker == "" || a.TrackerTask == "" {
-		return
-	}
-	res := e.RequestMCPFrom(ctx, MCPOrigin{Who: fmt.Sprintf("поручение #%d", a.ID)}, a.Tracker,
-		e.store.SettingText(assignTrackerDoneDef), map[string]any{"id": a.TrackerTask})
-	if res.PendingID > 0 {
-		a.TrackerPending = res.PendingID
-		_ = e.store.SaveAssignment(a)
-	} else if res.Err != "" {
-		log.Printf("поручение %d: задача в трекере не отмечена: %s", a.ID, res.Err)
-	}
-}
-
-// assignTrackerApproved — человек нажал кнопку у вызова трекера: номер
-// созданной задачи забираем из ответа, а если поручение тем временем
-// закрылось — отмечаем задачу сделанной.
-func (e *Engine) assignTrackerApproved(ctx context.Context, pending int64, text string) {
-	a, ok := e.store.AssignmentByTrackerPending(pending)
-	if !ok {
-		return
-	}
-	a.TrackerPending = 0
-	created := a.TrackerTask == ""
-	if created {
-		a.TrackerTask = trackerTaskID(text)
-	}
-	_ = e.store.SaveAssignment(a)
-	if created && !a.Open() {
-		e.assignTrackerDone(ctx, a)
-	}
-}
-
-// assignTrackerCancel — поручение отменено, и зеркало в трекере тоже
-// отменяется, а не висит открытым: 11 октября 2026 два снятых поручения
-// оставили в Planner незакрытые задачи. Инструмент пустой — трекер
-// отмены не знает, ничего не шлём.
-func (e *Engine) assignTrackerCancel(ctx context.Context, a *store.Assignment) {
-	tool := strings.TrimSpace(e.store.SettingText(assignTrackerCancelDef))
-	if a.Tracker == "" || a.TrackerTask == "" || tool == "" {
-		return
-	}
-	res := e.RequestMCPFrom(ctx, MCPOrigin{Who: fmt.Sprintf("поручение #%d", a.ID)}, a.Tracker,
-		tool, map[string]any{"id": a.TrackerTask})
-	if res.PendingID > 0 {
-		a.TrackerPending = res.PendingID
-		_ = e.store.SaveAssignment(a)
-	} else if res.Err != "" {
-		log.Printf("поручение %d: задача в трекере не отменена: %s", a.ID, res.Err)
-	}
-}
-
-// numericOnly — строка из одних цифр: так выглядит номер поручения Сёмы,
-// а не задачи трекера.
-func numericOnly(s string) bool {
-	s = strings.TrimSpace(s)
-	return s != "" && strings.Trim(s, "0123456789") == ""
-}
-
-func trackerTaskID(text string) string {
-	if m := trackerID.FindStringSubmatch(text); m != nil {
-		return m[1]
-	}
-	return ""
-}
-
-// assignPlanText — план строками для заметки задачи в трекере.
-func assignPlanText(a *store.Assignment) string {
-	var b strings.Builder
-	for _, st := range a.Steps {
-		fmt.Fprintf(&b, "%d. %s\n", st.N, st.Text)
-	}
-	return strings.TrimSpace(b.String())
-}
-
 // ---- действия человека ----
 
 // reopenAssignment — закрытое поручение снова в работе: шаг, который его
-// закрыл, и пропущенные — несделанные, отметка задачи в трекере, ждущая
-// кнопки, отклоняется (её просило само поручение).
+// закрыл, и пропущенные — несделанные.
 func (e *Engine) reopenAssignment(ctx context.Context, a *store.Assignment) (string, error) {
 	if a.Open() {
 		return "Поручение и так идёт.", nil
@@ -917,13 +750,6 @@ func (e *Engine) reopenAssignment(ctx context.Context, a *store.Assignment) (str
 		if st.State == store.StepSkipped || (st.State == store.StepDone && st.N == last && a.State == store.AssignDone) {
 			_ = e.store.ReopenAssignStep(a.ID, st.N)
 		}
-	}
-	if a.TrackerPending > 0 {
-		if p, ok := e.store.MCPPendingByID(a.TrackerPending); ok && p.State == "waiting" &&
-			p.Tool == e.store.SettingText(assignTrackerDoneDef) {
-			_, _ = e.ApproveMCP(ctx, a.TrackerPending, false)
-		}
-		a.TrackerPending = 0
 	}
 	a.State, a.Summary, a.Closed, a.StepTries = store.AssignActive, "", "", 0
 	a.Since = time.Now().UTC().Format(time.RFC3339)
@@ -952,7 +778,6 @@ func (e *Engine) AssignmentAction(ctx context.Context, id int64, act string) (st
 		}
 		a.State = store.AssignActive
 		_ = e.store.SaveAssignment(a)
-		e.assignTrackerStart(ctx, a)
 		return "Поручение начато: Сёма пойдёт по шагам сам.", nil
 	case "pause":
 		a.State = store.AssignPaused
@@ -967,7 +792,6 @@ func (e *Engine) AssignmentAction(ctx context.Context, id int64, act string) (st
 		a.State = store.AssignCancelled
 		a.Closed = time.Now().UTC().Format(time.RFC3339)
 		_ = e.store.SaveAssignment(a)
-		e.assignTrackerCancel(ctx, a)
 		_ = e.saveToolCard(a.Chat, ToolCard{Title: "Поручение отменено", Result: a.Goal, Assign: &AssignCard{ID: a.ID, Kind: "done"}})
 		return "Поручение отменено.", nil
 	}

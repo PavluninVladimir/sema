@@ -153,7 +153,7 @@ func (e *Engine) StopChat(chatID int64) {
 	e.Changed(store.ScreenChat(chatID))
 }
 
-// Thinking — думает ли Сёма над ответом и что уже успела написать.
+// Thinking — думает ли Сёма над ответом и что уже успел написать.
 func (e *Engine) Thinking(chatID int64) (bool, string) {
 	e.thinkingMu.Lock()
 	defer e.thinkingMu.Unlock()
@@ -713,7 +713,7 @@ func (e *Engine) finishWithScripts(ctx context.Context, chatID int64, p llm.Prov
 		beforeAssign := strings.TrimSpace(answer)
 		answer = e.findAssignBlocks(ctx, chatID, answer)
 		if strings.TrimSpace(answer) != beforeAssign {
-			outward = true // поручение заводит задачу в трекере само
+			outward = true // план и итог шага стали карточкой поручения
 		}
 		answer = e.findDone(ctx, chatID, answer)
 		answer = e.findMemoryBlocks(ctx, chatID, answer)
