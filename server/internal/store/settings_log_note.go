@@ -289,6 +289,10 @@ var noteSpecs = map[string]*noteSpec{
 			"collect_attention": fIgnore,
 			"collect":           fMap("что собирать", 'n'),
 			"outbound":          fTri("доступ облачной модели", "открыт облачной модели", "закрыт облачной модели"),
+			"ews_url":           fText("адрес EWS", 'm'),
+			"ews_auth":          fText("вход в Exchange", 'm').values(map[string]string{"ntlm": "NTLM", "basic": "Basic"}),
+			"ews_ca":            fText("корневой сертификат", 'm'),
+			"login_refused":     fIgnore, // отпечаток отказа во входе: ставит и снимает Сёма
 			"connected":         fIgnore, // когда последний раз удался вход
 			"last_err":          fIgnore,
 			"Tasks":             fIgnore,
@@ -305,6 +309,10 @@ var noteSpecs = map[string]*noteSpec{
 			"password": fSecret("пароль"),
 			"host":     fText("сервер", 'm'),
 			"port":     fNum("порт", 'm', ""),
+			"kind":     fText("вид ящика", 'm').values(map[string]string{"ews": "Exchange своего сервера"}),
+			"ews_url":  fText("адрес EWS", 'm'),
+			"ews_auth": fText("вход в Exchange", 'm').values(map[string]string{"ntlm": "NTLM", "basic": "Basic"}),
+			"login":    fBare("логин домена", 'm'),
 		},
 	},
 }

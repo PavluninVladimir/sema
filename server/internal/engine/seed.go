@@ -34,9 +34,14 @@ func (e *Engine) importSeed(conf *config.Config) {
 			switch acct.Auth {
 			case "gmail":
 				c.Auth = store.AuthGoogle
+			case config.AuthEWS:
+				c.Auth = store.AuthEWS
 			default:
 				c.Auth = store.AuthAppPassword
 			}
+		}
+		if c.Auth == store.AuthEWS && c.EWSURL == "" {
+			c.EWSURL, c.EWSAuth, c.EWSCA = acct.EWSURL, acct.EWSAuth, acct.EWSCA
 		}
 		if c.Host == "" {
 			c.Host = acct.IMAPHost

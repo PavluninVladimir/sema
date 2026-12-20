@@ -12,7 +12,7 @@ import (
 
 type Mail struct {
 	Name             string `yaml:"name"`     // имя ящика в UI (по умолчанию = username)
-	Auth             string `yaml:"auth"`     // "password" (по умолчанию) | "gmail" (OAuth)
+	Auth             string `yaml:"auth"`     // "password" (по умолчанию) | "gmail" (OAuth) | "ews" (Exchange своего сервера)
 	Backfill         string `yaml:"backfill"` // "full" — фоновый разбор всего ящика
 	IMAPHost         string `yaml:"imap_host"`
 	IMAPPort         int    `yaml:"imap_port"`
@@ -23,7 +23,16 @@ type Mail struct {
 	FetchWindowDays  int    `yaml:"fetch_window_days"`
 	JunkRetentionDay int    `yaml:"junk_retention_days"`
 	Google           Google `yaml:"google"`
+
+	// Exchange своего сервера (auth: ews): почта идёт по EWS через
+	// переходник в mail/ews. Логин — Username, пароль — Password.
+	EWSURL  string `yaml:"ews_url"`  // https://<сервер>/EWS/Exchange.asmx
+	EWSAuth string `yaml:"ews_auth"` // ntlm (по умолчанию) | basic
+	EWSCA   string `yaml:"ews_ca"`   // PEM корневого сертификата, если сервер самоподписанный
 }
+
+// AuthEWS — способ входа «Exchange своего сервера».
+const AuthEWS = "ews"
 
 // Google — OAuth-клиент типа Desktop из Google Cloud Console
 // (APIs & Services → Credentials → Create OAuth client ID → Desktop app).

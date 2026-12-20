@@ -30,6 +30,19 @@ func (e *Engine) Accounts() []config.Mail {
 		return out
 	}
 	for _, a := range dbAccounts {
+		if a.Kind == store.AccountKindEWS {
+			login := a.Login
+			if login == "" {
+				login = a.Email
+			}
+			out = append(out, config.Mail{
+				Name: a.Name, Auth: config.AuthEWS, EWSURL: a.EWSURL, EWSAuth: a.EWSAuth,
+				Username: login, Password: a.Password,
+				FetchWindowDays:  e.conf.Mail.FetchWindowDays,
+				JunkRetentionDay: e.conf.Mail.JunkRetentionDay,
+			})
+			continue
+		}
 		out = append(out, config.Mail{
 			Name:             a.Name,
 			Auth:             "password",
@@ -54,7 +67,13 @@ func (e *Engine) accountByName(name string) (config.Mail, bool) {
 }
 
 // dialAccount открывает IMAP-сеанс для ящика (OAuth — только у основного).
+// Ящик Exchange своего сервера идёт через переходник EWS (mail_ews.go):
+// это единственное место, где задачи почты входят в ящик, и здесь же
+// держится правило «отказ во входе не повторяется сам».
 func (e *Engine) dialAccount(acct config.Mail) (*mail.Session, error) {
+	if e.isEWS(acct) {
+		return e.dialEWS(acct.Name)
+	}
 	tokens := mail.TokenSource(nil)
 	if acct.Auth == "gmail" && acct.Name == e.conf.Mail.Name {
 		tokens = e.tokens
@@ -120,5 +139,9 @@ func (e *Engine) RemoveAccount(email string) error {
 			out = append(out, a)
 		}
 	}
-	return e.store.SaveAccounts(out)
+	if err := e.store.SaveAccounts(out); err != nil {
+		return err
+	}
+	// номера писем Exchange ящику больше не нужны
+	return e.store.EWSForget(email)
 }

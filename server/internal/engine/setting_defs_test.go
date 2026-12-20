@@ -163,6 +163,7 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		store.WebHSTSDays.Key: func() string { return strconv.Itoa(int(st.SettingInt(store.WebHSTSDays))) },
 		NotifyCounterAllKey:   func() string { return flagString(e.NotifyCounterAll()) },
 		OwnAliasesKey:         func() string { return st.SettingText(ownAliasesDef) },
+		MailEWSCacheMB:        func() string { return strconv.Itoa(e.EWSCacheMB()) },
 	}
 	seen := map[string]bool{}
 	for _, def := range store.SettingDefs() {

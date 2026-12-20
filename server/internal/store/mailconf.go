@@ -13,6 +13,13 @@ const (
 	AuthAppPassword = "app_password" // пароль приложения, хост из пресета
 	AuthIMAP        = "imap"         // свой сервер: хост, порт, логин, пароль
 	AuthExchange    = "exchange"     // OAuth Microsoft: + tenant
+	AuthEWS         = "ews"          // Exchange своего сервера: адрес EWS, логин домена, пароль
+)
+
+// Способы входа в Exchange своего сервера.
+const (
+	EWSAuthNTLM  = "ntlm"  // по умолчанию: так входит Outlook в домене
+	EWSAuthBasic = "basic" // если сервер принимает только его
 )
 
 type MailConf struct {
@@ -32,6 +39,18 @@ type MailConf struct {
 	SMTPUser     string `json:"smtp_user,omitempty"`
 	SMTPSecret   string `json:"smtp_secret,omitempty"`
 	SMTPStartTLS bool   `json:"smtp_starttls,omitempty"`
+
+	// Exchange своего сервера (AuthEWS). Логин — Username («ДОМЕН\имя»
+	// или адрес), пароль — Password; хост и порт IMAP не нужны.
+	EWSURL  string `json:"ews_url,omitempty"`  // https://<сервер>/EWS/Exchange.asmx
+	EWSAuth string `json:"ews_auth,omitempty"` // ntlm | basic
+	EWSCA   string `json:"ews_ca,omitempty"`   // путь к PEM корневого сертификата
+	// LoginRefused — отпечаток адреса, логина и пароля, на которые Exchange
+	// ответил отказом. С тем же отпечатком Сёма больше не входит сам:
+	// задачи почты стучатся раз в минуту, и устаревший пароль заблокировал
+	// бы доменную учётку за час. Снимает отпечаток новый пароль или
+	// «Проверить подключение».
+	LoginRefused string `json:"login_refused,omitempty"`
 
 	Archive string   `json:"archive"` // папка, в которую складываем разобранное
 	Junk    string   `json:"junk"`    // папка спама

@@ -35,10 +35,30 @@ var authTitles = map[string]string{
 	store.AuthGoogle:      "Google OAuth",
 	store.AuthAppPassword: "Пароль приложения",
 	store.AuthIMAP:        "Обычный IMAP-пароль",
-	store.AuthExchange:    "Exchange / Office 365",
+	store.AuthExchange:    "Office 365 (OAuth)",
+	store.AuthEWS:         "Exchange своего сервера (EWS)",
 }
 
-var authOrder = []string{store.AuthGoogle, store.AuthAppPassword, store.AuthIMAP, store.AuthExchange}
+var authOrder = []string{store.AuthGoogle, store.AuthAppPassword, store.AuthIMAP, store.AuthExchange, store.AuthEWS}
+
+// ewsAuthTitles — способы входа в Exchange своего сервера.
+var ewsAuthTitles = map[string]string{store.EWSAuthNTLM: "NTLM", store.EWSAuthBasic: "Basic"}
+
+func ewsAuthTitle(auth string) string {
+	if t, ok := ewsAuthTitles[auth]; ok {
+		return t
+	}
+	return ewsAuthTitles[store.EWSAuthNTLM]
+}
+
+func ewsAuthByTitle(title string) string {
+	for k, v := range ewsAuthTitles {
+		if strings.EqualFold(v, title) || k == title {
+			return k
+		}
+	}
+	return store.EWSAuthNTLM
+}
 
 func authTitle(auth string) string {
 	if t, ok := authTitles[auth]; ok {
@@ -530,7 +550,14 @@ func (s *Server) mailCommonTab(add func(Component), accounts []config.Mail) {
 				"«письмо старше 15 дней». Стирается только с почтового сервера — у Сёмы копия остаётся навсегда, " +
 				"письма из его архива не удаляются никогда. Папка чистится по одному дню за проход. " +
 				"Свой срок у ящика — на его вкладке «Хранение»",
-		}},
+		},
+			// ящики Exchange своего сервера: письмо целиком качается по EWS, и
+			// без памяти сеанса разбор тела и вложений брал бы его дважды
+			rare(s.settingField(engine.MailEWSCacheMB, "ews_cache_mb",
+				"Память сеанса Exchange",
+				"сколько писем ящика Exchange своего сервера держать в памяти за один сеанс, чтобы тело и вложения "+
+					"одного письма не качались по два раза. Больше — меньше обращений к Exchange, но больше памяти Сёмы", "МБ")),
+		},
 		Submit: &Action{Action: "save_automation", Label: "Сохранить"}}}})
 	// свои адреса кроме ящиков: письмо от них не «ждёт ответа» (ux-audit-fixes 7.7)
 	add(Component{Type: "section", ID: "общее-свои-раздел", Title: "Ваши адреса", Children: []Component{{

@@ -17,7 +17,14 @@ import "github.com/PavluninVladimir/sema/server/internal/store"
 
 const sshConfirmTimeoutKey = "ssh.confirm_timeout_s"
 
+// MailEWSCacheMB — сколько мегабайт писем Exchange сеанс держит в памяти,
+// чтобы тело и вложения одного письма не качались дважды.
+const MailEWSCacheMB = "mail.ews_cache_mb"
+
 var (
+	// ---- почта Exchange (mail_ews.go) ----
+	mailEWSCacheDef = store.DefPositive(MailEWSCacheMB, 32, 1, 1024)
+
 	// ---- серверы MCP в чате (mcp_chat.go, mcp_error.go, mcp_retry.go) ----
 	mcpChatCharsDef     = store.DefPositive(mcpChatCharsKey, 8000, 500, 100000)
 	mcpChatCallsDef     = store.DefPositive(mcpChatCallsKey, 3, 1, 10)

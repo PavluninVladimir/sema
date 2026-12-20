@@ -55,7 +55,8 @@ func (e *Engine) backfillFrom(ctx context.Context, sess backfillMailbox, process
 		return 0, fmt.Errorf("IMAP не вернул UIDVALIDITY для «Входящих»")
 	}
 	account := e.conf.Mail
-	address := fmt.Sprintf("%s\x00%s\x00%s\x00%d", account.Name, account.Username, account.IMAPHost, account.IMAPPort)
+	// у ящика Exchange своего сервера IMAP-хоста нет: сервер — адрес EWS
+	address := fmt.Sprintf("%s\x00%s\x00%s\x00%d", account.Name, account.Username, account.IMAPHost+account.EWSURL, account.IMAPPort)
 	key := fmt.Sprintf("mail.backfill.inbox.%x", sha256.Sum256([]byte(address)))
 	var progress backfillCheckpoint
 	raw := e.store.Setting(key, "")
