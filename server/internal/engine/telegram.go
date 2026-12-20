@@ -509,7 +509,11 @@ func (e *Engine) tgSendChecked(ctx context.Context, account string, chatID int64
 	// адрес не всегда совпадает с чатом: ответ под постом уходит в
 	// группу обсуждения, ответом на копию поста
 	id, access, kind, addrTopic := e.tgAddr(c)
-	if err := cl.Send(ctx, id, access, kind, addrTopic, text); err != nil {
+	var via tgSender = cl
+	if e.tgSendVia != nil {
+		via = e.tgSendVia
+	}
+	if err := via.SendWithID(ctx, tg.Peer{ID: id, Access: access, Kind: kind, Topic: addrTopic}, tg.RandomID(), text); err != nil {
 		return err
 	}
 	log.Printf("telegram: отправлено в «%s» (%d знаков)", tgWho(c), len([]rune(text)))
