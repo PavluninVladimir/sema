@@ -3278,6 +3278,12 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 /* Неделя и месяц. На телефоне вкладки и действия остаются видны целиком. */
 @media (max-width: 720px) {
   #screen:is([data-screen="calendar"], [data-screen^="calendar:week"], [data-screen^="calendar:month"]) .header:has(.tabs-bar) {
+    /* Шестерёнка занимает место только у заголовка. Вкладки и действия
+       календаря расположены ниже и используют всю ширину своих рядов. */
+    &:has(> .centre-launch) {
+      padding-inline-end: var(--side-phone);
+      .heading { padding-inline-end: var(--centre-space); }
+    }
     .phone-bell { margin-block-start: -3px; }
     .label { line-height: 16px; }
     .tabs-bar { flex: 1 0 100%; }
@@ -3512,7 +3518,8 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 #screen > .header:has(> .centre-launch) {
   position: relative;
   --centre-side: 18px;
-  padding-inline-end: calc(var(--centre-side) + var(--control-h) + 8px);
+  --centre-space: calc(var(--control-h) + 8px);
+  padding-inline-end: calc(var(--centre-side) + var(--centre-space));
   min-block-size: calc(var(--control-h) + 12px);
 }
 #screen .centre-launch {
