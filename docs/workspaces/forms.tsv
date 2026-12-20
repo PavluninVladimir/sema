@@ -1,0 +1,55 @@
+Расположение	Функции (в порядке исходника)
+api/settings_agent.go	agentTabs, buildAgent, certDate, agentOverview, agentCapabilities
+api/settings_agent_new.go	buildAgentNew
+api/settings_agent_update.go	updateModeTitle, agentUpdateSection, agentUpdatePill, publishedText, agentUpdateActions
+api/settings_agents.go	parseAgentsAddr, buildAgents, agentLinksFor, agentLinks, holdWords, agentStatePill, agentTile, agentCaps, agentCaption, agentPrimary, acceptAgentFPAction, revokeAgentAction, forgetAgentAction, agentRow, agentsShelf, agentsTabs, agentsPhrase, buildAgentsSection, rootCard, agentsGateway, gatewayRow, emptyDash, agentRoleLabel, allowedForRole, hasCan, agentJournal, agentsLogFragment, agentLogRow, sortedNames
+api/settings_body.go	buildSettingsBody
+api/settings_bots.go	botPlatformTitle, botsListAddr, botScreenAddr, botTitle, botCaption, botBadge, buildMessengerBots, buildMessengerBotList, buildNewMessengerBot, buildMessengerBot, messengerBot, messengerBotActions, addMessengerBot, probeMessengerBot, applyBotCheck, botSettingsLink
+api/settings_categories.go	данные/константы
+api/settings_changes.go	changesFilter, buildSettingsChanges, changesTitle, changesEmpty, editValue, settingsChangesActions
+api/settings_handy.go	recentEdits, handySettings, pinnables, handyRow, namedEditRow, editShown
+api/settings_highlight.go	hlField, hlRow, hlSection, withHighlight, splitHighlight, asGuest, asPrefetch, viewerOpts
+api/settings_index.go	settingsIndex, scheduleIndexLocked, dropSettingsIndex, liveServer, indexStaleAfter, modelCardOf, rolesOf, buildSettingsIndex, section, screen, toolsFor, buildIndexDoc, add, entry, walk, rowTitle, formSubmit, form, row, table, clipHint, shownValue, formatValue, indexEntities, String
+api/settings_jev.go	buildMailClassifier, mailClassifierJev, jevMetricLine, formatJevUSD, parseJevUSD, saveJevPolicy
+api/settings_karkas.go	sections, settingsGroupAt, baseScreen, settingsSectionOf, sectionIndex, sectionMarks, settingsPanel, settingsFrame, tabScreen, splitSubtab, setSubtabs, entityAddr, splitEntity, entityFrame, entityActions
+api/settings_mail.go	authTitle, authByTitle, mailBoxTab, parseMailAddr, canonMailAddr, mailAccountByName, buildSettingsMail, buildMailSection, accountsList, mailCallout, accountsByPhrase, mailBoxesTab, mailShelf, storedMailboxes, loudFolders, mailRow, mailPrimary, mailRowPhrase, accountByMeta, firstRuneOfName, mailSpamTab, mailCommonTab, sendModeTitle, sendModeByTitle, purgedFromServer, dangerousRetention, purposeTitle, modeTitle, purposeByTitle, modeByTitle, titlesOf, authTitlesInOrder, splitTarget, secretHint, threeStates, parseThree, isVirtualFolder, realFolders, hasString, archiveHint, fetchTitle, fetchDays, portLine
+api/settings_mail_box.go	buildMailBox, mailBoxTabs, mailEntity, mailFetchDefault, mailModes, mailTasks, taskByMeta, mailboxFlagOn, flagTaskRow, mailConnectAction, mailConnection, mailDanger, mailSend, mailFoldersTab, archiveBroken, pointlessFolders, mailAttention, isSentFolder, foreignCaption, serverDecision, mailFolders, labelWhy, mailTargets, mailKeep
+api/settings_mail_new.go	mailPresetFor, buildMailNew, newMailbox
+api/settings_mail_sync.go	isMailSyncScreen, calendarMailAccount, supportsGoogleCalendar, buildMailSync
+api/settings_mcp.go	mcpDayAgo, mcpTile, mcpStatePill, mcpTrouble, mcpRulePhrase, mcpToolsPill, mcpRow, mcpMenu, mcpByPhrase, mcpShelf, buildMCPSection, mcpLimits, mcpLogFragment, mcpLogRow
+api/settings_mcp_new.go	buildMCPNew
+api/settings_mcp_server.go	mcpTabs, mcpLoginWords, mcpCaption, buildMCPServer, mcpOverview, mcpJournal
+api/settings_model.go	providerTile, modelCaption, yesNoBadge, buildModel, modelAlerts, modelAbilities, connectionWord, modelTrust, priceFields, priceOrigin, modelPrice, modelSpend, usageLine
+api/settings_models.go	parseModelsAddr, modelAddr, providerAddr, buildModels, modelsOwnSearch, buildModelsSection, peerRoles, modelsByPhrase, modelFindings, findingsOf, goneCards, noPriceByGroup, issuesTab, parseMark, looksLikeTime, firstN, modelsWithProvider, modelLabels, modelName, withProvider, modelsWithProviderList
+api/settings_models_list.go	modelMatches, groupCards, groupTitle, firstUpper, modelsListTab, modelsListTitle, lastModelResult, rolesPill, modelPills, modelRow, modelPhrase, roleLossWarning
+api/settings_models_roles.go	timeoutOptions, rolesTab, lastCheckLine, searchingCount, roleRowID, roleHighlight, roleRow, courtNote, setOfRole, roleMeaning, serviceRoles, drawingRow
+api/settings_names.go	pathWords, nameOf, noteName, nonEmpty, named, pick, byActionOnScreen, onScreen, splitSource, ruleName, ruleKindWord, pinnable
+api/settings_notify_channels.go	notifySourceOptions, sourcesChosen, sourcesFromChoice, sourcesWords, checkedParams, quietSpan, quietParam, channelKindWord, channelKindSaid, lastDelivery, channelPill, channelPhrase, channelRow, notifyLevelWord, buildNotifyChannels, buildNotifyChannelNew, saveNotifyChannel
+api/settings_overview.go	matchesWords, allSections, buildSettingsOverview, foundInSettings, sectionSearch, connections, accessEvents, overviewMail, overviewTelegram, overviewMAX, overviewTranslate, overviewNotifications, overviewModels, overviewSearch, overviewSkills, overviewLearning, overviewTools, overviewHosts, overviewAgents, lastSeen, overviewIntegrations, overviewStorages, overviewAccess, overviewSecrets, overviewWatch, overviewSent, settingsWords, overviewSettingsLog
+api/settings_phone_calls.go	buildPhoneCalls, phoneMode, phoneConnection, phoneDialFields, phoneStepLabel, phoneSteps, buildScheduledCalls, phoneCallRow, phoneActions, schedulePhoneCall, handlePhoneRecording
+api/settings_prices.go	kindTitle, kindByTitle, kindOptions, priceTokenRow, balanceRow, balanceForm, shortURL
+api/settings_provider.go	kindByAnyTitle, priced, noPrice, providerInfos, providersTab, providerRow, priceSummary, balanceSummary, providersFine, buildProvider, providerCaption, balanceLevel, providerKey, noKeyWhy, providerModels, providerPrices, priceStatusRow, priceWatchRow, providerBalance
+api/settings_provider_new.go	buildProviderNew
+api/settings_rare.go	foldRare, isDanger, takeRare, splitRareFields, rowsStyle, rareSection, rareStats, lowerFirst, fieldChanged, sameValue, truthy, rareFragment, filterRare, settingField, rare, settingDef, Error, saveSettings
+api/settings_release.go	buildReleaseSettings
+api/settings_root.go	buildSettingsGroup, settingsOverviewCatalog, catalogBlocks
+api/settings_saving.go	editsExisting, savingBar
+api/settings_search.go	normText, queryWords, hasWordPrefix, scoreEntry, find, groupSettings, entryValue, liveControl, settingResult, firstSentence, entityResult, searchBlocks
+api/settings_secret.go	secretTabs, secretCaption, buildSecret, buildMissingSecret, secretOverview, secretGrants, grantsMatrix, saveSecretValue
+api/settings_secret_new.go	buildSecretNew
+api/settings_secrets.go	parseSecretsAddr, buildSecrets, secretsGroups, secretsTabs, secretAsks, buildSecretsSection, secretsPhrase, secretsShelf, secretKindPill, secretTile, secretUsage, secretRow, secretOwnerAction, deleteSecretAction, secretConsumerScreen, foreignSecretRows, secretsCrypt, secretsJournal, secretLogRow
+api/settings_server.go	serverTabs, serverCaption, portOf, buildServer, sshKeyNames, serverOverview, containsString, autonomyExplain, autonomyUnavailable, serverAutonomy, timespanParam, saveHostAutonomy, saveHost, buildServerNew
+api/settings_servers.go	parseServersAddr, canonServersAddr, stayOnServers, buildServers, buildServersSection, hostTrouble, hostTile, hostAddr, hostWindowWord, hostPrimary, hostRow, waitingCount, serversShelf, pendingRows, mismatchRows, noRuleRows, autonomy, autonomyLimits, skillChoices, hostsByPhrase, shortFP, serversActions, parsePort, autonomyFromWord
+api/settings_servers_log.go	serversJournal, sshLogRow
+api/settings_servers_rules.go	rulesAddr, decodeTry, policyLevel, hostsWithoutRules, serverRules, serverKindWord, sshRuleActions
+api/settings_skill.go	skillCaption, buildSkill, buildSkillNew
+api/settings_skills.go	parseSkillsAddr, buildSkills, buildSkillsSection, skillUsers, skillSourceWord, skillBadges, skillRow, tokensRough, stayOnSkills, skillsActions, field, skillCardComponent
+api/settings_speech.go	modeOptions, modeLabel, modeKey, languageLabel, languageOptions, languageCode, speechFine
+api/settings_storage.go	storageCaption, buildStorage, storageProblem, vaultHas, storageCheckRow, storageFacts, mirrorName, storageParams, storageKeys, saveStorage, refuseMovedMirror
+api/settings_storage_new.go	buildStorageNew
+api/settings_storages.go	parseStoragesAddr, storageAddr, buildStorages, storageInfos, storageInfoOf, failed, lagging, pill, role, level, phrase, storageTile, storageRow, removeStorageAction, buildStoragesSection, fileSources, folderRow
+api/settings_telegram_bot.go	telegramBotServerFields, telegramBotServerFromForm, telegramBotSections, telegramBotSettingsAction, setTelegramBotServer
+api/settings_tools.go	canonToolsAddr, buildToolsTab, buildCodes, numberFromCaption, toolRow, noTextOptions, noTextLabel, noTextKeyOf
+api/settings_tools_trust.go	embedTrustRow
+api/settings_translate.go	buildTranslate, translateByPhrase, hasLanguage, translateActions
+api/settings_work.go	buildWork, buildWorkScreen, buildWorkChats, workActions, saveTimezone, saveWorkSettings

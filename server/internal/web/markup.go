@@ -127,6 +127,10 @@ const markupTemplate = `
   hx-select="#feed" hx-target="#feed" hx-swap="outerHTML" hx-select-oob="#menu"
   hx-trigger="sema:refresh{{if .Composer}}, every {{.PollSec}}s{{end}}">
   <div class="header">
+    {{range .Items}}{{if eq .Addr "settings"}}
+    <button class="centre-launch icon-action" type="button" aria-label="Настройки" aria-haspopup="dialog"
+      title="Настройки" data-centre-owner="{{$.Owner}}" data-centre-open>{{icon "gearshape" "icon-18"}}</button>
+    {{break}}{{end}}{{end}}
     <button class="action burger" data-panel="menu" aria-label="меню" data-act="panel">☰</button>
     {{/* Список слева — содержимое экрана (скрипты), а на телефоне места
          для него нет: он приезжает шторкой слева, и открывает её эта
@@ -1029,9 +1033,10 @@ const markupTemplate = `
 {{end}}
 
 {{define "field"}}
-    <div class="field {{if eq .Kind "toggle"}}field-switch{{end}}{{if or (eq .Kind "code") (eq .Kind "textarea") (eq .Kind "chips") (eq .Kind "checks")}} wide-field{{end}}"{{if .AnchorID}} data-hl="f:{{.AnchorID}}"{{end}}>
+    <div class="field {{if eq .Kind "toggle"}}field-switch{{end}}{{if or (eq .Kind "code") (eq .Kind "textarea") (eq .Kind "chips") (eq .Kind "checks")}} wide-field{{end}}"{{if .Revision}} data-revision="{{.Revision}}"{{end}}{{if .AnchorID}} data-hl="f:{{.AnchorID}}"{{end}}>
       <label for="fld-{{.AnchorID}}">{{.Label}}{{if .Unit}}, {{.Unit}}{{end}}</label>
       {{template "field-control" .}}
+      {{if and .ShowSelection (eq .Kind "picker")}}<output class="hint selection-note" for="fld-{{.AnchorID}}">{{$val := .Value}}{{$labels := .OptionLabels}}{{range $i, $opt := .Options}}{{if eq $opt $val}}{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}{{end}}{{end}}</output>{{end}}
       {{if .Hint}}<div class="hint">{{.Hint}}</div>{{end}}
     </div>
     
@@ -1045,7 +1050,7 @@ const markupTemplate = `
      полоса, что и любую другую правку. Корень остаётся полем формы (.field):
      полоса считает правки именно по нему */}}
 {{define "field-row"}}
-    <div class="field setting{{if eq .Kind "toggle"}} setting-switch{{end}}{{if and .HasDefault (not .NotDefault)}} is-default{{end}}"{{if .HasDefault}} data-default="{{.Default}}" data-kind="{{.Kind}}"{{end}}{{if .AnchorID}} data-hl="f:{{.AnchorID}}"{{end}}>
+    <div class="field setting{{if eq .Kind "toggle"}} setting-switch{{end}}{{if and .HasDefault (not .NotDefault)}} is-default{{end}}"{{if .HasDefault}} data-default="{{.Default}}" data-kind="{{.Kind}}"{{end}}{{if .Revision}} data-revision="{{.Revision}}"{{end}}{{if .AnchorID}} data-hl="f:{{.AnchorID}}"{{end}}>
       <label class="setting-label" for="fld-{{.AnchorID}}">{{.Label}}</label>
       {{if .Hint}}<div class="hint setting-hint" tabindex="0" role="button" aria-expanded="false" title="Показать подсказку целиком">{{.Hint}}</div>{{end}}
       <div class="setting-control">

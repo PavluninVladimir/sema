@@ -500,6 +500,7 @@ type GraphEdge struct {
 }
 
 type Field struct {
+	Revision string `json:"revision,omitempty"` // основание для сохранения изменённого числа
 	// segments — выбор из двух-трёх коротких вариантов сегментным
 	// переключателем справа в строке настройки: «личная / рабочая»
 	// читается за один взгляд, а тот же выбор списком на всю ширину
@@ -534,15 +535,16 @@ type Field struct {
 	// форме и уходит вместе с остальными. Не путать с Tier: Tier уносит поле
 	// в «Тонкую настройку» экрана отдельной формой, а форма, которая заводит
 	// новое (сервер, ящик), такой не бывает — у неё одна кнопка
-	More         bool     `json:"more,omitempty"`
-	Options      []string `json:"options,omitempty"`
-	OptionLabels []string `json:"option_labels,omitempty"` // подписи вариантов, значения остаются в Options
-	Min          float64  `json:"min,omitempty"`
-	Max          float64  `json:"max,omitempty"`
-	Step         float64  `json:"step,omitempty"`
-	Unit         string   `json:"unit,omitempty"`
-	Instant      bool     `json:"instant,omitempty"`   // применять сразу, без кнопки «Сохранить»
-	ErrorLine    int      `json:"errorLine,omitempty"` // строка с ошибкой — подсветить в редакторе
+	More          bool     `json:"more,omitempty"`
+	Options       []string `json:"options,omitempty"`
+	OptionLabels  []string `json:"option_labels,omitempty"`  // подписи вариантов, значения остаются в Options
+	ShowSelection bool     `json:"show_selection,omitempty"` // дать прочесть подпись целиком перед отправкой
+	Min           float64  `json:"min,omitempty"`
+	Max           float64  `json:"max,omitempty"`
+	Step          float64  `json:"step,omitempty"`
+	Unit          string   `json:"unit,omitempty"`
+	Instant       bool     `json:"instant,omitempty"`   // применять сразу, без кнопки «Сохранить»
+	ErrorLine     int      `json:"errorLine,omitempty"` // строка с ошибкой — подсветить в редакторе
 	// Tier — rare: поле редкое, и проход foldRare унесёт его в «Тонкую
 	// настройку» отдельной формой с теми же подписью и действием
 	Tier string `json:"tier,omitempty"`

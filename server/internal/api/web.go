@@ -211,6 +211,9 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	// общей красной строкой наверху, где непонятно, о чём он.
 	if r.Header.Get(saveHeader) == "1" {
 		t.writeHeader(w)
+		if err != nil && draftReply(w, err) {
+			return
+		}
 		replyJSON(w, err)
 		return
 	}
@@ -307,6 +310,9 @@ func (s *Server) webError(w http.ResponseWriter, r *http.Request, req actionRequ
 	if berr != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if (req.Action == "assign_managed" || req.Action == "assign_managed_resume" || req.Action == "assign_reply") && !errors.Is(err, engine.ErrManagedSecret) {
+		restoreManagedForm(doc.Components, req)
 	}
 	doc.Components = append([]Component{{Type: "text", Style: "error", Text: err.Error()}}, doc.Components...)
 	doc.OwnDevice = s.ownDevice(r)
@@ -1331,9 +1337,9 @@ func levelByColor(цвет string) string {
 }
 
 func toField(поле Field) web.Field {
-	п := web.Field{
+	п := web.Field{Revision: поле.Revision,
 		Kind: поле.Type, Name: поле.Name, Label: поле.Label, Hint: поле.Hint,
-		Value: поле.Value, Options: поле.Options, OptionLabels: поле.OptionLabels, Unit: поле.Unit,
+		Value: поле.Value, Options: поле.Options, OptionLabels: поле.OptionLabels, ShowSelection: поле.ShowSelection, Unit: поле.Unit,
 		Immediate: поле.Instant, Min: поле.Min, Max: поле.Max, Step: поле.Step,
 		Tones: поле.Tones, Disabled: поле.Disabled, More: поле.More, Group: поле.Group,
 	}

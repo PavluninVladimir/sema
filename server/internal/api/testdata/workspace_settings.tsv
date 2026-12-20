@@ -1,0 +1,116 @@
+key	kind	careful	Владелец определения	Хранилище	Читатели и привязки	Доступ
+agents.gateway	text	true	engine/setting_defs.go:176 gatewayAddrDef	SQLite/settings	engine/agent_gateway.go:75, api/agents.go:106, api/settings_agents.go:514	S
+agents.gateway_upstream	text	true	engine/setting_defs.go:177 gatewayUpDef	SQLite/settings	engine/agent_gateway.go:91, engine/agent_gateway.go:115, api/agents.go:109, api/settings_agents.go:518	S
+agents.listen	text	true	engine/setting_defs.go:175 agentListenDef	SQLite/settings	engine/agent_link.go:143, api/agents.go:101, api/settings_agents.go:441	S
+agents.off_notify_s	count	false	engine/setting_defs.go:179 agentOffNotifyDef	SQLite/settings	engine/agent_watch.go:51, api/agents.go:104, api/settings_agents.go:447	S
+assign.confirm	flag	false	engine/setting_defs.go:164 assignConfirmDef	SQLite/settings	engine/assign.go:92, engine/assign.go:258, api/settings_work.go:68, api/settings_work.go:202	S
+assign.days	positive	false	engine/setting_defs.go:167 assignDaysDef	SQLite/settings	engine/assign.go:95, engine/assign.go:546, api/settings_work.go:71, api/settings_work.go:208	S
+assign.max_steps	positive	false	engine/setting_defs.go:165 assignMaxStepsDef	SQLite/settings	engine/assign.go:93, engine/assign.go:235, api/settings_work.go:69, api/settings_work.go:204	S
+assign.step_turns	positive	false	engine/setting_defs.go:166 assignStepTurnsDef	SQLite/settings	engine/assign.go:94, engine/assign.go:330, engine/assign.go:678, api/settings_work.go:70, api/settings_work.go:206	S
+auth.local_hosts	text	true	store/setting_defs_auth.go:21 AuthLocalHosts	SQLite/settings	auth/settings_defs.go:17	S
+auth.local_open	flag	true	store/setting_defs_auth.go:27 AuthLocalOpen	SQLite/settings	auth/settings_defs.go:18, engine/agent_gateway.go:450, store/auth_defaults.go:30, store/auth_defaults.go:41, store/auth_defaults.go:42, store/auth_defaults.go:76, store/store.go:406	S
+auth.local_scope	text	true	store/setting_defs_auth.go:31 AuthLocalScope	SQLite/settings	api/auth.go:1741, auth/settings_defs.go:19, store/auth_defaults.go:31, store/auth_defaults.go:46, store/auth_defaults.go:47, store/auth_defaults.go:76, store/store.go:406	S
+auth.origin	text	true	store/setting_defs_auth.go:19 AuthOrigin	SQLite/settings	auth/settings_defs.go:16, engine/agent_notify.go:275, engine/mcp_oauth.go:471, engine/push.go:159	S
+auth.phrase_limit	positive	true	store/setting_defs_auth.go:14 AuthPhraseLimit	SQLite/settings	auth/settings_defs.go:14	S
+auth.rp_id	text	true	store/setting_defs_auth.go:16 AuthRPID	SQLite/settings	auth/settings_defs.go:15	S
+auto.max_hour	positive	true	engine/setting_defs.go:65 autoMaxHourDef	SQLite/settings	engine/arbiter.go:87, api/settings_server.go:322, api/settings_server.go:452, api/settings_servers.go:634, api/settings_servers.go:905	S
+auto.rollback_min	positive	true	engine/setting_defs.go:64 insuranceMinDef	SQLite/settings	engine/insurance.go:30, api/settings_servers.go:632, api/settings_servers.go:904	S
+chats.claim_markers	text	false	engine/setting_defs.go:160 chatClaimMarkersDef	SQLite/settings	engine/chat_steps.go:69, api/settings_work.go:66, api/settings_work.go:196	S
+chats.command_ttl_h	positive	false	engine/setting_defs.go:153 commandTTLDef	SQLite/settings	engine/notifications.go:449, api/settings_work.go:60, api/settings_work.go:167	S
+chats.nudge_after_min	positive	false	engine/setting_defs.go:154 nudgeAfterDef	SQLite/settings	engine/nudge.go:35, api/settings_work.go:61, api/settings_work.go:169	S
+chats.nudge_max	count	false	engine/setting_defs.go:155 nudgeMaxDef	SQLite/settings	engine/nudge.go:41, api/settings_work.go:62, api/settings_work.go:171	S
+chats.promise_markers	text	false	engine/setting_defs.go:159 chatPromiseMarkersDef	SQLite/settings	engine/chat_steps.go:76, api/settings_work.go:65, api/settings_work.go:194	S
+chats.read_links	count	false	engine/setting_defs.go:43 readLinksDef	SQLite/settings	engine/chat_links.go:41, api/search.go:43, api/search.go:116	S
+chats.read_links_chars	positive	false	engine/setting_defs.go:45 readLinksCharsDef	SQLite/settings	engine/chat_links.go:46, api/search.go:79, api/search.go:118	S
+chats.read_links_ttl_h	count	false	engine/setting_defs.go:46 readLinksTTLDef	SQLite/settings	engine/search.go:248, api/search.go:87, api/search.go:122	S
+chats.read_steps	positive	false	engine/setting_defs.go:158 chatReadStepsDef	SQLite/settings	engine/chat_steps.go:45, api/settings_work.go:64, api/settings_work.go:192	S
+chats.thread_tail	positive	false	engine/setting_defs.go:156 threadTailDef	SQLite/settings	engine/threads.go:189, api/settings_work.go:63, api/settings_work.go:186	S
+codes.max_mp	positive	false	engine/setting_defs.go:137 codesMpDef	SQLite/settings	engine/codes.go:141, engine/codes.go:142, engine/codes.go:143, engine/codes.go:152, api/actions_tools.go:181, api/settings_tools.go:107	S
+codes.max_s	positive	false	engine/setting_defs.go:136 codesMaxDef	SQLite/settings	engine/codes.go:123, engine/codes.go:124, engine/codes.go:125, engine/codes.go:134, api/actions_tools.go:180, api/settings_tools.go:105	S
+debug.pprof	flag	true	engine/setting_defs.go:100 debugPprofDef	SQLite/settings	engine/setting_defs.go:192, api/settings_work.go:50, api/settings_work.go:153	S
+debug.slow_sql_ms	count	false	engine/setting_defs.go:103 slowSQLDef	SQLite/settings	engine/setting_defs.go:205, api/settings_work.go:51, api/settings_work.go:151	S
+http.redirect_tls	flag	true	engine/setting_defs.go:111 redirectTLSDef	SQLite/settings	engine/setting_defs.go:217, api/settings_work.go:54, api/settings_work.go:149	S
+learn.jev	flag	true	engine/setting_defs.go:173 learnJevDef	SQLite/settings	engine/learning_jev.go:31, engine/learning_jev.go:34, api/learning.go:131, api/settings_names.go:145	S
+learn.max_per_day	positive	false	engine/setting_defs.go:171 learnMaxDayDef	SQLite/settings	engine/self_learning.go:42, api/learning.go:139, api/learning.go:195	S
+learn.min_score	positive	false	engine/setting_defs.go:172 learnMinScoreDef	SQLite/settings	engine/self_learning.go:43, api/learning.go:140, api/learning.go:196	S
+mail.jev.policy	text	true	engine/setting_defs.go:87 jevPolicyDef	SQLite/settings	engine/mail_jev.go:69, engine/mail_jev.go:70, engine/mail_jev.go:151, engine/provider_removal.go:186, api/settings_jev.go:71	S
+mail.money_words	text	false	engine/setting_defs.go:88 moneyWordsDef	SQLite/settings	engine/money.go:50, engine/money.go:61, api/settings_mail.go:458	S
+mail.own_aliases	text	false	engine/notify_kinds.go:23 ownAliasesDef	SQLite/settings	engine/notify_kinds.go:29, engine/notify_kinds.go:133	S
+mcp.arg_retries	count	false	engine/setting_defs.go:28 mcpArgRetriesDef	SQLite/settings	engine/mcp_retry.go:20, api/integrations.go:321, api/settings_mcp.go:349	S
+mcp.card_chars	positive	false	engine/setting_defs.go:25 mcpCardCharsDef	SQLite/settings	engine/mcp_chat.go:66, api/integrations.go:319, api/settings_mcp.go:343	S
+mcp.chat_calls	positive	false	engine/setting_defs.go:23 mcpChatCallsDef	SQLite/settings	engine/mcp_chat.go:64, api/integrations.go:316, api/settings_mcp.go:337	S
+mcp.chat_chars	positive	false	engine/setting_defs.go:22 mcpChatCharsDef	SQLite/settings	engine/mcp_chat.go:63, api/integrations.go:315, api/settings_mcp.go:335	S
+mcp.chat_list_fields	text	false	engine/setting_defs.go:32 mcpChatListFieldsDef	SQLite/settings	engine/chat_steps.go:55, api/integrations.go:318, api/settings_mcp.go:341	S
+mcp.chat_result_chars	positive	false	engine/setting_defs.go:24 mcpChatResultDef	SQLite/settings	engine/mcp_chat.go:65, api/integrations.go:317, api/settings_mcp.go:339	S
+mcp.client_metadata	flag	true	engine/setting_defs.go:40 mcpClientMetadataDef	SQLite/settings	engine/mcp_oauth.go:86, api/integrations.go:373, api/settings_mcp.go:373	S
+mcp.error_chars	positive	false	engine/setting_defs.go:27 mcpErrorCharsDef	SQLite/settings	engine/mcp_chat.go:68, engine/mcp_error.go:410, api/integrations.go:320, api/settings_mcp.go:347	S
+mcp.login_ttl_min	positive	true	engine/setting_defs.go:35 mcpLoginTTLDef	SQLite/settings	engine/mcp_oauth.go:69, api/integrations.go:368, api/settings_mcp.go:363	S
+mcp.net_timeout_s	positive	true	engine/setting_defs.go:37 mcpNetTimeoutDef	SQLite/settings	engine/mcp_oauth.go:71, api/integrations.go:370, api/settings_mcp.go:367	S
+mcp.recheck_s	count	false	engine/setting_defs.go:26 mcpRecheckDef	SQLite/settings	engine/mcp_chat.go:67, api/integrations.go:324, api/settings_mcp.go:345	S
+mcp.refresh_skew_s	positive	true	engine/setting_defs.go:36 mcpRefreshSkewDef	SQLite/settings	engine/mcp_oauth.go:70, api/integrations.go:369, api/settings_mcp.go:365	S
+mcp.token_retries	count	true	engine/setting_defs.go:38 mcpTokenRetriesDef	SQLite/settings	engine/mcp_oauth.go:78, api/integrations.go:371, api/settings_mcp.go:369	S
+mcp.token_retry_ms	count	true	engine/setting_defs.go:39 mcpTokenPauseDef	SQLite/settings	engine/mcp_oauth.go:78, api/integrations.go:372, api/settings_mcp.go:371	S
+mcp.tool_hint_chars	positive	false	engine/setting_defs.go:30 mcpToolHintCharsDef	SQLite/settings	engine/mcp_chat.go:70, engine/mcp_error.go:466, api/integrations.go:323, api/settings_mcp.go:353	S
+mcp.tool_hint_days	count	false	engine/setting_defs.go:29 mcpToolHintDaysDef	SQLite/settings	engine/mcp_error.go:478, api/integrations.go:322, api/settings_mcp.go:351	S
+models.max_output	count	false	engine/setting_defs.go:74 modelsMaxOutputDef	SQLite/settings	engine/models.go:706, api/actions_models.go:364, api/settings_provider.go:223	S
+night.every_h	positive	true	engine/setting_defs.go:61 nightEveryDef	SQLite/settings	engine/night_shift.go:334, api/settings_servers.go:624, api/settings_servers.go:899	S
+night.look_max	positive	true	engine/setting_defs.go:59 nightLookMaxDef	SQLite/settings	engine/night_shift.go:149, api/settings_servers.go:621, api/settings_servers.go:897	S
+night.look_timeout_s	positive	true	engine/setting_defs.go:60 nightLookTimeoutDef	SQLite/settings	engine/night_shift.go:177, api/settings_servers.go:623, api/settings_servers.go:898	S
+night.max_steps	positive	true	engine/setting_defs.go:58 nightMaxStepsDef	SQLite/settings	engine/night_shift.go:74, api/settings_servers.go:619, api/settings_servers.go:896	S
+night.skill.linux	text	true	engine/setting_defs.go:62 nightSkillLinuxDef	SQLite/settings	engine/night_shift.go:85, api/settings_servers.go:625, api/settings_servers.go:900	S
+night.skill.routeros	text	true	engine/setting_defs.go:63 nightSkillRouterDef	SQLite/settings	engine/night_shift.go:83, api/settings_servers.go:627, api/settings_servers.go:901	S
+notify.counter_all	flag	false	engine/notify_kinds.go:20 notifyCounterAllDef	SQLite/settings	engine/notify_kinds.go:28, engine/notify_kinds.go:37, engine/notify_kinds.go:44	S
+phone.auto	flag	true	engine/phone.go:18 PhoneAuto	SQLite/settings	api/settings_phone_calls.go:27, api/settings_phone_calls.go:31, api/settings_phone_calls.go:190, engine/phone.go:30	S
+phone.cloud	flag	true	engine/phone.go:19 PhoneCloud	SQLite/settings	api/settings_phone_calls.go:36, api/settings_phone_calls.go:191, engine/phone.go:30	S
+phone.facts	text	true	engine/phone.go:20 PhoneFacts	SQLite/settings	api/settings_phone_calls.go:38, api/settings_phone_calls.go:191, engine/phone.go:31	S
+prices.skip_sections	text	false	engine/setting_defs.go:75 priceSkipDef	SQLite/settings	engine/price_watch.go:816, engine/price_watch.go:825, api/settings_provider.go:219	S
+push.sticky_alert	flag	false	engine/setting_defs.go:97 pushStickyDef	SQLite/settings	engine/push.go:327, api/notifications_push.go:255, api/notifications_push.go:354	S
+push.subject	text	false	engine/setting_defs.go:94 pushSubjectDef	SQLite/settings	engine/push.go:104, api/notifications_push.go:250, api/notifications_push.go:333, api/notifications_push.go:335	S
+push.ttl_alert_min	positive	false	engine/setting_defs.go:96 pushTTLAlertDef	SQLite/settings	engine/push.go:339, api/notifications_push.go:253, api/notifications_push.go:337	S
+push.ttl_min	positive	false	engine/setting_defs.go:95 pushTTLDef	SQLite/settings	engine/push.go:337, api/notifications_push.go:251, api/notifications_push.go:337	S
+push.urgency.alert	text	false	engine/setting_defs.go:113 pushUrgencyAlertDef	SQLite/settings	engine/push.go:357, api/notifications_push.go:365, api/notifications_push.go:257	S
+push.urgency.info	text	false	engine/setting_defs.go:115 pushUrgencyInfoDef	SQLite/settings	engine/push.go:357, api/notifications_push.go:365, api/notifications_push.go:259	S
+push.urgency.warn	text	false	engine/setting_defs.go:114 pushUrgencyWarnDef	SQLite/settings	engine/push.go:357, api/notifications_push.go:365, api/notifications_push.go:258	S
+release.schedule	flag	true	api/release_webhook.go:31 releaseSchedule	SQLite/settings	api/release_webhook.go:143, api/release_webhook.go:152, api/release_webhook.go:154, api/release_webhook.go:176, api/settings_release.go:38	S
+release.schedule_minutes	positive	true	api/release_webhook.go:32 releaseInterval	SQLite/settings	api/release_webhook.go:144, api/release_webhook.go:152, api/release_webhook.go:161, api/release_webhook.go:176, api/settings_release.go:40	S
+release.webhook_immediate	flag	true	api/release_webhook.go:30 releaseImmediate	SQLite/settings	api/release_webhook.go:75, api/release_webhook.go:142, api/release_webhook.go:168, api/settings_release.go:23, api/settings_release.go:36	S
+scripts.retention_days	count	false	engine/script_retention.go:18 scriptRetentionDef	SQLite/settings	engine/script_retention.go:20, api/settings_work.go:59, api/settings_work.go:176	S
+search.save_pages	count	false	engine/setting_defs.go:44 savePagesDef	SQLite/settings	engine/search.go:241, api/search.go:45, api/search.go:111, api/search.go:117	S
+settings.log_keep_days	positive	false	engine/setting_defs.go:180 settingsLogKeepDaysDef	SQLite/settings	engine/settings_log.go:20, api/settings_changes.go:112, engine/settings_log.go:24	S
+settings_log.marks	text	false	store/settings_log_view.go:34 SettingsLogMarks	SQLite/settings	api/settings_changes.go:117, api/settings_changes.go:175, store/settings_log_view.go:93, store/settings_log_view.go:103, store/settings_log_view.go:172	S
+share.days	positive	false	engine/setting_defs.go:162 shareDaysDef	SQLite/settings	engine/share.go:82, api/settings_storages.go:350, api/shares.go:147	S
+skills.max_tokens	positive	false	engine/setting_defs.go:170 skillsMaxTokensDef	SQLite/settings	engine/skills.go:29, api/settings_skills.go:109, api/settings_skills.go:222	S
+spam.auto_above	count	false	engine/spam_auto.go:17 spamAutoAboveDef	SQLite/settings	engine/spam_auto.go:20, engine/spam_auto.go:46	S
+spam.server_votes	count	false	engine/setting_defs.go:86 spamServerVotesDef	SQLite/settings	engine/engine.go:915, engine/engine.go:926, api/settings_mail.go:433	S
+speech.files	text	false	engine/setting_defs.go:82 speechFilesDef	SQLite/settings	engine/speech.go:113, engine/speech.go:123, api/settings_speech.go:128	S
+speech.language	text	false	engine/setting_defs.go:81 speechLangDef	SQLite/settings	engine/speech.go:102, engine/speech.go:96, api/settings_speech.go:122	S
+speech.outside	text	true	engine/setting_defs.go:77 speechOutsideDef	SQLite/settings	engine/speech.go:74, engine/speech.go:84, api/settings_speech.go:118	S
+ssh.confirm_timeout_s	positive	true	engine/setting_defs.go:67 sshConfirmTimeoutDef	SQLite/settings	engine/ssh.go:33, api/settings_servers.go:641, api/settings_servers.go:909	S
+ssh.max_output	positive	true	engine/setting_defs.go:68 sshMaxOutputDef	SQLite/settings	engine/ssh.go:38, api/settings_servers.go:643, api/settings_servers.go:910	S
+ssh.timeout_s	positive	true	engine/setting_defs.go:66 sshTimeoutDef	SQLite/settings	engine/ssh.go:29, api/settings_servers.go:639, api/settings_servers.go:908	S
+tg.chats_max	positive	false	engine/setting_defs.go:125 tgChatsMaxDef	SQLite/settings	engine/telegram.go:937, api/telegram.go:614, api/telegram.go:709, api/telegram.go:865	S
+tg.file_limit_mb	positive	false	engine/setting_defs.go:123 tgFileLimitDef	SQLite/settings	engine/telegram.go:941, api/telegram.go:614, api/telegram.go:707, api/telegram.go:862	S
+tg.help_word	text	false	engine/setting_defs.go:130 tgHelpWordDef	SQLite/settings	engine/tg_chat.go:274, engine/tg_chat.go:276, api/telegram.go:616, api/telegram.go:621, api/telegram.go:701, api/telegram.go:839	S
+tg.history	count	false	engine/setting_defs.go:122 tgHistoryDef	SQLite/settings	engine/telegram.go:1214, api/telegram.go:614, api/telegram.go:706, api/telegram.go:860	S
+tg.post_days	positive	false	engine/setting_defs.go:124 tgPostDaysDef	SQLite/settings	engine/tg_posts.go:33, api/telegram.go:614, api/telegram.go:708, api/telegram.go:863, api/telegram_chats.go:191	S
+tg.reply_max_hour	positive	false	engine/setting_defs.go:121 tgReplyMaxHourDef	SQLite/settings	engine/telegram.go:1147, api/telegram.go:614, api/telegram.go:702, api/telegram.go:841	S
+tg.stream_first	positive	false	engine/setting_defs.go:133 tgStreamFirstDef	SQLite/settings	engine/tg_talk.go:115, api/telegram.go:616, api/telegram.go:629, api/telegram.go:711, api/telegram.go:871	S
+tg.stream_ms	positive	false	engine/setting_defs.go:132 tgStreamMsDef	SQLite/settings	engine/tg_talk.go:104, api/telegram.go:616, api/telegram.go:626, api/telegram.go:710, api/telegram.go:869	S
+tg.wait_alert_min	positive	false	engine/setting_defs.go:127 tgWaitAlertDef	SQLite/settings	engine/tg_wait.go:120, api/telegram.go:615, api/telegram.go:704, api/telegram.go:845	S
+tg.wait_msgs	positive	false	engine/setting_defs.go:128 tgWaitMsgsDef	SQLite/settings	engine/tg_wait.go:121, api/telegram.go:615, api/telegram.go:705, api/telegram.go:847	S
+tg.wait_warn_min	positive	false	engine/setting_defs.go:126 tgWaitWarnDef	SQLite/settings	engine/tg_wait.go:119, api/telegram.go:615, api/telegram.go:703, api/telegram.go:843	S
+ui.list_rows	positive	false	engine/setting_defs.go:105 listRowsDef	SQLite/settings	engine/setting_defs.go:199, api/settings_work.go:52, api/settings_work.go:145	S
+ui.live_ms	positive	false	engine/setting_defs.go:147 liveWindowDef	SQLite/settings	engine/live.go:182, api/settings_work.go:46, api/settings_work.go:129	S
+ui.poll_live_s	positive	false	engine/setting_defs.go:149 livePollWiredDef	SQLite/settings	engine/live.go:184, api/settings_work.go:45, api/settings_work.go:127	S
+ui.poll_s	positive	false	engine/setting_defs.go:148 livePollDef	SQLite/settings	engine/live.go:183, api/settings_work.go:44, api/settings_work.go:125	S
+ui.prefetch_ms	count	false	engine/setting_defs.go:108 prefetchMsDef	SQLite/settings	engine/setting_defs.go:211, api/settings_work.go:53, api/settings_work.go:147	S
+ui.snapshot_days	positive	false	engine/setting_defs.go:152 snapshotDaysDef	SQLite/settings	engine/live.go:187, api/settings_work.go:49, api/settings_work.go:139	S
+ui.ws_per_session	positive	false	engine/setting_defs.go:151 livePerSessionDef	SQLite/settings	engine/live.go:186, api/settings_work.go:47, api/settings_work.go:131	S
+ui.ws_write_s	positive	false	engine/setting_defs.go:150 liveWriteDef	SQLite/settings	engine/live.go:185, api/settings_work.go:48, api/settings_work.go:137	S
+web.find_cache_min	count	false	engine/setting_defs.go:52 webFindCacheDef	SQLite/settings	engine/web_find.go:86, api/search.go:97, api/search.go:137	S
+web.find_gap_ms	count	false	engine/setting_defs.go:51 webFindGapDef	SQLite/settings	engine/web_find.go:83, api/search.go:95, api/search.go:136	S
+web.find_per_day	positive	false	engine/setting_defs.go:50 webFindDayDef	SQLite/settings	engine/web_find.go:80, engine/web_find.go:480, api/search.go:93, api/search.go:135	S
+web.hsts_days	count	true	store/setting_defs_auth.go:37 WebHSTSDays	SQLite/settings	api/auth.go:1014, api/auth.go:1756, api/page_guard.go:103	S
+web.page_chars	positive	false	engine/setting_defs.go:47 pageCharsDef	SQLite/settings	engine/web_page.go:48, api/search.go:81, api/search.go:119	S
+web.page_links	count	false	engine/setting_defs.go:48 pageLinksDef	SQLite/settings	engine/web_page.go:52, api/search.go:83, api/search.go:120	S
+web.page_min_chars	count	false	engine/setting_defs.go:49 pageMinCharsDef	SQLite/settings	engine/web_read.go:53, engine/web_read.go:446, api/search.go:85, api/search.go:121	S

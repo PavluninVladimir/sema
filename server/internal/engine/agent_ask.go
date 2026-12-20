@@ -41,12 +41,16 @@ const agentAskTimeout = 2 * time.Minute
 func (l *link) answerAgent(parent context.Context, e *Engine, name string, id int, method string, params json.RawMessage) {
 	ctx, cancel := context.WithTimeout(parent, agentAskTimeout)
 	defer cancel()
+	ctx = context.WithValue(ctx, executorLinkKey{}, l)
 	res, err := e.handleAgentAsk(ctx, name, method, params)
 	if ctx.Err() != nil {
 		return
 	}
-	e.store.LogAgent(store.AgentUse{Agent: name, What: "←" + method, OK: err == nil,
-		Detail: errText(err)})
+	// As with ping, a successful heartbeat is not a user operation.
+	status, managed := res.(store.ExecutorStatus)
+	if method != CanExecutor+".managed.v1" || err != nil || !managed || status.Run || status.ID != 0 && status.Goal != "" {
+		e.store.LogAgent(store.AgentUse{Agent: name, What: "←" + method, OK: err == nil, Detail: errText(err)})
+	}
 	frame := map[string]any{"jsonrpc": "2.0", "id": id}
 	if err != nil {
 		frame["error"] = map[string]any{"code": -32000, "message": err.Error()}
@@ -104,6 +108,9 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 			return nil, fmt.Errorf("способность «%s» агенту «%s» не разрешена — включите её на экране «Агенты»", CanNotify, agent)
 		}
 		return e.notifyAsk(ctx, strings.TrimPrefix(method, CanNotify+"."), params)
+	}
+	if can == CanExecutor {
+		return e.executorAsk(ctx, agent, method, params)
 	}
 	if can != CanMemory {
 		return nil, fmt.Errorf("Сёма не отвечает на «%s»: агенту доступны память и уведомления", method)

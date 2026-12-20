@@ -39,6 +39,10 @@ func (s *Server) handleFileGet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "файл недоступен: "+err.Error(), http.StatusNotFound)
 		return
 	}
+	serveAttachment(w, a, data)
+}
+
+func serveAttachment(w http.ResponseWriter, a *store.Attachment, data []byte) {
 	mime := a.MIME
 	if mime == "" || mime == "application/octet-stream" {
 		mime = engine.GuessMIME(a.Filename)

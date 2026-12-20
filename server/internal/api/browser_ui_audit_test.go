@@ -105,6 +105,42 @@ func TestBrowserUIAuditStand(t *testing.T) {
 			}
 		}
 	}
+	if os.Getenv("SEMA_EXECUTOR_FIXTURE") == "1" && isCaptureStand(t) {
+		for _, client := range []string{"Pi", "Claude Code", "Qwen Code", "Codex"} {
+			_, err := s.eng.Store().Executor(t.Context(), store.ExecutorScope{Station: "fixture", Project: "demo", Client: client}, store.ExecutorRequest{Operation: "create", Request: "demo", Goal: "Проверить поиск на телефоне", Checks: []string{"Найти письмо", "Измерить ширину поиска"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Пропуск существует только в изолированном тесте. В журнал и через
+	// HTTP он не попадает, тестовый клиент читает файл из временной папки.
+	if account := os.Getenv("SEMA_UI_AUDIT_MEMBER"); account != "" {
+		st := s.eng.Store()
+		var secret string
+		sdCheck(t, st.InitWorkspaceOwner(func(v string) error { secret = v; return nil }))
+		owner, ok := st.TokenByValue(secret)
+		if !ok {
+			t.Fatal("не выдан пропуск стенда")
+		}
+		m, err := st.WorkspaceSelf(owner)
+		sdCheck(t, err)
+		until := time.Now().UTC().Add(20 * time.Minute)
+		key, err := st.GrantWorkspace(owner, m.Workspace, store.WorkspaceGrant{Account: account, Role: "member", Expires: &until})
+		sdCheck(t, err)
+		if os.Getenv("SEMA_UI_AUDIT_PROFILES") == "1" {
+			sdCheck(t, s.eng.PublishWorkspaceModels(owner, m.Workspace, account, []engine.WorkspaceModelOffer{
+				{Profile: "Разработка", Label: "Помощник проекта", Model: "Резерв Qwen"},
+				{Profile: "Обзор", Label: "Редактор", Model: router.Name},
+			}))
+		}
+		path, err := os.CreateTemp("", "sema-audit-member-*")
+		sdCheck(t, err)
+		defer os.Remove(path.Name())
+		_, err = path.WriteString(key)
+		sdCheck(t, err)
+		sdCheck(t, path.Close())
+	}
 	handler := s.Handler()
 	if os.Getenv("SEMA_UI_AUDIT_FIXTURE") == "capture" {
 		empty, db := emptyServer(t)

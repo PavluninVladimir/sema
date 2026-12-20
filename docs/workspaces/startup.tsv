@@ -1,0 +1,128 @@
+Параметр/поле	Владелец	Источник	Потребитель	Доступ
+CODEX_BRIDGE_TOKEN	cmd/codexbridge/main.go:58	env	main	ОС
+CODEX_BRIDGE_ADDR	cmd/codexbridge/main.go:62	env	main	ОС
+-config	cmd/sema/main.go:27	argv	cmd/sema/main.go · main	ОС
+-listen	cmd/sema/main.go:28	argv	cmd/sema/main.go · main	ОС
+-data	cmd/sema/main.go:29	argv	cmd/sema/main.go · main	ОС
+-google-login	cmd/sema/main.go:30	argv	cmd/sema/main.go · main	ОС
+-classify-scan	cmd/sema/main.go:31	argv	cmd/sema/main.go · main	ОС
+-doctor	cmd/sema/main.go:32	argv	cmd/sema/main.go · main	ОС
+-reset-auth	cmd/sema/main.go:33	argv	cmd/sema/main.go · main	ОС
+-backup	cmd/sema/main.go:34	argv	cmd/sema/main.go · main	ОС
+-no-files	cmd/sema/main.go:35	argv	cmd/sema/main.go · main	ОС
+-restore	cmd/sema/main.go:36	argv	cmd/sema/main.go · main	ОС
+-rekey	cmd/sema/main.go:37	argv	cmd/sema/main.go · main	ОС
+-fresh-backup	cmd/sema/main.go:38	argv	cmd/sema/main.go · main	ОС
+-yadisk-put	cmd/sema/main.go:39	argv	cmd/sema/main.go · main	ОС
+-yadisk-dir	cmd/sema/main.go:40	argv	cmd/sema/main.go · main	ОС
+-yadisk-token	cmd/sema/main.go:41	argv	cmd/sema/main.go · main	ОС
+-yadisk-rm	cmd/sema/main.go:42	argv	cmd/sema/main.go · main	ОС
+-yadisk-list	cmd/sema/main.go:43	argv	cmd/sema/main.go · main	ОС
+SEMA_RELEASE_WEBHOOK_SECRET	api/release_webhook.go:41	env	handleGitHubRelease	ОС
+SEMA_RELEASE_REPOSITORY	api/release_webhook.go:182	env	releaseRepository	ОС
+SEMA_RELEASE_WEBHOOK_SECRET	api/settings_release.go:21	env	buildReleaseSettings	ОС
+Mail.name	config/config.go:14	YAML	Mail.Name → config.fillMail, engine/engine.go, mail	ОС
+Mail.auth	config/config.go:15	YAML	Mail.Auth → config.fillMail, engine/engine.go, mail	ОС
+Mail.backfill	config/config.go:16	YAML	Mail.Backfill → config.fillMail, engine/engine.go, mail	ОС
+Mail.imap_host	config/config.go:17	YAML	Mail.IMAPHost → config.fillMail, engine/engine.go, mail	ОС
+Mail.imap_port	config/config.go:18	YAML	Mail.IMAPPort → config.fillMail, engine/engine.go, mail	ОС
+Mail.username	config/config.go:19	YAML	Mail.Username → config.fillMail, engine/engine.go, mail	ОС
+Mail.password	config/config.go:20	YAML	Mail.Password → config.fillMail, engine/engine.go, mail	ОС
+Mail.password_env	config/config.go:21	YAML	Mail.PasswordEnv → config.fillMail, engine/engine.go, mail	ОС
+Mail.junk_folder	config/config.go:22	YAML	Mail.JunkFolder → config.fillMail, engine/engine.go, mail	ОС
+Mail.fetch_window_days	config/config.go:23	YAML	Mail.FetchWindowDays → config.fillMail, engine/engine.go, mail	ОС
+Mail.junk_retention_days	config/config.go:24	YAML	Mail.JunkRetentionDay → config.fillMail, engine/engine.go, mail	ОС
+Mail.google	config/config.go:25	YAML	Mail.Google → config.fillMail, engine/engine.go, mail	ОС
+Google.client_id	config/config.go:31	YAML	Google.ClientID → config.Google.Secret, google	ОС
+Google.client_secret	config/config.go:32	YAML	Google.ClientSecret → config.Google.Secret, google	ОС
+Google.client_secret_env	config/config.go:33	YAML	Google.ClientSecretEnv → config.Google.Secret, google	ОС
+Provider.type	config/config.go:60	YAML	Provider.Type → config.Provider.Key, llm.Build	ОС
+Provider.base_url	config/config.go:61	YAML	Provider.BaseURL → config.Provider.Key, llm.Build	ОС
+Provider.model	config/config.go:62	YAML	Provider.Model → config.Provider.Key, llm.Build	ОС
+Provider.api_key	config/config.go:63	YAML	Provider.APIKey → config.Provider.Key, llm.Build	ОС
+Provider.api_key_env	config/config.go:64	YAML	Provider.APIKeyEnv → config.Provider.Key, llm.Build	ОС
+Provider.max_out	config/config.go:67	YAML	Provider.MaxOut → config.Provider.Key, llm.Build	ОС
+LLM.active	config/config.go:81	YAML	LLM.Active → engine.New	ОС
+LLM.providers	config/config.go:82	YAML	LLM.Providers → engine.New	ОС
+Embeddings.base_url	config/config.go:87	YAML	Embeddings.BaseURL → engine.New, embed.New	ОС
+Embeddings.model	config/config.go:88	YAML	Embeddings.Model → engine.New, embed.New	ОС
+Embeddings.api_key	config/config.go:89	YAML	Embeddings.APIKey → engine.New, embed.New	ОС
+Embeddings.api_key_env	config/config.go:90	YAML	Embeddings.APIKeyEnv → engine.New, embed.New	ОС
+RAG.auto_threshold	config/config.go:106	YAML	RAG.AutoThreshold → engine/engine.go, engine/rag.go	ОС
+RAG.examples	config/config.go:107	YAML	RAG.Examples → engine/engine.go, engine/rag.go	ОС
+RAG.ask_top_k	config/config.go:108	YAML	RAG.AskTopK → engine/engine.go, engine/rag.go	ОС
+Files.dir	config/config.go:113	YAML	Files.Dir → engine.New, backup.FilesPath	ОС
+Files.max_size_mb	config/config.go:114	YAML	Files.MaxSizeMB → engine.New, backup.FilesPath	ОС
+Log.limit_mb	config/config.go:120	YAML	Log.LimitMB → cmd/sema/main.go, journal	ОС
+Log.keep	config/config.go:121	YAML	Log.Keep → cmd/sema/main.go, journal	ОС
+TLS.cert	config/config.go:129	YAML	TLS.Cert → cmd/sema/main.go, api.ServeTLS	ОС
+TLS.key	config/config.go:130	YAML	TLS.Key → cmd/sema/main.go, api.ServeTLS	ОС
+TLS.listen	config/config.go:131	YAML	TLS.Listen → cmd/sema/main.go, api.ServeTLS	ОС
+Config.listen	config/config.go:139	YAML	Config.Listen → cmd/sema/main.go, engine/engine.go	ОС
+Config.data	config/config.go:140	YAML	Config.Data → cmd/sema/main.go, engine/engine.go	ОС
+Config.key_env	config/config.go:141	YAML	Config.KeyEnv → cmd/sema/main.go, engine/engine.go	ОС
+Config.log	config/config.go:144	YAML	Config.Log → cmd/sema/main.go, engine/engine.go	ОС
+Config.tls	config/config.go:146	YAML	Config.TLS → cmd/sema/main.go, engine/engine.go	ОС
+Config.db	config/config.go:150	YAML	Config.DB → cmd/sema/main.go, engine/engine.go	ОС
+Config.poll_interval	config/config.go:151	YAML	Config.PollInterval → cmd/sema/main.go, engine/engine.go	ОС
+Config.mail	config/config.go:152	YAML	Config.Mail → cmd/sema/main.go, engine/engine.go	ОС
+Config.accounts	config/config.go:153	YAML	Config.Extra → cmd/sema/main.go, engine/engine.go	ОС
+Config.llm	config/config.go:154	YAML	Config.LLM → cmd/sema/main.go, engine/engine.go	ОС
+Config.embeddings	config/config.go:155	YAML	Config.Embeddings → cmd/sema/main.go, engine/engine.go	ОС
+Config.rag	config/config.go:156	YAML	Config.RAG → cmd/sema/main.go, engine/engine.go	ОС
+Config.files	config/config.go:157	YAML	Config.Files → cmd/sema/main.go, engine/engine.go	ОС
+SEMA_LISTEN	config/config.go:209	env	applyEnv	ОС
+SEMA_DATA	config/config.go:212	env	applyEnv	ОС
+SEMA_KEY_ENV	config/config.go:215	env	applyEnv	ОС
+SEMA_TLS_CERT	config/config.go:218	env	applyEnv	ОС
+SEMA_TLS_KEY	config/config.go:221	env	applyEnv	ОС
+SEMA_TLS_LISTEN	config/config.go:224	env	applyEnv	ОС
+SEMA_HOST_ALIAS	engine/engine.go:1384	env	hostAlias	ОС
+SEMA_PHONE_SOCKET	engine/phone.go:25	env	newPhone	ОС
+SEMA_PHONE_OPENAI_KEY	engine/phone.go:31	env	newPhone	ОС
+SEMA_HOST_ALIAS	llm/home.go:29	env	HostIsHome	ОС
+SEMA_MAX_TRACE	max/max.go:143	env	инициализация	ОС
+PATH	selfcheck/selfcheck.go:328	env	InPath	ОС
+-enroll	agent	argv	agent/cmd/semaagent/main.go:142	ОС
+-role	agent	argv	agent/cmd/semaagent/main.go:143	ОС
+-sema	agent	argv	agent/cmd/semaagent/main.go:144	ОС
+-link	agent	argv	agent/cmd/semaagent/main.go:145	ОС
+-daemon	agent	argv	agent/cmd/semaagent/main.go:146	ОС
+-add	agent	argv	agent/cmd/semaagent/main.go:148	ОС
+-home	agent	argv	agent/cmd/semaagent/main.go:149	ОС
+-hook	agent	argv	agent/cmd/semaagent/main.go:150	ОС
+-agent	agent	argv	agent/cmd/semaagent/main.go:151	ОС
+-max	agent	argv	agent/cmd/semaagent/main.go:152	ОС
+-idle	agent	argv	agent/cmd/semaagent/main.go:153	ОС
+-knowledge-ms	agent	argv	agent/cmd/semaagent/main.go:154	ОС
+-gate-sema	agent	argv	agent/cmd/semaagent/main.go:155	ОС
+-gate-http	agent	argv	agent/cmd/semaagent/main.go:157	ОС
+-gate-domain	agent	argv	agent/cmd/semaagent/main.go:159	ОС
+-gate-acme	agent	argv	agent/cmd/semaagent/main.go:160	ОС
+-version	agent	argv	agent/cmd/semaagent/main.go:162	ОС
+-update-via	agent	argv	agent/cmd/semaagent/main.go:163	ОС
+-update-check	agent	argv	agent/cmd/semaagent/main.go:165	ОС
+-update-repo	agent	argv	agent/cmd/semaagent/main.go:166	ОС
+-update-apply	agent	argv	agent/cmd/semaagent/main.go:167	ОС
+-update-want	agent	argv	agent/cmd/semaagent/main.go:168	ОС
+-update-restart	agent	argv	agent/cmd/semaagent/main.go:169	ОС
+CODEX_BRIDGE_TOKEN	agent	env	agent/integrations/codex-bridge/main.go:58	ОС
+CODEX_BRIDGE_ADDR	agent	env	agent/integrations/codex-bridge/main.go:62	ОС
+SEMA_DESK_APP	agent	env	agent/internal/desk/app.go:98	ОС
+SEMA_DESK_APP	agent	env	agent/internal/desk/app.go:138	ОС
+SEMA_DESK_APP	agent	env	agent/internal/desk/app.go:166	ОС
+SEMA_DESK_QUIET	agent	env	agent/internal/desk/desk.go:244	ОС
+TZ	gpui	env	gpui/api.rs:178	ОС
+SEMA_DESK_KEY	gpui	env	gpui/keystore.rs:17	ОС
+SEMA_DESK_LINK	gpui	env	gpui/link.rs:76	ОС
+SEMA_DESK_LINK	gpui	env	gpui/link.rs:84	ОС
+SEMA_DESK_DATA	gpui	env	gpui/server.rs:68	ОС
+SEMA_DESK_SERVER	gpui	env	gpui/server.rs:81	ОС
+SEMA_DESK_UPDATE_URL	gpui	env	gpui/update.rs:95	ОС
+SEMA_DESK_AUTO_UPDATE	gpui	env	gpui/update.rs:296	ОС
+SEMA_DESK_SCREEN	gpui	env	gpui/view.rs:245	ОС
+SEMA_DESK_DEBUG	gpui	env	gpui/view.rs:378	ОС
+SEMA_DESK_UPDATE_URL	gpui	env	gpui/view.rs:429	ОС
+SEMA_DESK_TOKEN	auth/desk.go:25	env	auth/desk.go, gpui/server.rs:232	ОС + сеанс Desktop
+SEMA_KEY или имя из key_env	config/config.go:353	env	cmd/sema/main.go, store, secret	ОС
+desk.json → link	gpui/link.rs:76	каталог данных	gpui/server.rs	ОС

@@ -1,0 +1,168 @@
+20.12.2026  SD-24.1 и граф поручений SD-25
+Извлечение строк из журналов отдельных прогонов. Профили временные, ответы моделей тестовые.
+
+Сервер / Go без cgo / go test -count=1 ./...
+ok  	github.com/PavluninVladimir/sema/server/cmd/sema	0.667s
+ok  	github.com/PavluninVladimir/sema/server/cmd/semacheck	0.366s
+ok  	github.com/PavluninVladimir/sema/server/internal/api	127.611s
+ok  	github.com/PavluninVladimir/sema/server/internal/auth	2.157s
+ok  	github.com/PavluninVladimir/sema/server/internal/backup	3.210s
+ok  	github.com/PavluninVladimir/sema/server/internal/botapi	0.229s
+ok  	github.com/PavluninVladimir/sema/server/internal/ca	0.221s
+ok  	github.com/PavluninVladimir/sema/server/internal/calendar	0.235s
+ok  	github.com/PavluninVladimir/sema/server/internal/config	0.420s
+ok  	github.com/PavluninVladimir/sema/server/internal/decision	0.204s
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	108.583s
+ok  	github.com/PavluninVladimir/sema/server/internal/google	0.443s
+ok  	github.com/PavluninVladimir/sema/server/internal/host	0.220s
+ok  	github.com/PavluninVladimir/sema/server/internal/htmlsafe	0.209s
+ok  	github.com/PavluninVladimir/sema/server/internal/journal	0.502s
+ok  	github.com/PavluninVladimir/sema/server/internal/llm	0.249s
+ok  	github.com/PavluninVladimir/sema/server/internal/mail	0.455s
+ok  	github.com/PavluninVladimir/sema/server/internal/max	0.259s
+ok  	github.com/PavluninVladimir/sema/server/internal/mcp	0.319s
+ok  	github.com/PavluninVladimir/sema/server/internal/netguard	0.225s
+ok  	github.com/PavluninVladimir/sema/server/internal/phone	0.520s
+ok  	github.com/PavluninVladimir/sema/server/internal/script	0.240s
+ok  	github.com/PavluninVladimir/sema/server/internal/secret	0.188s
+ok  	github.com/PavluninVladimir/sema/server/internal/selfcheck	0.228s
+ok  	github.com/PavluninVladimir/sema/server/internal/sshx	0.399s
+ok  	github.com/PavluninVladimir/sema/server/internal/store	20.394s
+ok  	github.com/PavluninVladimir/sema/server/internal/tg	0.323s
+ok  	github.com/PavluninVladimir/sema/server/internal/version	0.292s
+ok  	github.com/PavluninVladimir/sema/server/internal/web	0.457s
+ok  	github.com/PavluninVladimir/sema/server/internal/wechat	0.332s
+ok  	github.com/PavluninVladimir/sema/server/internal/workspace	0.272s
+ok  	github.com/PavluninVladimir/sema/server/internal/yadisk	0.284s
+ok  	github.com/PavluninVladimir/sema/server/tools/pixelcheck	0.358s
+
+Станция / Go без cgo / go test ./...
+ok  	github.com/PavluninVladimir/sema-agent/cmd/semaagent	5.407s
+ok  	github.com/PavluninVladimir/sema-agent/internal/desk	0.520s
+ok  	github.com/PavluninVladimir/sema-agent/internal/gate	1.740s
+ok  	github.com/PavluninVladimir/sema-agent/internal/link	0.489s
+ok  	github.com/PavluninVladimir/sema-agent/internal/lsp	0.314s
+ok  	github.com/PavluninVladimir/sema-agent/internal/semas	0.438s
+ok  	github.com/PavluninVladimir/sema-agent/internal/update	2.295s
+
+До исправления конфликта (негативный тест)
+    executor_build_test.go:29: POST /api/action: получен статус 500, ожидали 409
+
+Контрольные сценарии Go после добавления проверки assign_build. TestExecutorStation запущен отдельно в Docker.
+--- PASS: TestExecutorBuildControls (0.15s)
+--- PASS: TestWorkspaceManagedFormConsent (0.12s)
+--- PASS: TestWorkspaceManagedFormRetry (0.00s)
+--- PASS: TestWorkspaceExecutorControls (0.13s)
+ok  	github.com/PavluninVladimir/sema/server/internal/api	1.079s
+--- PASS: TestExecutorGraphRebuild (0.10s)
+--- PASS: TestExecutorNoProgressAndBudget (0.09s)
+--- PASS: TestExecutorTurn (0.10s)
+--- PASS: TestExecutorConfirmAndAttemptLimit (0.09s)
+--- PASS: TestManagedRestartKeepsEvidenceAndRequiresOwner (0.11s)
+ok  	github.com/PavluninVladimir/sema/server/internal/store	0.757s
+--- PASS: TestAssignPlanStepsClose (0.14s)
+--- PASS: TestExecutorReplacedLinkCannotContinue (0.13s)
+--- PASS: TestExecutorAgentAccess (0.12s)
+--- PASS: TestManagedAccessAndLostAcknowledgement (0.11s)
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	1.100s
+
+Docker linux/arm64 / сеть отключена / TestExecutorStation
+    executor_station_test.go:254: MCP → телефон → пауза → продолжение → повторная проверка, результат первого шага сохранён
+    executor_station_test.go:256: pi · Pi · №1
+    executor_station_test.go:222: Stop · одно продолжение Claude Code
+    executor_station_test.go:236: Stop · пауза имеет приоритет Claude Code
+    executor_station_test.go:256: claude-code · Claude Code · №2
+    executor_station_test.go:209: Нет прогресса → ответ владельца с телефона → продолжение
+    executor_station_test.go:256: qwen-code · Qwen Code · №3
+    executor_station_test.go:222: Stop · одно продолжение Codex
+    executor_station_test.go:236: Stop · пауза имеет приоритет Codex
+    executor_station_test.go:256: codex-mcp-client · Codex · №4
+    executor_station_test.go:256: cursor · Cursor · №5
+    executor_station_test.go:256: gemini-cli · Gemini CLI · №6
+    executor_station_test.go:256: opencode · OpenCode · №7
+    executor_station_test.go:281: claude автономно, MCP и единственное продолжение через настоящий Stop
+    executor_station_test.go:281: codex автономно, MCP и единственное продолжение через настоящий Stop
+    executor_station_test.go:292: Телефон · два POST, один запуск и два результата
+    executor_station_test.go:292: managed Pi 3 хода, один сеанс
+    executor_station_test.go:292: managed Claude Code 3 хода, один сеанс
+    executor_station_test.go:292: managed Qwen Code 3 хода, один сеанс
+    executor_station_test.go:292: managed Codex 3 хода, один сеанс
+    executor_station_test.go:292: managed Cursor 3 хода, один сеанс
+    executor_station_test.go:292: managed Gemini CLI 3 хода, один сеанс
+    executor_station_test.go:292: managed OpenCode 3 хода, один сеанс
+    executor_station_test.go:292: Pi CLI и локальный провайдер: контекст первого хода сохранён
+    executor_station_test.go:292: Claude Code CLI, два хода с сохранением контекста
+    executor_station_test.go:292: Qwen Code CLI, два хода с сохранением контекста
+    executor_station_test.go:292: Codex CLI, два хода с сохранением контекста
+    executor_station_test.go:292: проверены вопрос, лимит, остановка процесса и отзыв
+--- PASS: TestExecutorStation (63.35s)
+    --- PASS: TestExecutorStation/console-claude (1.66s)
+    --- PASS: TestExecutorStation/console-codex (22.74s)
+PASS
+
+Docker linux/arm64 / ^Test(SD01|Workspace|ExecutorBuildControls)
+--- PASS: TestExecutorBuildControls (0.12s)
+--- PASS: TestWorkspaceManagedFormConsent (0.09s)
+--- PASS: TestWorkspaceManagedFormRetry (0.00s)
+--- PASS: TestWorkspaceBearerDoesNotFallBackToCookie (0.09s)
+--- PASS: TestWorkspaceAcrossServers (0.33s)
+--- PASS: TestWorkspaceLocalOpenIsNotMembership (0.09s)
+--- PASS: TestWorkspaceAuditIsScoped (0.10s)
+--- PASS: TestWorkspaceDraftConflicts (0.11s)
+--- PASS: TestWorkspaceExecutorControls (0.09s)
+--- PASS: TestWorkspaceLegacyCloudQueue (0.10s)
+--- PASS: TestWorkspaceSearchLegacyDocuments (0.14s)
+--- PASS: TestWorkspaceLocalFirstRun (0.10s)
+--- PASS: TestWorkspaceNodeOutage (0.32s)
+--- PASS: TestSD01T01Fixture (0.00s)
+--- PASS: TestSD01T01StoredIntervals (0.30s)
+--- PASS: TestSD01T06ReadBoundaries (0.33s)
+--- PASS: TestSD01T33CatalogViews (0.39s)
+--- PASS: TestSD01T34T35Boundaries (0.09s)
+--- PASS: TestWorkspaceSearchColdAndWarm (0.32s)
+--- PASS: TestWorkspaceSearchVectorsGraphAndRevocation (0.10s)
+--- PASS: TestWorkspaceSettingsRoundTrip (0.10s)
+--- PASS: TestWorkspaceSettingsConcurrentAndRestart (0.09s)
+--- PASS: TestWorkspaceSettingsRollbackOnLogFailure (0.08s)
+--- PASS: TestWorkspaceSourcesAndVersions (0.09s)
+--- PASS: TestSD01Isolation (0.32s)
+--- PASS: TestSD01SettingsInventory (0.00s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.11s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.11s)
+--- PASS: TestWorkspaceSettingsWaitUnchanged (2.09s)
+PASS
+
+Docker linux/amd64 / ^Test(SD01|Workspace|ExecutorBuildControls)
+--- PASS: TestExecutorBuildControls (0.28s)
+--- PASS: TestWorkspaceManagedFormConsent (0.13s)
+--- PASS: TestWorkspaceManagedFormRetry (0.00s)
+--- PASS: TestWorkspaceBearerDoesNotFallBackToCookie (0.12s)
+--- PASS: TestWorkspaceAcrossServers (1.12s)
+--- PASS: TestWorkspaceLocalOpenIsNotMembership (0.13s)
+--- PASS: TestWorkspaceAuditIsScoped (0.14s)
+--- PASS: TestWorkspaceDraftConflicts (0.15s)
+--- PASS: TestWorkspaceExecutorControls (0.14s)
+--- PASS: TestWorkspaceLegacyCloudQueue (0.13s)
+--- PASS: TestWorkspaceSearchLegacyDocuments (0.21s)
+--- PASS: TestWorkspaceLocalFirstRun (0.14s)
+--- PASS: TestWorkspaceNodeOutage (1.08s)
+--- PASS: TestSD01T01Fixture (0.00s)
+--- PASS: TestSD01T01StoredIntervals (1.03s)
+--- PASS: TestSD01T06ReadBoundaries (1.09s)
+--- PASS: TestSD01T33CatalogViews (1.25s)
+--- PASS: TestSD01T34T35Boundaries (0.13s)
+--- PASS: TestWorkspaceSearchColdAndWarm (1.06s)
+--- PASS: TestWorkspaceSearchVectorsGraphAndRevocation (0.14s)
+--- PASS: TestWorkspaceSettingsRoundTrip (0.14s)
+--- PASS: TestWorkspaceSettingsConcurrentAndRestart (0.12s)
+--- PASS: TestWorkspaceSettingsRollbackOnLogFailure (0.11s)
+--- PASS: TestWorkspaceSourcesAndVersions (0.13s)
+--- PASS: TestSD01Isolation (1.07s)
+--- PASS: TestSD01SettingsInventory (0.00s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.15s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.13s)
+--- PASS: TestWorkspaceSettingsWaitUnchanged (2.13s)
+PASS
+
+Только кросс-компиляция API под Windows
+PE32+ executable (console) x86-64, for MS Windows
