@@ -3,42 +3,42 @@ API · адресные тесты
 --- PASS: TestWorkspaceCentrePermissions (0.32s)
 --- PASS: TestWorkspaceManagedDevice (0.29s)
 --- PASS: TestWorkspaceManagedDevice (0.28s)
-Go · все пакеты с тестами
-ok  	github.com/PavluninVladimir/sema/server/cmd/sema	0.480s
-ok  	github.com/PavluninVladimir/sema/server/cmd/semacheck	0.346s
-ok  	github.com/PavluninVladimir/sema/server/internal/api	139.974s
-ok  	github.com/PavluninVladimir/sema/server/internal/auth	2.250s
-ok  	github.com/PavluninVladimir/sema/server/internal/backup	3.374s
-ok  	github.com/PavluninVladimir/sema/server/internal/botapi	0.426s
-ok  	github.com/PavluninVladimir/sema/server/internal/ca	0.421s
-ok  	github.com/PavluninVladimir/sema/server/internal/calendar	0.216s
-ok  	github.com/PavluninVladimir/sema/server/internal/config	0.412s
-ok  	github.com/PavluninVladimir/sema/server/internal/decision	0.412s
-ok  	github.com/PavluninVladimir/sema/server/internal/engine	121.283s
-ok  	github.com/PavluninVladimir/sema/server/internal/google	0.441s
-ok  	github.com/PavluninVladimir/sema/server/internal/host	0.199s
-ok  	github.com/PavluninVladimir/sema/server/internal/htmlsafe	0.412s
-ok  	github.com/PavluninVladimir/sema/server/internal/journal	0.689s
-ok  	github.com/PavluninVladimir/sema/server/internal/llm	0.459s
-ok  	github.com/PavluninVladimir/sema/server/internal/mail	0.439s
-ok  	github.com/PavluninVladimir/sema/server/internal/max	0.442s
-ok  	github.com/PavluninVladimir/sema/server/internal/mcp	0.303s
-ok  	github.com/PavluninVladimir/sema/server/internal/netguard	0.204s
-ok  	github.com/PavluninVladimir/sema/server/internal/phone	0.447s
-ok  	github.com/PavluninVladimir/sema/server/internal/script	0.250s
-ok  	github.com/PavluninVladimir/sema/server/internal/secret	0.208s
-ok  	github.com/PavluninVladimir/sema/server/internal/selfcheck	0.260s
-ok  	github.com/PavluninVladimir/sema/server/internal/sshx	0.445s
-ok  	github.com/PavluninVladimir/sema/server/internal/store	19.977s
-ok  	github.com/PavluninVladimir/sema/server/internal/tg	0.257s
-ok  	github.com/PavluninVladimir/sema/server/internal/version	0.265s
-ok  	github.com/PavluninVladimir/sema/server/internal/web	0.463s
-ok  	github.com/PavluninVladimir/sema/server/internal/wechat	0.312s
-ok  	github.com/PavluninVladimir/sema/server/internal/workspace	0.203s
-ok  	github.com/PavluninVladimir/sema/server/internal/yadisk	0.235s
-ok  	github.com/PavluninVladimir/sema/server/tools/pixelcheck	0.271s
+Go · все пакеты с тестами · база 27481c6
+ok  	github.com/PavluninVladimir/sema/server/cmd/sema	0.457s
+ok  	github.com/PavluninVladimir/sema/server/cmd/semacheck	0.250s
+ok  	github.com/PavluninVladimir/sema/server/internal/api	122.425s
+ok  	github.com/PavluninVladimir/sema/server/internal/auth	1.929s
+ok  	github.com/PavluninVladimir/sema/server/internal/backup	2.866s
+ok  	github.com/PavluninVladimir/sema/server/internal/botapi	0.132s
+ok  	github.com/PavluninVladimir/sema/server/internal/ca	0.133s
+ok  	github.com/PavluninVladimir/sema/server/internal/calendar	0.143s
+ok  	github.com/PavluninVladimir/sema/server/internal/config	0.121s
+ok  	github.com/PavluninVladimir/sema/server/internal/decision	0.114s
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	104.693s
+ok  	github.com/PavluninVladimir/sema/server/internal/google	0.142s
+ok  	github.com/PavluninVladimir/sema/server/internal/host	0.132s
+ok  	github.com/PavluninVladimir/sema/server/internal/htmlsafe	0.114s
+ok  	github.com/PavluninVladimir/sema/server/internal/journal	0.524s
+ok  	github.com/PavluninVladimir/sema/server/internal/llm	0.161s
+ok  	github.com/PavluninVladimir/sema/server/internal/mail	0.178s
+ok  	github.com/PavluninVladimir/sema/server/internal/max	0.144s
+ok  	github.com/PavluninVladimir/sema/server/internal/mcp	0.189s
+ok  	github.com/PavluninVladimir/sema/server/internal/netguard	0.093s
+ok  	github.com/PavluninVladimir/sema/server/internal/phone	0.420s
+ok  	github.com/PavluninVladimir/sema/server/internal/script	0.118s
+ok  	github.com/PavluninVladimir/sema/server/internal/secret	0.072s
+ok  	github.com/PavluninVladimir/sema/server/internal/selfcheck	0.116s
+ok  	github.com/PavluninVladimir/sema/server/internal/sshx	0.292s
+ok  	github.com/PavluninVladimir/sema/server/internal/store	18.342s
+ok  	github.com/PavluninVladimir/sema/server/internal/tg	0.121s
+ok  	github.com/PavluninVladimir/sema/server/internal/version	0.078s
+ok  	github.com/PavluninVladimir/sema/server/internal/web	0.371s
+ok  	github.com/PavluninVladimir/sema/server/internal/wechat	0.135s
+ok  	github.com/PavluninVladimir/sema/server/internal/workspace	0.073s
+ok  	github.com/PavluninVladimir/sema/server/internal/yadisk	0.104s
+ok  	github.com/PavluninVladimir/sema/server/tools/pixelcheck	0.147s
 go vet ./... · код выхода 0
-Docker · Linux arm 64
+Docker · до обновления до №54 · Linux arm 64
 --- PASS: TestExecutorBuildControls (0.11s)
 --- PASS: TestWorkspaceManagedFormConsent (0.09s)
 --- PASS: TestWorkspaceManagedFormRetry (0.00s)
@@ -74,7 +74,7 @@ Docker · Linux arm 64
 --- PASS: TestWorkspaceSettingsWaitAccess (0.10s)
 --- PASS: TestWorkspaceSettingsWaitUnchanged (2.10s)
 PASS
-Docker · Linux amd 64
+Docker · до обновления до №54 · Linux amd 64
 --- PASS: TestExecutorBuildControls (0.28s)
 --- PASS: TestWorkspaceManagedFormConsent (0.12s)
 --- PASS: TestWorkspaceManagedFormRetry (0.00s)
@@ -111,18 +111,26 @@ Docker · Linux amd 64
 --- PASS: TestWorkspaceSettingsWaitUnchanged (2.13s)
 PASS
 Windows amd64 · только компиляция тестового бинарного файла API
-GPUI · macOS
+GPUI · macOS · база 19df0fd
 test server::workspace_launch::isolated_restart ... ignored, требуются отдельная сборка сервера и временный профиль
 test update::tests::archive_is_not_the_menubar_release ... ok
+test update::tests::translocated_copy_is_recognized ... ok
 test view::centre_tests::form_label_stacks_on_both_sides_of_the_settings_divider ... ok
+test view::tests::about_names_both_versions ... ok
 test view::centre_tests::settings_entry_recognizes_top_level_and_nested_screens ... ok
-test link::tests::long_socket_path_falls_back ... ok
 test phrase::tests::checksum_matches_server ... ok
+test link::tests::long_socket_path_falls_back ... ok
+test view::tests::menu_offers_install_for_newer_release ... ok
+test view::tests::menu_without_self_install_opens_page ... ok
 test draft::tests::sends_only_changed_versioned_numbers ... ok
+test view::tests::menu_while_checking_or_installing_has_no_actions ... ok
+test view::tests::manual_check_says_result_in_words ... ok
+test view::tests::translocated_app_is_asked_to_move ... ok
+test view::tests::menu_always_offers_check ... ok
 test api::tests::timeout_on_closed_peer_keeps_answer ... ok
-test dsl::tests::field_option_labels_keep_their_name ... ok
 test update::tests::newer_compares_numbers_not_text ... ok
 test draft::post_does_not_rebase_another_draft ... ok
+test dsl::tests::field_option_labels_keep_their_name ... ok
 test dsl::tests::null_components_and_unknown_fields_do_not_break ... ok
 test draft::tests::retry_preserves_draft_and_checks_scope ... ok
 test phrase::tests::phrase_has_server_shape_and_valid_checksum ... ok
@@ -130,15 +138,15 @@ test draft::reconnect_preserves_dirty_base_and_updates_neighbour ... ok
 test link::tests::save_keeps_other_keys_and_reads_back ... ok
 test api::tests::client_over_socket ... ok
 test server::profile::tests::exclusive_profile ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
 test server::profile::tests::exclusive_profile ... ok
-test result: ok. 17 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 25 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
 Проверка транспорта socket
 test server::workspace_launch::isolated_restart ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 1.63s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 1.62s
 Проверка транспорта port
 test server::workspace_launch::isolated_restart ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 3.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 3.01s
 
 Станция · sema-agent
 ok  	github.com/PavluninVladimir/sema-agent/cmd/semaagent	5.490s
