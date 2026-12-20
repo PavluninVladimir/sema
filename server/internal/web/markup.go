@@ -56,11 +56,13 @@ const markupTemplate = `
 {{if or .Panel .PanelTitle}}
 {{$sections := eq .PanelKind "sections"}}
 <div id="panel"{{if .PanelKind}} class="{{.PanelKind}}"{{end}}{{if $sections}} role="navigation" aria-label="Группы настроек"{{end}}>
+  {{$sectionTools := and $sections .Search}}
+  {{if $sectionTools}}<div class="section-tools">{{end}}
   <div class="panel-header">
     <div class="title">{{.PanelTitle}}</div>
     {{with .PanelAdd}}<button class="action" {{attrs .}}>+</button>{{end}}
   </div>
-  {{if and $sections .Search}}
+  {{if $sectionTools}}
   {{/* Поиск настроек остаётся в панели и на широком экране, и на телефоне. */}}
   <label class="search-box panel-search">
     {{icon "magnifyingglass" "search-icon"}}
@@ -69,6 +71,8 @@ const markupTemplate = `
            hx-trigger="input changed delay:350ms, search">
   </label>
   {{template "phone-bell" .}}
+  {{template "centre-launch" .}}
+  </div>
   {{end}}
   {{$panelGroup := ""}}
   {{range .Panel}}
@@ -127,10 +131,7 @@ const markupTemplate = `
   hx-select="#feed" hx-target="#feed" hx-swap="outerHTML" hx-select-oob="#menu"
   hx-trigger="sema:refresh{{if .Composer}}, every {{.PollSec}}s{{end}}">
   <div class="header">
-    {{range .Items}}{{if eq .Addr "settings"}}
-    <button class="centre-launch icon-action" type="button" aria-label="Настройки" aria-haspopup="dialog"
-      title="Настройки" data-centre-owner="{{$.Owner}}" data-centre-open>{{icon "gearshape" "icon-18"}}</button>
-    {{break}}{{end}}{{end}}
+    {{if not (and (eq .PanelKind "sections") .Search)}}{{template "centre-launch" .}}{{end}}
     <button class="action burger" data-panel="menu" aria-label="меню" data-act="panel">☰</button>
     {{/* Список слева — содержимое экрана (скрипты), а на телефоне места
          для него нет: он приезжает шторкой слева, и открывает её эта
@@ -344,6 +345,13 @@ const markupTemplate = `
   </button>
   {{end}}
 </nav>
+{{end}}
+
+{{define "centre-launch"}}
+    {{range .Items}}{{if eq .Addr "settings"}}
+    <button class="centre-launch icon-action" type="button" aria-label="Настройки" aria-haspopup="dialog"
+      title="Настройки" data-centre-owner="{{$.Owner}}" data-centre-open>{{icon "gearshape" "icon-18"}}</button>
+    {{break}}{{end}}{{end}}
 {{end}}
 
 {{/* Ссылка перехода строки. Приставка адреса стоит в самом шаблоне, а

@@ -1226,7 +1226,7 @@ button.action:disabled { opacity: 0.5; cursor: default; }
   #panel.open-sheet { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   /* бургер меню в шапке экрана лишний: его место заняла полоса. Второй
      бургер (панель экрана) остаётся — он про содержимое, а не про меню */
-  .header .burger:first-child { display: none; }
+  .header .burger[data-panel="menu"] { display: none; }
 }
 
 /* ---- добавлено после ревью ---- */
@@ -1652,7 +1652,12 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
   display: flex; flex-direction: column; gap: 2px;
 }
 #panel.sections .panel-header { padding: 2px 10px 6px; }
-#panel.sections .panel-search { display: flex; margin: 0 0 8px; }
+#panel.sections .section-tools {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 2px 4px; margin-bottom: 8px;
+}
+#panel.sections .centre-launch { grid-area: 1 / 2; flex: none; }
+#panel.sections .panel-search { display: flex; grid-column: 1 / -1; min-width: 0; margin: 0; }
 #panel.sections .panel-search .search {
   width: 100%; min-width: 0; height: 32px; border-radius: 8px;
   background: var(--card); border-color: var(--border); padding-left: 30px;
@@ -1695,8 +1700,8 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
     overflow: visible;
   }
   #panel.sections .panel-header { display: none; }
-  #panel.sections .panel-search { flex: 0 0 100%; margin-bottom: 3px; }
-  #panel.sections .panel-search:has(+ .phone-bell) { flex-basis: calc(100% - 48px); min-width: 0; }
+  #panel.sections .section-tools { display: flex; flex: 0 0 100%; min-width: 0; margin-bottom: 3px; }
+  #panel.sections .panel-search { flex: 1 1 0; }
   #panel.sections .phone-bell { flex: 0 0 44px; margin: 0; }
   #panel.sections .panel-search .search { height: 44px; }
   #panel.sections .panel-search .search::placeholder { color: var(--text); opacity: 1; }
@@ -3512,13 +3517,16 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 }
 #screen .centre-launch {
   position: absolute; inset-block-start: 10px; inset-inline-end: var(--centre-side);
+}
+.centre-launch {
   display: grid; place-items: center; padding: 0;
   inline-size: var(--control-h); block-size: var(--control-h);
   color: var(--text-secondary); background: transparent; border: 0;
   border-radius: var(--control-radius); cursor: pointer;
 }
+.centre-launch .icon-18 { width: 18px; height: 18px; }
 @media (hover: hover) {
-  #screen .centre-launch:hover, .centre a:hover { background: var(--accent-bg); color: var(--accent); }
+  .centre-launch:hover, .centre a:hover { background: var(--accent-bg); color: var(--accent); }
 }
 dialog.centre {
   box-sizing: border-box; padding: 0; border: 0; border-inline-start: 1px solid var(--border);
@@ -3552,6 +3560,7 @@ dialog.centre::backdrop { background: rgba(0,0,0,.35); }
 @media (max-width: 720px) {
   #screen > .header:has(> .centre-launch) { --centre-side: var(--side-phone); }
   #screen .centre-launch { inset-block-start: 4px; }
+  .centre-launch .icon-18 { width: 24px; height: 24px; }
   dialog.centre { width: 100%; border: 0; }
 }
 body.workspace-window { display: block; overflow: auto; height: 100%; background: var(--bg); color: var(--text); }
