@@ -14,10 +14,21 @@ const SNAPSHOTS = 'сёма-снимки';
 // файлы оболочки — с версией сборки в адресе, как их просит index.html: по
 // такому адресу браузер без работника хранит их год, не спрашивая
 const SHELL_FILES = ['/', '/app.js?v=__СБОРКА__', '/style.css?v=__СБОРКА__', '/fonts.css?v=__СБОРКА__',
-  '/htmx.js?v=__СБОРКА__', '/icon.svg', '/manifest.webmanifest'];
+  '/htmx.js?v=__СБОРКА__', '/manifest.webmanifest', new Request('/icon.svg', {cache: 'reload'})];
+
+// Прежний шлюз знает не все размеры. Отказ по одному значку не должен
+// блокировать обновление приложения или удалять другие размеры из кэша.
+const EXTRA_ICONS = ['/favicon.ico?v=__СБОРКА__', '/favicon.svg?v=__СБОРКА__', '/safari-pinned-tab.svg?v=__СБОРКА__',
+  '/favicon-16x16.png?v=__СБОРКА__', '/favicon-32x32.png?v=__СБОРКА__', '/favicon-48x48.png?v=__СБОРКА__',
+  '/icon-180.png', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/icon-badge.png'];
 
 self.addEventListener('install', (evt) => {
-  evt.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+  evt.waitUntil(caches.open(SHELL_CACHE).then(async (cache) => {
+    await cache.addAll(SHELL_FILES);
+    // Установка новой версии должна обновить и адреса без версии в манифесте.
+    await Promise.allSettled(EXTRA_ICONS.map(path => cache.add(new Request(path, {cache: 'reload'}))));
+    await self.skipWaiting();
+  }));
 });
 
 self.addEventListener('activate', (evt) => {

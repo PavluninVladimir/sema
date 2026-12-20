@@ -1,3 +1,5 @@
+<img src="logo.png" width="72" height="72" alt="">
+
 # Sema · Сёма
 
 **Sema** is a self-hosted personal assistant. One Go server (no cgo, one

@@ -26,6 +26,15 @@ import (
 //go:embed static
 var files embed.FS
 
+//go:embed static/favicon-links.html
+var iconLinks string
+
+//go:embed static/icon.svg
+var splashIcon []byte
+
+// IconLinks возвращает общие ссылки вкладки и экрана входа с версией сборки.
+func IconLinks() string { return strings.ReplaceAll(iconLinks, buildMark, build) }
+
 //go:embed dictionary.txt
 var dictionary string
 
@@ -69,8 +78,13 @@ const buildMark = "__СБОРКА__"
 var stamped = map[string]string{"sw.js": "text/javascript; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
 	"index.html": "text/html; charset=utf-8"}
 
-// isIcon — файл значка оболочки (icon-*.png, icon*.svg).
+// isIcon выбирает только графические файлы из встроенной оболочки.
 func isIcon(name string) bool {
+	switch name {
+	case "favicon.ico", "favicon.svg", "safari-pinned-tab.svg",
+		"favicon-16x16.png", "favicon-32x32.png", "favicon-48x48.png":
+		return true
+	}
 	return strings.HasPrefix(name, "icon") && (strings.HasSuffix(name, ".png") || strings.HasSuffix(name, ".svg"))
 }
 
@@ -188,6 +202,8 @@ func contentType(name string) string {
 		return "application/manifest+json"
 	case strings.HasSuffix(name, ".svg"):
 		return "image/svg+xml"
+	case strings.HasSuffix(name, ".ico"):
+		return "image/vnd.microsoft.icon"
 	case strings.HasSuffix(name, ".png"):
 		return "image/png"
 	case strings.HasSuffix(name, ".woff2"):
@@ -199,7 +215,7 @@ func contentType(name string) string {
 // compressible — есть ли смысл жать. Шрифты woff2 и картинки уже сжаты.
 func compressible(name string) bool {
 	switch contentType(name) {
-	case "font/woff2", "", "image/png":
+	case "font/woff2", "", "image/png", "image/vnd.microsoft.icon":
 		return false
 	case "image/svg+xml":
 		return true
@@ -207,16 +223,10 @@ func compressible(name string) bool {
 	return !strings.HasSuffix(name, ".jpg")
 }
 
-// iconAliases — адреса значка, которые система просит сама, не заглядывая
-// ни в страницу, ни в манифест: iPhone при «На экран “Домой”» стучится в
-// /apple-touch-icon*.png и /favicon.ico, и без ответа значок получается
-// буквой на сером. Отдаётся тот же файл, что и под своим именем; у
-// /favicon.ico содержимое PNG — браузеры узнают картинку по содержимому, а
-// не по расширению.
+// Для установки с iPhone оба системных адреса ведут на один непрозрачный PNG.
 var iconAliases = map[string]string{
 	"/apple-touch-icon.png":             "icon-180.png",
 	"/apple-touch-icon-precomposed.png": "icon-180.png",
-	"/favicon.ico":                      "icon-192.png",
 }
 
 // shellPaths — адреса оболочки, которые отдаются без входа: в них нет
@@ -226,12 +236,11 @@ var shellPaths = func() []string {
 	out := []string{"/", "/index.html", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/sw.js", "/manifest.webmanifest"}
 	// значки приложения — тоже оболочка, и все разом: iPhone просит
 	// значок без cookie (до входа, из шторки «На экран “Домой”»), а в
-	// файле ничего, кроме картинки, нет. Берутся по имени `icon*` из самой
-	// папки, а не списком: новый размер не должен молча оказаться за
-	// входом, пока кто-нибудь не заметит пустой значок
+	// файле ничего, кроме картинки, нет. Из встроенных файлов isIcon
+	// выбирает графику. Шаблон ссылок остаётся внутренним.
 	if ents, err := fs.ReadDir(files, "static"); err == nil {
 		for _, e := range ents {
-			if !e.IsDir() && strings.HasPrefix(e.Name(), "icon") {
+			if !e.IsDir() && isIcon(e.Name()) {
 				out = append(out, "/"+e.Name())
 			}
 		}
@@ -281,6 +290,10 @@ func prepare(name string, b []byte) *shellFile {
 		b = bytes.ReplaceAll(b, []byte(buildMark), []byte(build))
 	}
 	switch {
+	case name == "index.html":
+		// Заставка появляется до первого сетевого запроса за графикой.
+		b = bytes.Replace(b, []byte("<!--SEMA_ICONS-->"), []byte(IconLinks()), 1)
+		b = bytes.Replace(b, []byte("<!--SEMA_SPLASH-->"), splashIcon, 1)
 	case name == "htmx.js":
 		// уже сжат сборкой htmx: разбирать нечего
 	case strings.HasSuffix(name, ".js"):
