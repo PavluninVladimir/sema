@@ -737,8 +737,9 @@ func TestMailEntityHeader(t *testing.T) {
 	}
 }
 
-// «Новый ящик»: обязательное строками, хост — под «Ещё 1 полем», та же форма
-// стоит в мастере первого запуска; «‹ Почта», пока ящики есть.
+// «Новый ящик»: обязательное строками, хост и поля Exchange своего сервера
+// (адрес EWS, логин домена, способ входа) — под «Ещё», та же форма стоит в
+// мастере первого запуска; «‹ Почта», пока ящики есть.
 func TestMailNewBoxScreen(t *testing.T) {
 	s, _ := mailFix(t)
 	doc := serverDoc(t, s, entityAddr(mailScreen, mailNew, ""))
@@ -755,12 +756,14 @@ func TestMailNewBoxScreen(t *testing.T) {
 		names = append(names, f.Name)
 		if f.More {
 			more++
-			if f.Name != "host" {
+			switch f.Name {
+			case "host", "ews_url", "login", "ews_auth":
+			default:
 				t.Errorf("под «Ещё» ушло %q", f.Name)
 			}
 		}
 	}
-	if strings.Join(names, ",") != "purpose,preset,email,password,host" || more != 1 {
+	if strings.Join(names, ",") != "purpose,preset,email,password,host,ews_url,login,ews_auth" || more != 4 {
 		t.Errorf("поля %v, редких %d", names, more)
 	}
 	// пароль закрытый: не обычное текстовое поле

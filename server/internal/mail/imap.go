@@ -17,6 +17,7 @@ import (
 	"github.com/emersion/go-sasl"
 
 	"github.com/PavluninVladimir/sema/server/internal/config"
+	"github.com/PavluninVladimir/sema/server/internal/mail/ews"
 )
 
 // TokenSource выдаёт живой OAuth access-токен (nil — вход по паролю).
@@ -53,6 +54,9 @@ type Session struct {
 }
 
 func Dial(conf config.Mail, tokens TokenSource) (*Session, error) {
+	if conf.Auth == config.AuthEWS {
+		return DialEWS(conf, ews.Options{})
+	}
 	addr := fmt.Sprintf("%s:%d", conf.IMAPHost, conf.IMAPPort)
 	c, err := imapclient.DialTLS(addr, nil)
 	if err != nil {
@@ -72,6 +76,39 @@ func Dial(conf config.Mail, tokens TokenSource) (*Session, error) {
 	} else if err := c.Login(conf.Username, conf.IMAPPassword()).Wait(); err != nil {
 		c.Close()
 		return nil, fmt.Errorf("login %s: %w", conf.Username, err)
+	}
+	s := &Session{c: c, conf: conf}
+	s.junk = s.detectJunk()
+	return s, nil
+}
+
+// DialEWS — сеанс с ящиком Exchange своего сервера. Почта идёт по EWS,
+// но сеанс тот же, что у IMAP: на том конце встроенный переходник
+// (mail/ews), и всё, что умеет Session, работает и с Exchange. opts.Cache
+// хранит номера писем между сеансами; без него номера живут один сеанс.
+func DialEWS(conf config.Mail, opts ews.Options) (*Session, error) {
+	if opts.Account == "" {
+		opts.Account = conf.Name
+	}
+	if opts.Account == "" {
+		opts.Account = conf.Username
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	conn, err := ews.Connect(ctx, ews.Config{
+		URL:      conf.EWSURL,
+		Login:    conf.Username,
+		Password: conf.IMAPPassword(),
+		Auth:     conf.EWSAuth,
+		CAFile:   conf.EWSCA,
+	}, opts)
+	if err != nil {
+		return nil, err
+	}
+	c := imapclient.New(conn, nil)
+	if err := c.Login("sema", "ews").Wait(); err != nil {
+		c.Close()
+		return nil, fmt.Errorf("переходник Exchange: %w", err)
 	}
 	s := &Session{c: c, conf: conf}
 	s.junk = s.detectJunk()

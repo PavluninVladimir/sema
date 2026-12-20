@@ -411,6 +411,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 	if err := s.migrateDigest(); err != nil {
 		return err
 	}
+	if err := s.migrateEWS(); err != nil {
+		return err
+	}
 	if err := s.migrateModuleData(); err != nil {
 		return err
 	}

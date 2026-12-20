@@ -413,6 +413,19 @@ func (s *Server) mailConnection(add func(Component), acc config.Mail, c *store.M
 				Hint: "Каталог Microsoft 365; для общего — common", Value: c.Tenant})
 		}
 		fields = append(fields, Field{Type: "text", Name: "username", Label: "Логин", Value: c.Username})
+	case store.AuthEWS:
+		fields = append(fields,
+			Field{Type: "text", Name: "ews_url", Label: "Адрес EWS", Value: c.EWSURL,
+				Hint: "обычно https://<сервер>/EWS/Exchange.asmx — тот же сервер, что у OWA; сервер Сёмы должен видеть его из своей сети"},
+			Field{Type: "text", Name: "username", Label: "Логин", Value: c.Username,
+				Hint: "ДОМЕН\\имя, как при входе в Windows, или адрес ящика"},
+			Field{Type: "secure", Name: "password", Label: "Пароль",
+				Hint: secretHint(c.Password) + " · пароль учётной записи домена; новый пароль снимает остановку входа"},
+			Field{Type: "segments", Name: "ews_auth", Label: "Вход в Exchange", Value: ewsAuthTitle(c.EWSAuth),
+				Options: []string{ewsAuthTitle(store.EWSAuthNTLM), ewsAuthTitle(store.EWSAuthBasic)},
+				Hint:    "NTLM — так входит Outlook в домене; Basic — если сервер принимает только его"},
+			Field{Type: "text", Name: "ews_ca", Label: "Корневой сертификат", Value: c.EWSCA, More: true,
+				Hint: "путь к PEM на сервере Сёмы, если у Exchange сертификат внутреннего центра компании; пусто — системные"})
 	case store.AuthAppPassword:
 		fields = append(fields,
 			Field{Type: "text", Name: "username", Label: "Логин", Value: c.Username},
@@ -447,6 +460,16 @@ func (s *Server) mailConnection(add func(Component), acc config.Mail, c *store.M
 		status.Caption = "вход ещё не выполнялся"
 	}
 	rows := []Component{status}
+	if c.Auth == store.AuthEWS && c.LoginRefused != "" {
+		// отказ запомнен: задачи почты в Exchange не ходят, пока человек не
+		// сменит пароль или сам не попросит попробовать
+		stop := Component{Type: "row", Layout: "wide", ID: "mailconn-refused-" + account, Subtitle: "Вход остановлен",
+			Caption: "Exchange отказал во входе с этим паролем. Сёма сам больше не пробует: задачи почты стучались бы " +
+				"каждую минуту, и домен заблокировал бы учётную запись. Проверьте пароль в OWA и введите его выше " +
+				"или нажмите «Проверить подключение» — это одна попытка",
+			Badges: []Badge{{Text: "ждёт вас", Level: LevelAlert}}}
+		rows = append([]Component{stop}, rows...)
+	}
 	if c.Auth == store.AuthGoogle {
 		// вход в Google — один раз и из терминала: окно согласия открывает
 		// браузер на той машине, где запущена команда

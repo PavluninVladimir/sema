@@ -41,7 +41,9 @@ package api
 
 import (
 	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/config"
 	"log"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -734,7 +736,11 @@ func (s *Server) indexEntities(section string) []indexEntity {
 		}
 	case mailScreen:
 		for _, a := range s.eng.Accounts() {
-			out = append(out, indexEntity{Title: a.Name, Caption: "ящик · " + a.IMAPHost,
+			where := a.IMAPHost
+			if a.Auth == config.AuthEWS {
+				where = "Exchange · " + hostOfURL(a.EWSURL)
+			}
+			out = append(out, indexEntity{Title: a.Name, Caption: "ящик · " + where,
 				Addr: entityAddr(mailScreen, a.Name, ""), Walk: true})
 		}
 	case modelsScreen:
@@ -808,4 +814,12 @@ func (s *Server) indexEntities(section string) []indexEntity {
 // String — для сообщений об ошибках в тестах.
 func (e *indexEntry) String() string {
 	return fmt.Sprintf("%s → %s [%s %s]", strings.Join(e.Path, " → "), e.Title, e.Addr, e.Anchor)
+}
+
+// hostOfURL — имя сервера из адреса, а без него — адрес как есть.
+func hostOfURL(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return raw
 }

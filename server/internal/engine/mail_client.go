@@ -126,9 +126,10 @@ func (e *Engine) SendClientDraft(draft store.MailDraft) error {
 	if err != nil {
 		return err
 	}
-	conf, err := e.smtpConf(account.Name)
-	if err != nil {
-		return err
+	if !e.sendsByEWS(account.Name) {
+		if _, err := e.smtpConf(account.Name); err != nil {
+			return err
+		}
 	}
 	draft.Content.SentAt = time.Now().UTC()
 	m, err := clientOutgoingMessage(draft, account.Username, mail.NewID(account.Username), draft.Content.SentAt)
@@ -146,7 +147,7 @@ func (e *Engine) SendClientDraft(draft store.MailDraft) error {
 	if e.MailboxReadOnly(account.Name) {
 		err = fmt.Errorf("ящик переведён в режим «только читать»")
 	} else {
-		err = mail.Send(conf, account.Username, m.Recipients(), raw)
+		err = e.sendFrom(account.Name, account.Username, m.Recipients(), raw)
 	}
 	state, detail := store.MailDraftSent, ""
 	if err != nil {
@@ -242,6 +243,11 @@ func (e *Engine) SyncClientSent(id string, appendCopy bool) error {
 		}
 		if draft.CopyState != "" {
 			return fmt.Errorf("результат записи копии требует сверки; повторное добавление остановлено")
+		}
+		if e.sendsByEWS(account.Name) {
+			// письмо ушло через EWS, и копию Exchange положил сам: своя
+			// вторая копия была бы дублем
+			return fmt.Errorf("копию в папку %q Exchange кладёт сам, а она пока не видна — проверьте позже", folder)
 		}
 		raw, err := mail.Build(m)
 		if err != nil {
