@@ -2061,6 +2061,13 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
   .row:has(.main) .facts { display: none; }
 }
 
+@media (max-width: 389px) {
+  #screen[data-screen^="senders"] .filters-bar {
+    flex-wrap: wrap;
+    .search-box { flex-basis: 100%; }
+  }
+}
+
 /* самый узкий из живых экранов — 320: колонка сжимается, отступы тоже */
 @media (max-width: 360px) {
   :root { --side-phone: 12px; }
@@ -3278,12 +3285,6 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 /* Неделя и месяц. На телефоне вкладки и действия остаются видны целиком. */
 @media (max-width: 720px) {
   #screen:is([data-screen="calendar"], [data-screen^="calendar:week"], [data-screen^="calendar:month"]) .header:has(.tabs-bar) {
-    /* Шестерёнка занимает место только у заголовка. Вкладки и действия
-       календаря расположены ниже и используют всю ширину своих рядов. */
-    &:has(> .centre-launch) {
-      padding-inline-end: var(--side-phone);
-      .heading { padding-inline-end: var(--centre-space); }
-    }
     .phone-bell { margin-block-start: -3px; }
     .label { line-height: 16px; }
     .tabs-bar { flex: 1 0 100%; }
@@ -3404,6 +3405,8 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
   #screen[data-screen^="inbox"] .header:has(.tabs-bar):not(:has(.heading nav)) {
     display: grid; grid-template-columns: max-content minmax(0, 1fr);
     gap: 0 6px; padding-block: 0; align-items: center;
+    /* В этой сетке заголовок и кнопки делят один ряд со значком настроек. */
+    &:has(> .centre-launch) { padding-inline-end: calc(var(--centre-side) + var(--centre-space)); }
     .heading { display: contents; }
     &:has(.phone-bell) { grid-template-columns: max-content minmax(0, 1fr) 44px; }
     .phone-bell { grid-area: 1 / 3; margin: 0; }
@@ -3565,7 +3568,14 @@ dialog.centre::backdrop { background: rgba(0,0,0,.35); }
   background: var(--bg); color: var(--text); font-size: var(--fs-lead); padding: 8px 10px; box-sizing: border-box; }
 .centre [hidden] { display: none; }
 @media (max-width: 720px) {
-  #screen > .header:has(> .centre-launch) { --centre-side: var(--side-phone); }
+  #screen > .header:has(> .centre-launch) {
+    --centre-side: var(--side-phone);
+    /* Вкладки и действия идут отдельным рядом под заголовком. */
+    &:has(> .tabs-bar) {
+      padding-inline-end: var(--centre-side);
+      .heading { padding-inline-end: var(--centre-space); }
+    }
+  }
   #screen .centre-launch { inset-block-start: 4px; }
   .centre-launch .icon-18 { width: 24px; height: 24px; }
   dialog.centre { width: 100%; border: 0; }
