@@ -51,7 +51,21 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 	doc.Layout = "wide"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 
-	openList, err := st.Notifications(true, 300)
+	var openList []*store.Notification
+	var err error
+	closedCount := st.CountClosedNotifications
+	closedList := st.ClosedNotifications
+	if doc.desk {
+		doc.Subheading = ""
+		if filter == "servers" || filter == "mail" || filter == "requests" {
+			filter = ""
+		}
+		openList, err = st.DeskAlerts(true, max(limit, 300))
+		closedCount = st.DeskClosedCount
+		closedList = func(n int) ([]*store.Notification, error) { return st.DeskAlerts(false, n) }
+	} else {
+		openList, err = st.Notifications(true, 300)
+	}
 	if err != nil {
 		return err
 	}
@@ -88,7 +102,10 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		chip(notifyScreen+"@requests", "Запросы", counts["requests"]+counts["modules"]),
 		// «История 1000» — это предел выборки, а не число записей: показываем
 		// столько, сколько закрытых на самом деле
-		chip(notifyScreen+"@done", "История", st.CountClosedNotifications()),
+		chip(notifyScreen+"@done", "История", closedCount()),
+	}
+	if doc.desk {
+		doc.Tabs = []Filter{chip(notifyScreen, "Запросы", counts["all"]), doc.Tabs[4]}
 	}
 	doc.ActiveTab = notifyScreen
 	if filter != "" {
@@ -101,7 +118,7 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 	if id, err := strconv.ParseInt(filter, 10, 64); err == nil && id > 0 {
 		focus, filter = id, ""
 		doc.ActiveTab = notifyScreen
-		if n, ok := st.Notification(id); ok && n.State != store.NotifyOpen {
+		if n, ok := st.Notification(id); ok && n.State != store.NotifyOpen && (!doc.desk || deskAlertSource(n)) {
 			add(Component{Type: "section", Title: "Уведомление · уже решено", Children: []Component{s.notifyRow(n, true)}})
 		}
 	}
@@ -114,8 +131,11 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		if keep <= 0 || keep == defaultRows {
 			keep = 50
 		}
-		total := st.CountClosedNotifications()
-		shown, _ := st.ClosedNotifications(keep)
+		total := closedCount()
+		shown, err := closedList(keep)
+		if err != nil {
+			return err
+		}
 		for _, n := range shown {
 			rows = append(rows, s.notifyRow(n, false))
 		}
@@ -201,10 +221,12 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		{store.NotifyKindKnow, "Знать"},
 	}
 	// «Закрыто · Вернуть» — над группами, пять секунд после нажатия (7.5)
-	if undo := s.notifyUndoRows(); len(undo) > 0 && filter == "" {
+	if undo := s.notifyUndoRows(doc.desk); len(undo) > 0 && filter == "" {
 		add(Component{Type: "section", ID: "notify-undo", Style: "undo", Children: undo})
 	}
-	if len(собрано) == 0 {
+	if doc.desk && len(собрано) == 0 {
+		add(emptyState("Новых запросов нет", "", "checkmark.circle"))
+	} else if len(собрано) == 0 {
 		add(emptyState("Ничего не ждёт вашего решения",
 			notifyEmptyWhy(filter, s.notifyOkLine(openList)), "checkmark.circle"))
 	} else {
@@ -224,6 +246,15 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 				Title:    fmt.Sprintf("%s · %d", o.title, len(byGroup[o.group])),
 				Children: children})
 		}
+	}
+	if doc.desk {
+		if len(openList) >= max(limit, 300) {
+			add(Component{Type: "button", Actions: []Action{{Action: "$more", Label: "Показать ещё"}}})
+		}
+		if doc.deskLive {
+			add(Component{Type: "row", Layout: "wide", ID: "desk-alerts", Subtitle: "Уведомления на этом компьютере", Caption: "О новых запросах, пока Сёма запущен.", Actions: []Action{{Action: "$desk_alerts", Label: "Включить", Style: "primary"}}})
+		}
+		return nil
 	}
 	if ok := s.notifyOkLine(openList); ok != "" && len(собрано) > 0 {
 		add(Component{Type: "text", Style: "secondary", Text: ok})
@@ -798,4 +829,9 @@ func (s *Server) notifyActions(req actionRequest) (string, error) {
 func atoi64(s string) int64 {
 	v, _ := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	return v
+}
+
+func deskAlertSource(n *store.Notification) bool {
+	g := engine.NotifySourceGroup(n)
+	return g != "mail" && g != "servers"
 }

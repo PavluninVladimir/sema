@@ -194,8 +194,21 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft, part s
 		// письмо пишут люди: обычный шрифт, а не моноширинный редактор кода
 		{Type: "textarea", Name: "body", Label: "Текст", Value: content.Text},
 	}
+	if doc.deskLive && part != "draft" && draft.Revision == 0 {
+		for _, name := range accounts {
+			raw, sig := s.signatureBook(name).pick(part == "new")
+			fields[0].Signatures = append(fields[0].Signatures, raw)
+			if name == account && sig != "" {
+				content.Signature = raw
+				fields[5].Value = "\n\n" + sig + content.Text
+			}
+		}
+	}
 	if doc.desk {
 		fields = append(fields, Field{Type: "mail-format", Name: "format", Value: content.Format})
+		if content.Signature != "" && doc.deskLive {
+			fields = append(fields, Field{Type: "mail-format", Name: "signature", Value: content.Signature})
+		}
 	}
 	for i, file := range content.Files {
 		fields = append(fields, Field{Type: "toggle", Name: fmt.Sprintf("keep_%d", i),
@@ -281,6 +294,18 @@ func (s *Server) clientMailActions(req actionRequest) (string, error) {
 		draft.Content.Format = ""
 	}
 	draft.Content.Text = req.Params["body"]
+	if raw, ok := req.Params["signature"]; req.desk && ok {
+		draft.Content.Signature = ""
+		if raw != "" {
+			sig, err := outmail.ParseSignature(raw)
+			if err != nil {
+				return "", err
+			}
+			if strings.Contains(draft.Content.Text, "\n\n"+sig.Text) {
+				draft.Content.Signature = raw
+			}
+		}
+	}
 	var files []store.MailDraftFile
 	for i, f := range draft.Content.Files {
 		if req.Params[fmt.Sprintf("keep_%d", i)] == "true" {

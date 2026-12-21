@@ -106,7 +106,7 @@ func mailBoxTab(tab string) (string, bool) {
 	switch tab {
 	case "", mailTabWork:
 		return "", true
-	case mailTabConn, mailTabSend, mailTabFolders, mailTabKeep, mailTabSync:
+	case mailTabConn, mailTabSend, mailTabFolders, mailTabKeep, mailTabSync, "signatures":
 		return tab, true
 	}
 	return "", false

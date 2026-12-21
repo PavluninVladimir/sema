@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/emersion/go-imap/v2"
 
@@ -75,6 +76,7 @@ func folderLabel(name string, attrs []imap.MailboxAttr) deskFolder {
 }
 func deskMailboxKey(name string, conf *store.MailConf) deskSourceKey {
 	key := sourceKey(name, conf)
+	key.interval = time.Duration(syncMinutes(conf)) * time.Minute
 	key.connection = sha256.Sum256([]byte(strings.Join([]string{conf.Password, conf.ClientID, conf.Tenant, conf.EWSAuth, conf.EWSCA, conf.LoginRefused, conf.Connected}, "\x00")))
 	return key
 }
@@ -135,6 +137,7 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 		}
 	}
 	configs := s.eng.DeskMailConfigs()
+	s.watchDeskBoxes(configs)
 	for i, sc := range boxes {
 		name, ok := strings.CutPrefix(sc.ID, "inbox@")
 		if !ok || name == "" {

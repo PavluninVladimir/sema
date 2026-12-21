@@ -262,6 +262,7 @@ var noteSpecs = map[string]*noteSpec{
 		Subject: func(id string, _ map[string]any) string { return "у ящика " + id },
 		AddOne:  "%s — настройки заведены", DelOne: "%s — настройки убраны", AddMany: "заведено %s", DelMany: "убрано %s",
 		Fields: map[string]noteField{
+			"sync_mode": fBare("режим обновления", 'm'), "sync_minutes": fNum("интервал проверки", 'm', "по умолчанию"),
 			"auth":              fText("тип входа", 'm'),
 			"client_id":         fBare("идентификатор приложения", 'm'),
 			"secret":            fSecret("ключ приложения"),

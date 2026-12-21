@@ -11,6 +11,7 @@ import (
 // Кэш только в памяти встроенного сервера. Не сохраняем содержимое
 // корпоративного календаря в локальные события и в снимки веб-клиента.
 type deskSources struct {
+	syncer               deskSync
 	meetings             deskCache[calendar.Event]
 	folders              deskCache[deskFolder]
 	mail                 deskMailCache
@@ -19,6 +20,7 @@ type deskSources struct {
 }
 
 type deskSourceKey struct {
+	interval                     time.Duration
 	name, login, host, url, auth string
 	connection                   [32]byte
 	port                         int
@@ -69,7 +71,11 @@ func (m *deskCache[T]) get(k deskSourceKey, load func() ([]T, string)) deskResul
 		r = &deskResult[T]{}
 		m.entries[k] = r
 	}
-	if load != nil && !r.loading && time.Since(r.attempt) >= 5*time.Minute {
+	ttl := k.interval
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	if load != nil && !r.loading && time.Since(r.attempt) >= ttl {
 		r.loading = true
 		go func() {
 			items, problem := load()
@@ -106,12 +112,14 @@ func (s *Server) deskRefresh(req actionRequest) (string, error) {
 		return "", errUnhandled
 	}
 	switch req.Action {
+	case "desk_mail_signature", "desk_mail_sync":
+		return s.saveDeskMailPreferences(req)
 	case "desk_refresh_mail":
 		return s.deskReloadFolder(req.Screen)
 	case "desk_refresh_exchange":
 		s.deskData.meetings.expire()
 	case "desk_refresh_folders":
-		s.deskData.folders.expire()
+		s.deskData.folders.expireAccount(req.Target)
 	default:
 		return "", errUnhandled
 	}

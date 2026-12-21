@@ -54,11 +54,14 @@ type Session struct {
 }
 
 func Dial(conf config.Mail, tokens TokenSource) (*Session, error) {
+	return dialIMAP(conf, tokens, nil)
+}
+func dialIMAP(conf config.Mail, tokens TokenSource, options *imapclient.Options) (*Session, error) {
 	if conf.Auth == config.AuthEWS {
 		return DialEWS(conf, ews.Options{})
 	}
 	addr := fmt.Sprintf("%s:%d", conf.IMAPHost, conf.IMAPPort)
-	c, err := imapclient.DialTLS(addr, nil)
+	c, err := imapclient.DialTLS(addr, options)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
 	}
@@ -78,7 +81,9 @@ func Dial(conf config.Mail, tokens TokenSource) (*Session, error) {
 		return nil, fmt.Errorf("login %s: %w", conf.Username, err)
 	}
 	s := &Session{c: c, conf: conf}
-	s.junk = s.detectJunk()
+	if options == nil {
+		s.junk = s.detectJunk()
+	}
 	return s, nil
 }
 

@@ -46,14 +46,35 @@ func (s *Server) buildMailBox(doc *Document, accounts []config.Mail, name, tab s
 		return nil
 	}
 	conf := s.eng.MailConf(acc.Name)
+	var live deskResult[deskFolder]
+	if doc.deskLive {
+		live = s.deskMailboxStatus(acc.Name, conf)
+	}
 	tab, _ = mailBoxTab(tab)
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 	switch tab {
 	case mailTabConn:
 		s.mailConnection(add, acc, conf)
+	case "signatures":
+		if doc.deskLive {
+			add(s.signatureSettings(acc.Name))
+		}
 	case mailTabSend:
 		s.mailSend(add, acc.Name, conf)
 	case mailTabFolders:
+		if doc.deskLive && (live.loading || live.problem != "" || !live.loaded.IsZero()) {
+			caption := live.problem
+			if live.loading {
+				caption = "Обновляем папки…"
+			}
+			if caption == "" {
+				caption = "Обновлено " + live.loaded.Local().Format("02.01.2006 в 15:04")
+			}
+			add(Component{Type: "row", Subtitle: "Папки ящика", Caption: caption, Actions: []Action{{Action: "desk_refresh_folders", Target: acc.Name, Label: "Обновить"}}})
+			if len(conf.Folders) == 0 {
+				break
+			}
+		}
 		s.mailFoldersTab(add, acc.Name, conf)
 	case mailTabSync:
 		if err := s.buildMailSync(doc, acc, conf); err != nil {
@@ -67,7 +88,11 @@ func (s *Server) buildMailBox(doc *Document, accounts []config.Mail, name, tab s
 			return err
 		}
 	}
-	entityFrame(doc, s.mailEntity(acc, accounts, conf, tab))
+	e := s.mailEntity(acc, accounts, conf, tab)
+	if doc.deskLive {
+		e.Tabs = append(e.Tabs, innerTab{ID: "signatures", Name: "Подписи"})
+	}
+	entityFrame(doc, e)
 	return nil
 }
 

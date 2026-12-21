@@ -47,6 +47,8 @@ type Message struct {
 	Subject    string
 	Text       string
 	HTML       string
+	logo       []byte
+	logoType   string
 	Priority   int
 	ReplyTo    *Fetched // на какое письмо отвечаем; nil — новое письмо
 	InReplyTo  string   // Message-ID исходного, когда самого письма под рукой нет
@@ -180,6 +182,13 @@ func Build(msg Message) ([]byte, error) {
 		}
 		kind = mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": alt.Boundary()})
 		body = rich.String()
+		if len(msg.logo) > 0 {
+			var err error
+			kind, body, err = msg.withLogo(kind, body)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if len(msg.Files) == 0 {
 		header("Content-Type", kind)

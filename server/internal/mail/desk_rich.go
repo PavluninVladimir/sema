@@ -22,7 +22,11 @@ type draftStyle struct {
 	Priority int        `json:"priority"`
 }
 
-func DraftHTML(text, format string) (string, int, error) {
+func DraftHTML(text, format string) (string, int, error) { return draftHTML(text, format, false) }
+func draftHTML(text, format string, force bool) (string, int, error) {
+	if format == "" && force {
+		format = "{}"
+	}
 	if format == "" {
 		return "", 0, nil
 	}
@@ -38,7 +42,7 @@ func DraftHTML(text, format string) (string, int, error) {
 		}
 		end = r.End
 	}
-	if len(f.Runs) == 0 && f.Face == 0 && (f.Size == 0 || f.Size == 12) {
+	if !force && len(f.Runs) == 0 && f.Face == 0 && (f.Size == 0 || f.Size == 12) {
 		return "", f.Priority, nil
 	}
 	if f.Size == 0 {

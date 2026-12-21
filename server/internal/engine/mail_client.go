@@ -176,6 +176,9 @@ func clientOutgoingMessage(draft store.MailDraft, sender, id string, date time.T
 		return m, err
 	}
 	m.HTML, m.Priority = rich, priority
+	if err := m.ApplySignature(draft.Content.Signature, draft.Content.Format); err != nil {
+		return m, err
+	}
 	for i, value := range []string{draft.Content.To, draft.Content.Cc, draft.Content.Bcc} {
 		addr, err := mail.ParseRecipients(value)
 		if err != nil {

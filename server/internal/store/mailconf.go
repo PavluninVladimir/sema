@@ -23,14 +23,16 @@ const (
 )
 
 type MailConf struct {
-	Auth     string `json:"auth"`
-	ClientID string `json:"client_id"`
-	Secret   string `json:"secret"`
-	Tenant   string `json:"tenant"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	SyncMode    string `json:"sync_mode,omitempty"`
+	SyncMinutes int    `json:"sync_minutes,omitempty"`
+	Auth        string `json:"auth"`
+	ClientID    string `json:"client_id"`
+	Secret      string `json:"secret"`
+	Tenant      string `json:"tenant"`
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	Username    string `json:"username"`
+	Password    string `json:"password"`
 
 	// отправка. Пароль здесь не хранится: только имя секрета из хранилища
 	// («Ключи и секреты»), а значение читает ядро в момент отправки

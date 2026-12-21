@@ -76,8 +76,9 @@ type Document struct {
 	// открыт, значок ставит страница по этому числу; когда закрыт — служебный
 	// работник по числу `waiting` из пуша (engine/push.go). Значок — то, что
 	// говорит «есть новое», не открывая Сёму
-	Wait   string `json:"wait,omitempty"`
-	Footer string `json:"footer,omitempty"` // статусная строка внизу сайдбара
+	DeskAlert int64  `json:"deskAlert,omitempty"`
+	Wait      string `json:"wait,omitempty"`
+	Footer    string `json:"footer,omitempty"` // статусная строка внизу сайдбара
 	// ToolbarMenu — второстепенные действия шапки: в строке остаётся одно
 	// главное, остальное уходит под «…». Иначе управление переносится
 	// вторым рядом и отжимает содержимое вниз
@@ -507,7 +508,8 @@ type GraphEdge struct {
 }
 
 type Field struct {
-	Revision string `json:"revision,omitempty"` // основание для сохранения изменённого числа
+	Signatures []string `json:"signatures,omitempty"`
+	Revision   string   `json:"revision,omitempty"` // основание для сохранения изменённого числа
 	// segments — выбор из двух-трёх коротких вариантов сегментным
 	// переключателем справа в строке настройки: «личная / рабочая»
 	// читается за один взгляд, а тот же выбор списком на всю ширину

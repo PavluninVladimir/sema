@@ -207,9 +207,9 @@ const soapHead = `<?xml version="1.0" encoding="utf-8"?>
 
 // call отправляет тело запроса и разбирает ответ в out. Ошибку ответа
 // сервера (ResponseClass="Error") возвращает первой: дальше разбирать нечего.
-func (c *Client) call(ctx context.Context, body string, out *envelope) error {
+func (c *Client) post(ctx context.Context, body string) (*http.Response, error) {
 	if _, ok := refused.Load(c.fp); ok {
-		return fmt.Errorf("%w — Сёма не пробует снова с теми же данными, пока их не поправят", ErrLoginRefused)
+		return nil, fmt.Errorf("%w — Сёма не пробует снова с теми же данными, пока их не поправят", ErrLoginRefused)
 	}
 	var buf bytes.Buffer
 	buf.WriteString(soapHead)
@@ -218,11 +218,9 @@ func (c *Client) call(ctx context.Context, body string, out *envelope) error {
 	buf.WriteString(body)
 	buf.WriteString(`</soap:Body></soap:Envelope>`)
 
-	ctx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.URL, &buf)
 	if err != nil {
-		return fmt.Errorf("запрос к Exchange не собрался: %w", err)
+		return nil, fmt.Errorf("запрос к Exchange не собрался: %w", err)
 	}
 	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
 	// go-ntlmssp берёт логин и пароль из этого же заголовка и подменяет
@@ -231,7 +229,17 @@ func (c *Client) call(ctx context.Context, body string, out *envelope) error {
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return transportError(c.cfg.URL, err)
+		return nil, transportError(c.cfg.URL, err)
+	}
+	return resp, nil
+}
+
+func (c *Client) call(ctx context.Context, body string, out *envelope) error {
+	ctx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
+	defer cancel()
+	resp, err := c.post(ctx, body)
+	if err != nil {
+		return err
 	}
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 512<<20))

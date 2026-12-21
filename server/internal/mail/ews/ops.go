@@ -108,12 +108,13 @@ type soapFault struct {
 }
 
 type respMsg struct {
-	XMLName    xml.Name
-	Class      string     `xml:"ResponseClass,attr"`
-	Code       string     `xml:"ResponseCode"`
-	Text       string     `xml:"MessageText"`
-	Folders    folderList `xml:"Folders"`
-	RootFolder struct {
+	SubscriptionID string `xml:"SubscriptionId"`
+	XMLName        xml.Name
+	Class          string     `xml:"ResponseClass,attr"`
+	Code           string     `xml:"ResponseCode"`
+	Text           string     `xml:"MessageText"`
+	Folders        folderList `xml:"Folders"`
+	RootFolder     struct {
 		Offset       int           `xml:"IndexedPagingOffset,attr"`
 		Last         string        `xml:"IncludesLastItemInRange,attr"`
 		Appointments []Appointment `xml:"Items>CalendarItem"`

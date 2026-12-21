@@ -570,6 +570,18 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// уровень и счётчик уведомлений стоят в меню дважды (у «Чатов» и у
 	// «Уведомлений») и ещё раз значком приложения — считаются один раз
 	notifyLvl, notifyCnt := md.notifyLvl, md.notifyCnt
+	var alertID int64
+	if viewer.desk {
+		notifyLvl, notifyCnt = "", ""
+		if !viewer.guest && !snapshot && !viewer.prefetch {
+			n, id, level := s.eng.Store().DeskAlertSummary(s.eng.NotifyCounterAll())
+			if n > 0 {
+				notifyCnt = strconv.Itoa(n)
+				alertID = id
+				notifyLvl = level
+			}
+		}
+	}
 	// список чатов — тоже один раз: он нужен и счётчику, и дереву разговоров
 	st := s.eng.Store()
 	allChats, chatsErr := md.chats, md.chatsErr
@@ -679,6 +691,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	doc.Owner = md.owner
 	// число ждущих уведомлений для значка приложения: то же, что на пункте меню
 	doc.Wait = notifyCnt
+	doc.DeskAlert = alertID
 
 	// «Почта» — один раздел с вкладками «Письма» и «Отправители»
 	mailTabs := []Filter{{ID: "inbox", Title: "Письма"}, {ID: "senders", Title: "Отправители"}}
@@ -1404,6 +1417,7 @@ func plainServer(addr string, h http.Handler) *http.Server {
 
 func Serve(ctx context.Context, addr string, eng *engine.Engine) error {
 	s := liveServer(eng)
+	s.deskData.syncer.parent = ctx
 	s.auth.SetListen(addr)
 	handler := s.Handler()
 	srv := plainServer(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -280,10 +280,13 @@ func (s *Server) notifyRowWhy(n *store.Notification, expanded bool, почему
 // notifyUndoRows — «Закрыто · Вернуть» на месте только что закрытого
 // кнопкой экрана (7.5). Клиент убирает строку через пять секунд; после
 // этого запись живёт в «Истории» со своей «Вернуть».
-func (s *Server) notifyUndoRows() []Component {
+func (s *Server) notifyUndoRows(desk bool) []Component {
 	since := time.Now().Add(-notifyUndoFor).Format(time.RFC3339)
 	var rows []Component
 	for _, n := range s.eng.Store().RecentlyClosedBy(notifyClosedBy, since) {
+		if desk && !deskAlertSource(n) {
+			continue
+		}
 		rows = append(rows, Component{Type: "row", Layout: "wide", ID: fmt.Sprintf("undo-%d", n.ID), Style: "undo",
 			Subtitle: "Закрыто: " + n.Title,
 			Actions:  []Action{{Action: "notify_undo", Target: strconv.FormatInt(n.ID, 10), Label: "Вернуть", Style: "primary"}}})

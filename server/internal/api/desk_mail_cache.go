@@ -36,6 +36,7 @@ type deskCachedMail struct {
 	size       int
 	err        error
 	ready      chan struct{}
+	changed    bool
 }
 type deskMailCache struct {
 	mu    sync.Mutex
@@ -173,8 +174,15 @@ func (c *deskMailCache) fetch(k deskMailKey, row *deskCachedMail, load func() (d
 	row.size = 0
 	v.loaded = now
 	row.value, row.err, row.next = v, nil, now.Add(time.Minute)
+	if k.source.interval > 0 {
+		row.next = now.Add(k.source.interval)
+	}
 	if k.uid != 0 {
 		row.next = now.Add(5 * time.Minute)
+	}
+	if row.changed {
+		row.next = time.Time{}
+		row.changed = false
 	}
 	// При смене UIDVALIDITY старая позиция непригодна.
 	if k.uid == 0 {
