@@ -77,6 +77,7 @@ func (m *deskCache[T]) get(k deskSourceKey, load func() ([]T, string)) deskResul
 	}
 	if load != nil && !r.loading && time.Since(r.attempt) >= ttl {
 		r.loading = true
+		started := time.Now()
 		go func() {
 			items, problem := load()
 			m.mu.Lock()
@@ -88,6 +89,11 @@ func (m *deskCache[T]) get(k deskSourceKey, load func() ([]T, string)) deskResul
 			}
 			if problem == "" {
 				r.items, r.loaded = items, r.attempt
+				// The calendar timer starts alongside the initial fetch. Counting
+				// from completion would skip the first scheduled refresh.
+				if !k.from.IsZero() && r.loaded.Sub(started) < ttl {
+					r.attempt = started
+				}
 			}
 		}()
 	}

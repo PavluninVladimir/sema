@@ -87,9 +87,12 @@ func readable(s string) bool {
 }
 
 // Reconstruct the document from text and a small set of structural tags.
-// No URL, CSS, event handlers or active content pass through to the renderer.
-func DisplayHTML(raw string) string { return DisplayPictures(raw, nil) }
+// Plain structural consumers receive no presentation attributes.
+func DisplayHTML(raw string) string { return displayLetter(raw, nil, false) }
 func DisplayPictures(raw string, pictures map[string]string) string {
+	return displayLetter(raw, pictures, true)
+}
+func displayLetter(raw string, pictures map[string]string, formatted bool) string {
 	if strings.TrimSpace(raw) == "" || len(raw) > 1<<20 {
 		return ""
 	}
@@ -114,6 +117,14 @@ func DisplayPictures(raw string, pictures map[string]string) string {
 			if n.Namespace != "" {
 				return true
 			}
+			var attrs string
+			if formatted {
+				var show bool
+				attrs, show = letterAttrs(n)
+				if !show {
+					return true
+				}
+			}
 			switch n.Data {
 			case "head", "script", "style", "iframe", "embed", "svg", "object", "canvas", "template", "noscript", "select", "button", "audio", "video", "textarea", "form":
 				return true
@@ -121,7 +132,7 @@ func DisplayPictures(raw string, pictures map[string]string) string {
 				for _, a := range n.Attr {
 					if a.Key == "src" && len(a.Val) > 4 && strings.EqualFold(a.Val[:4], "cid:") {
 						if picture := pictures[ContentID(a.Val[4:])]; strings.HasPrefix(picture, "data:image/png;base64,") && out.Len()+len(picture) < 1800<<10 {
-							out.WriteString(`<img src="` + html.EscapeString(picture) + `">`)
+							out.WriteString(`<img src="` + html.EscapeString(picture) + `"` + attrs + `>`)
 							visible = true
 							return true
 						}
@@ -137,9 +148,18 @@ func DisplayPictures(raw string, pictures map[string]string) string {
 			case "br", "hr":
 				out.WriteString("<" + n.Data + ">")
 				return true
-			case "b", "strong", "em", "i", "u", "s", "del", "pre", "code", "p", "ol", "ul", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td", "div":
+			case "b", "strong", "em", "i", "u", "s", "del", "pre", "code", "p", "ol", "ul", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td", "div", "span", "a", "small", "sup", "sub", "address", "article", "section", "header", "footer", "caption", "tfoot", "center", "figure", "figcaption", "dl", "dt", "dd":
 				tag = n.Data
-				out.WriteString("<" + tag + ">")
+				if !formatted && (tag == "a" || tag == "span") {
+					tag = ""
+				}
+			case "font":
+				if formatted {
+					tag = "span"
+				}
+			}
+			if tag != "" {
+				out.WriteString("<" + tag + attrs + ">")
 			}
 		}
 		for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
@@ -152,7 +172,7 @@ func DisplayPictures(raw string, pictures map[string]string) string {
 		}
 		return true
 	}
-	if !write(root, 0) || !visible {
+	if !write(root, 0) || !visible || out.Len() > 2<<20 {
 		return ""
 	}
 	return out.String()

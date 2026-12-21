@@ -51,6 +51,9 @@ func (s *Store) migrateCoreIndex() error {
 	}
 	defer tx.Rollback()
 	_, err = tx.Exec(`
+CREATE TABLE IF NOT EXISTS desk_meetings (
+ account TEXT NOT NULL,start INTEGER NOT NULL,expires INTEGER NOT NULL,payload TEXT NOT NULL,
+ PRIMARY KEY(account,start));
 CREATE TABLE IF NOT EXISTS core_items (
  id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT NOT NULL,scope TEXT NOT NULL,ref TEXT NOT NULL,
  title TEXT NOT NULL, body TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
@@ -209,10 +212,23 @@ func (s *Store) IndexMeetings(account string, from, to time.Time, events []calen
 }
 
 func (s *Store) ForgetLiveCore(account string) error {
-	_, err := s.db.Exec("DELETE FROM core_items WHERE expires>0 AND ((source='mail' AND scope=?) OR (source='calendar' AND scope=?))", account, "ews:"+account)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("DELETE FROM desk_meetings WHERE account=?", account); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("DELETE FROM core_items WHERE expires>0 AND ((source='mail' AND scope=?) OR (source='calendar' AND scope=?))", account, "ews:"+account); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 func (s *Store) ExpireCore() error {
+	if _, err := s.db.Exec("DELETE FROM desk_meetings WHERE expires<=unixepoch()"); err != nil {
+		return err
+	}
 	_, err := s.db.Exec("DELETE FROM core_items WHERE expires>0 AND expires<=unixepoch()")
 	return err
 }

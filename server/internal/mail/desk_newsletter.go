@@ -1,0 +1,201 @@
+package mail
+
+import (
+	"encoding/base64"
+	"html"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+
+	xhtml "golang.org/x/net/html"
+)
+
+// Parse only individual declarations we can reconstruct. CSS functions, escapes,
+// selectors, resource URLs, custom properties and positioning are never copied.
+var (
+	deskColor  = regexp.MustCompile(`^(?:#[0-9a-f]{3}|#[0-9a-f]{6}|black|white|navy|blue|red|green|gray|grey|orange|purple|transparent)$`)
+	deskRGB    = regexp.MustCompile(`^rgb\( *([0-9]{1,3}) *, *([0-9]{1,3}) *, *([0-9]{1,3}) *\)$`)
+	deskLength = regexp.MustCompile(`^([0-9]{1,4}(?:\.[0-9]{1,2})?)(px|pt|em|rem|%)?$`)
+)
+
+func letterColor(v string) string {
+	if deskColor.MatchString(v) {
+		return v
+	}
+	if rgb := deskRGB.FindStringSubmatch(v); rgb != nil {
+		for _, n := range rgb[1:] {
+			if x, _ := strconv.Atoi(n); x > 255 {
+				return ""
+			}
+		}
+		return v
+	}
+	return ""
+}
+func letterLength(v string, limit float64) string {
+	m := deskLength.FindStringSubmatch(v)
+	if m == nil {
+		return ""
+	}
+	x, _ := strconv.ParseFloat(m[1], 64)
+	switch m[2] {
+	case "em", "rem":
+		x *= 16
+	case "pt":
+		x *= 4.0 / 3
+	case "%":
+		if x > 100 {
+			return ""
+		}
+		return v
+	case "":
+		v += "px"
+	}
+	if x > limit {
+		return ""
+	}
+	return v
+}
+func letterStyle(k, v string) string {
+	switch k {
+	case "color", "background-color":
+		return letterColor(v)
+	case "font-weight":
+		if v == "normal" || v == "bold" || len(v) == 3 && v[0] >= '1' && v[0] <= '9' && v[1:] == "00" {
+			return v
+		}
+	case "font-style":
+		if v == "italic" || v == "normal" {
+			return v
+		}
+	case "font-size":
+		return letterLength(v, 48)
+	case "font-family":
+		for _, font := range strings.Split(v, ",") {
+			switch f := strings.Trim(strings.TrimSpace(font), "'\""); f {
+			case "arial", "helvetica", "verdana", "georgia", "tahoma", "times new roman", "courier new", "serif", "sans-serif", "monospace":
+				return f
+			}
+		}
+	case "text-align":
+		if v == "left" || v == "center" || v == "right" || v == "justify" {
+			return v
+		}
+	case "vertical-align":
+		if v == "top" || v == "middle" || v == "bottom" || v == "baseline" {
+			return v
+		}
+	case "text-decoration":
+		if v == "underline" || v == "line-through" || v == "none" {
+			return v
+		}
+	case "border-collapse":
+		if v == "collapse" || v == "separate" {
+			return v
+		}
+	case "display":
+		if v == "block" || v == "inline-block" {
+			return v
+		}
+	case "width", "max-width":
+		return letterLength(v, 1280)
+	case "margin", "margin-top", "margin-bottom", "margin-right", "margin-left", "padding", "padding-left", "padding-right", "padding-top", "padding-bottom", "border-radius":
+		values := strings.Fields(v)
+		if len(values) > 4 {
+			return ""
+		}
+		for i, s := range values {
+			if s == "auto" && strings.HasPrefix(k, "margin") {
+				continue
+			}
+			values[i] = letterLength(s, 64)
+			if values[i] == "" || strings.HasSuffix(values[i], "%") {
+				return ""
+			}
+		}
+		return strings.Join(values, " ")
+	}
+	return ""
+}
+
+func letterLink(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if len(raw) > 4096 || strings.ContainsAny(raw, "\\") || strings.IndexFunc(raw, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return ""
+	}
+	// A fragment cannot cause even speculative DNS lookups in the reader.
+	return "about:blank#desk-link-" + base64.StdEncoding.EncodeToString([]byte(u.String()))
+}
+
+func letterAttrs(n *xhtml.Node) (string, bool) {
+	var attrs, css strings.Builder
+	add := func(k, v string) {
+		if css.Len() > 1024 {
+			return
+		}
+		v = letterStyle(k, v)
+		if v != "" {
+			css.WriteString(k + ":" + v + ";")
+		}
+	}
+	for _, a := range n.Attr {
+		if a.Namespace != "" || len(a.Val) > 8192 {
+			continue
+		}
+		v := strings.ToLower(strings.TrimSpace(a.Val))
+		switch a.Key {
+		case "hidden":
+			return "", false
+		case "style":
+			for _, d := range strings.Split(v, ";") {
+				k, val, ok := strings.Cut(d, ":")
+				if !ok {
+					continue
+				}
+				k = strings.TrimSpace(k)
+				val = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(val), "!important"))
+				if k == "display" && val == "none" || k == "visibility" && val == "hidden" || k == "mso-hide" && val == "all" {
+					return "", false
+				}
+				if k == "background" {
+					k = "background-color"
+				}
+				add(k, val)
+			}
+		case "bgcolor":
+			add("background-color", v)
+		case "color", "width":
+			add(a.Key, v)
+		case "align":
+			add("text-align", v)
+		case "valign":
+			add("vertical-align", v)
+		case "face":
+			add("font-family", v)
+		case "href":
+			if n.Data == "a" {
+				if link := letterLink(a.Val); link != "" {
+					attrs.WriteString(` href="` + link + `"`)
+				}
+			}
+		case "rowspan", "colspan", "cellpadding", "cellspacing", "border":
+			if x, err := strconv.Atoi(v); err == nil && x >= 0 && x <= 64 {
+				attrs.WriteString(" " + a.Key + `="` + strconv.Itoa(x) + `"`)
+			}
+		case "role":
+			if n.Data == "table" && (v == "presentation" || v == "none") {
+				attrs.WriteString(` role="presentation"`)
+			}
+		}
+	}
+	if css.Len() > 0 {
+		attrs.WriteString(` style="` + html.EscapeString(css.String()) + `"`)
+	}
+	return attrs.String(), true
+}

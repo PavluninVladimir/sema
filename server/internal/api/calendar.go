@@ -69,6 +69,11 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 		}
 		s.calendarForm(doc, event)
 		return nil
+	case "calendar:agenda":
+		if !doc.deskLive {
+			return fmt.Errorf("неизвестный экран календаря")
+		}
+		return s.calendarRange(doc, part, value, desk)
 	case "calendar:day", "calendar:year":
 		if !desk {
 			return fmt.Errorf("неизвестный экран календаря")
@@ -105,6 +110,8 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 	chosen := from.Format(time.DateOnly)
 	var to, previous time.Time
 	switch part {
+	case "calendar:agenda":
+		from, to = meetingPeriod(now, from)
 	case "calendar:day":
 		previous, to = from.AddDate(0, 0, -1), from.AddDate(0, 0, 1)
 	case "calendar:year":
@@ -175,6 +182,11 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 	if desk {
 		if doc.deskLive {
 			visible = s.deskExchange(doc, from, to, visible)
+		}
+		if part == "calendar:agenda" {
+			doc.Tabs = nil
+			doc.Components = []Component{deskAgenda(from, to, visible)}
+			return nil
 		}
 		navigation.Style = "calendar-nav"
 		if doc.deskLive {

@@ -90,6 +90,7 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 	if !w.timer {
 		start()
 	}
+	s.warmMeetings(w.key)
 	check := time.NewTicker(w.key.interval)
 	defer check.Stop()
 	lease := time.NewTicker(30 * time.Second)
@@ -125,6 +126,7 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 			refresh()
 		case <-check.C:
 			refresh()
+			s.warmMeetings(w.key)
 		case <-ready:
 			state("В реальном времени")
 		case err := <-ended:
