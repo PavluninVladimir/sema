@@ -124,8 +124,23 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	for i := range doc.ToolbarActions {
 		doc.ToolbarActions[i].Style = ""
 	}
-	doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
-		Detail: entry.Body.Text, Expanded: true, Expandable: true})
+	if doc.deskLive {
+		doc.ActiveTab = mailClientScreen + "folder~" + parent
+		body := entry.Body.Text
+		if strings.TrimSpace(body) == "" {
+			body = mail.TextFromHTML(entry.Body.HTML)
+		}
+		if strings.TrimSpace(body) == "" {
+			body = "В письме нет текста."
+		}
+		if entry.FromName != "" {
+			doc.Components = append(doc.Components, Component{Type: "row", Subtitle: entry.FromName})
+		}
+		doc.Components = append(doc.Components, Component{Type: "text", Style: "mail-body", Text: body})
+	} else {
+		doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
+			Detail: entry.Body.Text, Expanded: true, Expandable: true})
+	}
 	for i, name := range entry.FileNames {
 		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: name,
 			Actions: []Action{{Action: "$open", Target: fmt.Sprintf("/api/mail-incoming/%s/files/%d", code, i),

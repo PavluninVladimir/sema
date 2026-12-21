@@ -253,13 +253,13 @@ func TestDailyHours(t *testing.T) {
 		t.Fatal(grid.Columns)
 	}
 	hours := grid.Children[0].Children
-	if hours[0].Text != "Весь день" || len(hours[0].Children) != 1 || hours[2].Text != "09:00" || len(hours[2].Children) != 2 || hours[len(hours)-1].Text != "23:00" {
+	if len(hours) != 25 || hours[1].Text != "00:00" || hours[0].Text != "Весь день" || len(hours[0].Children) != 1 || hours[10].Text != "09:00" || len(hours[10].Children) != 2 || hours[len(hours)-1].Text != "23:00" {
 		t.Fatal("неверная разбивка по часам")
 	}
-	if hours[2].Children[0].Text != "09:30–10:30" {
-		t.Fatal(hours[2].Children[0].Text)
+	if hours[10].Children[0].Text != "09:30–10:30" {
+		t.Fatal(hours[10].Children[0].Text)
 	}
-	target := hours[3].Actions[0].Target
+	target := hours[11].Actions[0].Target
 	if target != "calendar:new~2026-12-23T10:00" {
 		t.Fatal(target)
 	}

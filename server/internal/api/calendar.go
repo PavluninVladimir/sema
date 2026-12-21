@@ -26,17 +26,31 @@ func calendarLink(target, label string) Action {
 
 func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 	doc.Active, doc.Layout, doc.Heading = calendarScreen, "read", "Календарь"
-	doc.Tabs = []Filter{{ID: calendarScreen, Title: "Неделя"},
-		{ID: "calendar:month", Title: "Месяц"}}
+	if !desk {
+		doc.Tabs = []Filter{{ID: calendarScreen, Title: "Неделя"},
+			{ID: "calendar:month", Title: "Месяц"}}
+	}
 	part, value, _ := strings.Cut(screen, "~")
 	doc.ActiveTab = calendarScreen
 	switch part {
+	case "calendar:hours":
+		if !doc.deskLive {
+			return fmt.Errorf("рабочие часы доступны в Desk")
+		}
+		s.deskHoursForm(doc, value)
+		return nil
 	case "calendar:google":
 		doc.Heading = "Подключённые календари"
 		doc.Components = append(doc.Components, backCrumb(calendarScreen, "Календарь", "Подключённые календари"))
 		for _, account := range s.eng.Accounts() {
-			doc.Components = append(doc.Components, Component{Type: "row", Subtitle: account.Username,
-				Actions: []Action{calendarLink(entityAddr(mailScreen, account.Name, mailTabSync), "Синхронизация")}})
+			row := Component{Type: "row", Subtitle: account.Username,
+				Actions: []Action{calendarLink(entityAddr(mailScreen, account.Name, mailTabSync), "Синхронизация")}}
+			if doc.deskLive && s.eng.MailConf(account.Name).Auth == store.AuthEWS {
+				row.Subtitle = account.Name
+				row.Caption = "Exchange · основной календарь · только чтение"
+				row.Actions = append([]Action{calendarLink(calendarScreen, "Открыть календарь")}, row.Actions...)
+			}
+			doc.Components = append(doc.Components, row)
 		}
 		if len(s.eng.Accounts()) == 0 {
 			empty := emptyState("Календарей нет", "Календарь приходит вместе с ящиком: Google — через вход OAuth на экране ящика.", "calendar")
@@ -45,6 +59,10 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 		}
 		return nil
 	case "calendar:new", "calendar:from-mail", "calendar:event":
+		if doc.deskLive && part == "calendar:event" && strings.HasPrefix(value, "ews-") {
+			s.deskAppointment(doc, value)
+			return nil
+		}
 		event, err := s.initialCalendarEvent(part, value)
 		if err != nil {
 			return err
@@ -155,14 +173,22 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		}
 	}
 	if desk {
+		if doc.deskLive {
+			visible = s.deskExchange(doc, from, to, visible)
+		}
 		navigation.Style = "calendar-nav"
+		if doc.deskLive {
+			doc.ToolbarMenu = append([]Action{calendarLink("calendar:hours~"+part+"~"+chosen, "Рабочие часы")}, doc.ToolbarMenu...)
+		}
 		doc.Components = append(doc.Components, navigation)
 		if part == "calendar:year" {
 			doc.Components = append(doc.Components, calendarYear(from, now, visible))
 			return nil
 		}
 		if part != "calendar:month" {
-			doc.Components = append(doc.Components, calendarHours(from, to, now, visible, chosen))
+			hours := calendarHours(from, to, now, visible, chosen)
+			hours.Meta = s.workHours()
+			doc.Components = append(doc.Components, hours)
 			return nil
 		} else {
 			grid := calendarGrid(from, to, now, visible, true)
@@ -198,6 +224,8 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		place := event.Place
 		if event.RemoteID != "" {
 			place = strings.TrimSpace(place + " · Google")
+		} else if strings.HasPrefix(event.Calendar, "ews:") {
+			place = strings.Trim(strings.TrimSpace(place+" · Exchange"), " ·")
 		}
 		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: event.Title,
 			Caption: place, Meta: when, Actions: []Action{calendarLink("calendar:event~"+event.ID, "Открыть")}})

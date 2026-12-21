@@ -1,0 +1,59 @@
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/PavluninVladimir/sema/server/internal/calendar"
+	"github.com/PavluninVladimir/sema/server/internal/config"
+	"github.com/PavluninVladimir/sema/server/internal/mail/ews"
+)
+
+// ExchangeEvents использует то же подключение и запрет повторного входа,
+// что и почта. Данные не проходят через обработку писем и не создают уведомлений о встречах.
+func (e *Engine) ExchangeEvents(ctx context.Context, name string, from, to time.Time) ([]calendar.Event, error) {
+	if _, err := e.mailClientAccount(name, false); err != nil {
+		return nil, err
+	}
+	a, err := e.ewsUse(name)
+	if err != nil {
+		return nil, err
+	}
+	if a.Name != name || a.Auth != config.AuthEWS {
+		return nil, fmt.Errorf("ящик Exchange недоступен")
+	}
+	c, err := ews.NewClient(ews.Config{URL: a.EWSURL, Login: a.Username, Password: a.IMAPPassword(), Auth: a.EWSAuth, CAFile: a.EWSCA})
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.Appointments(ctx, from, to)
+	e.ewsResult(a, err)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]calendar.Event, 0, len(rows))
+	for _, r := range rows {
+		id := sha256.Sum256([]byte(name + "\x00" + r.ID.ID + "\x00" + r.Start.UTC().Format(time.RFC3339Nano)))
+		ev := calendar.Event{ID: fmt.Sprintf("ews-%x", id[:16]), Calendar: "ews:" + name, Title: strings.TrimSpace(r.Subject), Place: r.Location, AllDay: r.AllDay}
+		if ev.Title == "" {
+			ev.Title = "Без названия"
+		}
+		if ev.AllDay {
+			ev.StartDate = r.Start.In(from.Location()).Format(time.DateOnly)
+			ev.EndDate = r.End.In(from.Location()).Format(time.DateOnly)
+			if ev.EndDate <= ev.StartDate {
+				ev.EndDate = r.Start.In(from.Location()).AddDate(0, 0, 1).Format(time.DateOnly)
+			}
+		} else {
+			ev.Start, ev.End = r.Start, r.End
+			if ev.End.Equal(ev.Start) {
+				ev.End = ev.Start.Add(time.Minute)
+			}
+		}
+		out = append(out, ev)
+	}
+	return out, nil
+}

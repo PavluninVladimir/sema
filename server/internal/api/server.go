@@ -32,6 +32,7 @@ type Server struct {
 	chatReadNow       func() time.Time // nil — системные часы
 	calendarNow       func() time.Time // nil — системные часы
 	screenNow         func() time.Time // nil — системные часы; см. Server.now
+	deskData          deskSources
 	calendarMu        sync.Mutex
 	calendarPending   *calendarOAuthLink
 	calendarProviders map[string]calendar.Provider
@@ -401,7 +402,7 @@ func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
 		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
-		s.calendarActions, s.personalActions,
+		s.deskSaveHours, s.deskRefresh, s.calendarActions, s.personalActions,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
 		redirect, err := group(req)
@@ -592,6 +593,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		Footer:     footer,
 		guest:      viewer.guest,
 		offline:    viewer.prefetch,
+		deskLive:   viewer.desk && !viewer.guest && !viewer.prefetch && !snapshot,
 		Screens: []Screen{
 			// три группы по вопросу «зачем я сюда захожу»: что ждёт
 			// сегодня, что Сёма делает сам, и настройки за чертой.
@@ -662,6 +664,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 
 	if viewer.desk {
 		doc.Screens = deskMenu(doc.Screens)
+		if doc.deskLive {
+			s.deskFolderMenu(doc, screenName)
+		}
 	}
 	// нижняя полоса телефона и чей это Сёма — в шапку меню
 	doc.PhoneTabs = barTabs(doc.Screens, md.phoneTabs, screen)
@@ -715,9 +720,12 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	switch {
 	case viewer.desk && (screenName == "inbox" || strings.HasPrefix(screenName, deskLetters)):
 		err = s.deskMail(doc, screenName, account, search, limit)
+	case doc.deskLive && screenName == deskFoldersPage:
+		// Группы ящиков собраны одновременно с меню.
 	case strings.HasPrefix(screenName, mailClientScreen):
 		err = s.buildMailClient(doc, strings.TrimPrefix(screenName, mailClientScreen), limit)
 		if viewer.desk {
+			deskFolderTarget(doc, screenName)
 			for i := range doc.Components {
 				form := &doc.Components[i]
 				if form.ID != "mail-editor" {

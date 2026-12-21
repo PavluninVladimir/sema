@@ -114,9 +114,10 @@ type respMsg struct {
 	Text       string     `xml:"MessageText"`
 	Folders    folderList `xml:"Folders"`
 	RootFolder struct {
-		Offset  int        `xml:"IndexedPagingOffset,attr"`
-		Last    string     `xml:"IncludesLastItemInRange,attr"`
-		Folders folderList `xml:"Folders"`
+		Offset       int           `xml:"IndexedPagingOffset,attr"`
+		Last         string        `xml:"IncludesLastItemInRange,attr"`
+		Appointments []Appointment `xml:"Items>CalendarItem"`
+		Folders      folderList    `xml:"Folders"`
 	} `xml:"RootFolder"`
 	Items     itemList   `xml:"Items"`
 	SyncState string     `xml:"SyncState"`

@@ -20,7 +20,6 @@ func calendarHours(from, to, now time.Time, events []calendar.Event, chosen stri
 	for _, e := range events {
 		byLink["calendar:event~"+e.ID] = e
 	}
-	first, last := 8, 19
 	allDay := false
 	columns := make([]map[int][]Component, len(grid.Children))
 	for i, day := range grid.Children {
@@ -38,13 +37,10 @@ func calendarHours(from, to, now time.Time, events []calendar.Event, chosen stri
 					begin = start
 				}
 				hour = begin.Hour()
-				first = min(first, hour)
 				stop := finish.Format("15:04")
 				if !finish.Before(end) {
 					stop = "24:00"
-					finish = end
 				}
-				last = max(last, hour, finish.Add(-time.Nanosecond).Hour())
 				row.Text = begin.Format("15:04") + "–" + stop
 			}
 			columns[i][hour] = append(columns[i][hour], row)
@@ -60,7 +56,7 @@ func calendarHours(from, to, now time.Time, events []calendar.Event, chosen stri
 		if allDay {
 			d.Children = append(d.Children, Component{Type: "row", Text: "Весь день", Children: columns[i][-1]})
 		}
-		for h := first; h <= last; h++ {
+		for h := 0; h < 24; h++ {
 			clock := fmt.Sprintf("%02d:00", h)
 			d.Children = append(d.Children, Component{Type: "row", Text: clock, Children: columns[i][h],
 				Actions: []Action{calendarLink("calendar:new~"+d.ID+"T"+clock, "Создать событие, "+d.Title+", "+clock)}})
