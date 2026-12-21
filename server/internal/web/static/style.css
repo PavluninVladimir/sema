@@ -1541,6 +1541,7 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
 
 /* строка чисел-сводки в шапке: счётчики уезжают из подписи экрана */
 .figures { display: flex; align-items: stretch; margin: 4px 0 6px; }
+.column > .figures + :is(.caption, .paragraph) { margin-top: 0; }
 .figure { flex: 1 1 0; padding: 0 18px; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid var(--border-subtle); }
 .figure:first-child { padding-left: 0; border-left: 0; }
 .figure b { font: 600 var(--fs-title)/1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
@@ -1950,6 +1951,12 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
   /* поиск в 44 точки (под палец) съел прежний зазор над ним: до первой
      строки снова не больше 150 точек */
   .filters-bar { flex-wrap: nowrap; padding-top: 2px; }
+  /* В «Файлах» длинная группа фильтров оставляла для поиска только значок. */
+  #screen[data-screen="files"] .filters-bar {
+    flex-wrap: wrap;
+    .search-box { flex-basis: 100%; }
+    .segments { min-width: 0; max-width: 100%; }
+  }
   .search { min-width: 0; width: 100%; }
   /* Шапка на телефоне. Разбор 10 сентября 2026: до первого письма было
      195 точек, и половину съедала сама шапка — заголовок кеглем в 28,
@@ -3570,11 +3577,13 @@ dialog.centre::backdrop { background: rgba(0,0,0,.35); }
 @media (max-width: 720px) {
   #screen > .header:has(> .centre-launch) {
     --centre-side: var(--side-phone);
-    /* Вкладки и действия идут отдельным рядом под заголовком. */
-    &:has(> .tabs-bar) {
-      padding-inline-end: var(--centre-side);
-      .heading { padding-inline-end: var(--centre-space); }
-    }
+  }
+  /* Кнопка настроек занимает место только в ряду заголовка.
+     Действия под ним используют всю ширину, в том числе в открытом письме. */
+  #screen > .header:has(> .centre-launch):has(> .tabs-bar),
+  #screen:is([data-screen^="msg:"], [data-screen="files"]) > .header:has(> .centre-launch) {
+    padding-inline-end: var(--centre-side);
+    .heading { padding-inline-end: var(--centre-space); }
   }
   #screen .centre-launch { inset-block-start: 4px; }
   .centre-launch .icon-18 { width: 24px; height: 24px; }
