@@ -19,8 +19,10 @@ func deskMenu(screens []Screen) []Screen {
 					sc.Children = append(sc.Children, Screen{ID: tab.ID, Title: tab.Title})
 				}
 			}
+		case "memory":
+			continue // Все подразделы памяти открываются внутри Вики.
 		case "tasks":
-			out = append(out, Screen{ID: personalScreen, Title: "Трекер", Icon: "list-checks", Tint: "blue", Words: "проекты личные задачи сроки статусы"})
+			out = append(out, Screen{ID: wikiScreen, Title: "Вики", Icon: "book-open", Tint: "blue", Words: "база знаний страницы проекты личные задачи сроки статусы память записи доступ"})
 			sc.Title = "Задачи Сёмы"
 		}
 		out = append(out, sc)

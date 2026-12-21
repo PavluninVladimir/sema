@@ -44,7 +44,7 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		labels = append(labels, p.Name)
 	}
 	if _, ok := names[project]; !ok {
-		return errors.New("Проект не найден. Откройте трекер заново.")
+		return errors.New("Проект не найден. Откройте список проектов заново.")
 	}
 	suffix := ""
 	if project != "" {
@@ -52,7 +52,11 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 	}
 	if part == "project" {
 		doc.Heading = "Новый проект"
-		doc.Components = []Component{backCrumb(personalScreen, "Трекер", doc.Heading), {Type: "form", ID: "new-project",
+		parent, label := personalScreen, "Трекер"
+		if doc.deskLive {
+			parent, label = wikiScreen, "Вики"
+		}
+		doc.Components = []Component{backCrumb(parent, label, doc.Heading), {Type: "form", ID: "new-project",
 			Fields: []Field{{Type: "text", Name: "name", Label: "Название проекта"}},
 			Submit: &Action{Action: "personal_project", Target: rand.Text() + "~0", Label: "Создать проект", Style: "primary"}}}
 		return nil
@@ -73,7 +77,7 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 			}
 			doc.Heading = "Изменить задачу"
 			save = "Сохранить"
-			doc.ToolbarMenu = []Action{{Action: "personal_delete", Target: personalTarget(task), Label: "Удалить задачу…", Style: "destructive", Confirm: "Удалить задачу «" + task.Title + "»? Восстановить его не получится.", ConfirmOK: "Удалить"}}
+			doc.ToolbarMenu = []Action{{Action: "personal_delete", Target: personalTarget(task), Label: "Удалить задачу…", Style: "destructive", Confirm: "Удалить задачу «" + task.Title + "»? Восстановить её не получится.", ConfirmOK: "Удалить"}}
 		}
 		status := "todo"
 		if task.Started {
@@ -87,7 +91,7 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 			{Type: "text", Name: "title", Label: "Название", Value: task.Title},
 			{Type: "picker", Name: "project", Label: "Проект", Value: task.Project, Options: options, OptionLabels: labels},
 			{Type: "segments", Name: "status", Label: "Статус", Value: status, Options: []string{"todo", "working", "done"}, OptionLabels: []string{"К выполнению", "В работе", "Готово"}},
-			{Type: "date", Name: "due", Label: "Срок", Value: task.Due, Hint: "ГГГГ-ММ-ДД, необязательно"},
+			{Type: "date", Name: "due", Label: "Срок", Value: task.Due, Hint: "Необязательно"},
 		}, Submit: &Action{Action: "personal_save", Target: personalTarget(task), Label: save, Style: "primary"}}}
 		return nil
 	}
@@ -97,16 +101,27 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 	done := part == "done"
 	taskViews(doc, screen)
 	doc.Heading = "Трекер"
+	if doc.deskLive {
+		doc.Heading = "Задачи"
+		if project != "" {
+			doc.Heading = names[project]
+		}
+		doc.Tabs = append([]Filter{{ID: wikiScreen, Title: "Страницы"}}, doc.Tabs...)
+	}
 	for i := range doc.Tabs {
 		doc.Tabs[i].ID += suffix
 	}
-	doc.PanelTitle = "Проекты"
 	doc.ActivePanel = screen
-	doc.Panel = []PanelItem{{ID: base, Title: "Все проекты"}}
-	for _, p := range projects {
-		doc.Panel = append(doc.Panel, PanelItem{ID: base + "@" + p.ID, Title: p.Name})
+	if doc.deskLive {
+		wikiNavigation(doc, projects, base, "Все задачи")
+	} else {
+		doc.PanelTitle = "Проекты"
+		doc.Panel = []PanelItem{{ID: base, Title: "Все проекты"}}
+		for _, p := range projects {
+			doc.Panel = append(doc.Panel, PanelItem{ID: base + "@" + p.ID, Title: p.Name})
+		}
+		doc.Panel = append(doc.Panel, PanelItem{ID: personalScreen + "~project", Title: "+ Новый проект"})
 	}
-	doc.Panel = append(doc.Panel, PanelItem{ID: personalScreen + "~project", Title: "+ Новый проект"})
 	doc.ToolbarActions = []Action{{Action: "$goto", Target: personalScreen + "~new" + suffix, Label: "Добавить задачу", Style: "primary"}}
 	tasks, err := st.PersonalTasks(done)
 	if err != nil {
@@ -183,7 +198,11 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 		if version != 0 {
 			return "", store.ErrPersonalTaskChanged
 		}
-		return personalScreen + "@" + id, st.CreatePersonalProject(id, req.Params["name"])
+		parent := personalScreen
+		if req.desk {
+			parent = wikiScreen
+		}
+		return parent + "@" + id, st.CreatePersonalProject(id, req.Params["name"])
 	}
 	if version > 0 {
 		t, err = st.PersonalTask(id)

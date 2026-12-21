@@ -1,0 +1,144 @@
+package api
+
+import (
+	"crypto/rand"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PavluninVladimir/sema/server/internal/store"
+)
+
+const wikiScreen = personalScreen + "~wiki"
+
+func wikiScope(project string) string {
+	if project == "" {
+		return ""
+	}
+	return "@" + project
+}
+
+func (s *Server) wikiView(doc *Document, screen, query string) error {
+	if !doc.deskLive {
+		return errors.New("Вики доступна владельцу в приложении Desk.")
+	}
+	st := s.eng.Store()
+	projects, err := st.PersonalProjects()
+	if err != nil {
+		return err
+	}
+	base, project, _ := strings.Cut(screen, "@")
+	part := ""
+	if base != wikiScreen {
+		var ok bool
+		part, ok = strings.CutPrefix(base, wikiScreen+":")
+		if !ok || part == "" {
+			return errors.New("Откройте Вики заново.")
+		}
+	}
+	doc.Active, doc.Layout = wikiScreen, "read"
+	names := map[string]string{"": "Общая база"}
+	options, labels := []string{""}, []string{"Общая база"}
+	wikiPanel(doc, projects)
+	for _, pr := range projects {
+		names[pr.ID] = pr.Name
+		options = append(options, pr.ID)
+		labels = append(labels, pr.Name)
+	}
+	if _, ok := names[project]; !ok {
+		return errors.New("Проект не найден. Откройте Вики заново.")
+	}
+	scope := wikiScope(project)
+	back := wikiScreen + scope
+	doc.ActivePanel = back
+	switch {
+	case part == "":
+		doc.Heading = "База знаний"
+		if project != "" {
+			doc.Heading = names[project]
+		}
+		doc.ToolbarActions = []Action{{Action: "$goto", Target: wikiScreen + ":new" + scope, Label: "Новая страница", Style: "primary"}}
+		doc.Tabs = []Filter{{ID: back, Title: "Страницы"}, {ID: personalScreen + scope, Title: "Задачи"}}
+		doc.ActiveTab = back
+		pages, err := st.WikiPages(project, query)
+		if err != nil {
+			return err
+		}
+		doc.Components = []Component{{Type: "text", Style: "wiki-search", Text: query}}
+		if len(pages) == 0 {
+			empty := emptyState("Пока нет страниц", "Создайте первую страницу. Здесь можно хранить решения, инструкции и заметки.", "book-open")
+			if query != "" {
+				empty = emptyState("Ничего не найдено", "Измените запрос или очистите поиск.", "search")
+			}
+			doc.Components = append(doc.Components, empty)
+			return nil
+		}
+		section := Component{Type: "section", Title: "Страницы · " + strconv.Itoa(len(pages))}
+		for _, p := range pages {
+			section.Children = append(section.Children, Component{Type: "row", Subtitle: p.Title, Caption: p.Body, Meta: names[p.Project] + " · " + time.Unix(p.Updated, 0).Format("02.01.2006 15:04"), Actions: []Action{calendarLink(wikiScreen+":view:"+p.ID+scope, "Открыть")}})
+		}
+		doc.Components = append(doc.Components, section)
+	case part == "new" || strings.HasPrefix(part, "edit:") || strings.HasPrefix(part, "view:"):
+		p := store.WikiPage{ID: rand.Text(), Project: project}
+		doc.Heading = "Новая страница"
+		if part != "new" {
+			_, id, _ := strings.Cut(part, ":")
+			p, err = st.WikiPage(id)
+			if err != nil || project != "" && p.Project != project {
+				return errors.New("Страница не найдена. Вернитесь в Вики.")
+			}
+			if strings.HasPrefix(part, "view:") {
+				doc.Heading, doc.Subheading = p.Title, names[p.Project]+" · "+time.Unix(p.Updated, 0).Format("02.01.2006 15:04")
+				doc.ToolbarActions = []Action{calendarLink(wikiScreen+":edit:"+p.ID+scope, "Изменить")}
+				body := p.Body
+				if strings.TrimSpace(body) == "" {
+					body = "У страницы пока нет текста. Нажмите «Изменить», чтобы добавить его."
+				}
+				doc.Components = []Component{backCrumb(back, "К страницам", doc.Heading), {Type: "text", Style: "wiki-body", Text: body}}
+				return nil
+			}
+			doc.Heading = "Изменить страницу"
+			back = wikiScreen + ":view:" + p.ID + scope
+		}
+		doc.Components = []Component{backCrumb(back, "Назад", doc.Heading), {Type: "form", ID: "wiki-page", Fields: []Field{
+			{Type: "text", Name: "title", Label: "Название", Value: p.Title},
+			{Type: "picker", Name: "project", Label: "Где сохранить", Value: p.Project, Options: options, OptionLabels: labels},
+			{Type: "textarea", Name: "body", Label: "Содержание", Value: p.Body},
+		}, Submit: &Action{Action: "desk_wiki_save", Target: p.ID + "~" + strconv.FormatInt(p.Version, 10), Label: "Сохранить", Style: "primary"}}}
+	default:
+		return errors.New("Откройте Вики заново.")
+	}
+	return nil
+}
+
+func (s *Server) saveWiki(req actionRequest) (string, error) {
+	if req.Action != "desk_wiki_save" || !req.desk {
+		return "", errUnhandled
+	}
+	id, v, ok := strings.Cut(req.Target, "~")
+	version, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || !ok || version < 0 || len(id) != 26 || strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
+		return "", store.ErrWikiConflict
+	}
+	p := store.WikiPage{ID: id, Version: version, Title: req.Params["title"], Body: req.Params["body"], Project: req.Params["project"]}
+	if err := s.eng.Store().SaveWikiPage(p); err != nil {
+		return "", err
+	}
+	return wikiScreen + ":view:" + p.ID + wikiScope(p.Project), nil
+}
+
+func deskMemoryScreen(name string) bool {
+	return name == "memory" || strings.HasPrefix(name, "memory:") || strings.HasPrefix(name, "memory@") || strings.HasPrefix(name, "memory~")
+}
+func wikiPanel(doc *Document, projects []store.PersonalProject) {
+	wikiNavigation(doc, projects, wikiScreen, "Все страницы")
+}
+func wikiNavigation(doc *Document, projects []store.PersonalProject, base, label string) {
+	doc.PanelTitle = "Вики"
+	doc.Panel = []PanelItem{{ID: base, Title: label}, {ID: "memory", Title: "Память"}}
+	for _, pr := range projects {
+		doc.Panel = append(doc.Panel, PanelItem{ID: base + "@" + pr.ID, Title: pr.Name, Group: "Проекты"})
+	}
+	doc.Panel = append(doc.Panel, PanelItem{ID: personalScreen + "~project", Title: "+ Новый проект", Group: "Проекты"})
+}

@@ -197,6 +197,15 @@ CREATE TABLE IF NOT EXISTS personal_projects (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL UNIQUE
 );
+CREATE TABLE IF NOT EXISTS wiki_pages (
+    id TEXT PRIMARY KEY NOT NULL,
+    project TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wiki_pages_project ON wiki_pages(project,updated);
 CREATE TABLE IF NOT EXISTS personal_tasks (
     id TEXT PRIMARY KEY NOT NULL,
     title TEXT NOT NULL,

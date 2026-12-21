@@ -211,7 +211,7 @@ func TestDailyProjectAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := open(page)
-	if len(d.Panel) != 3 || d.Panel[1].Title != "Новый офис" {
+	if len(d.Panel) != 4 || d.Panel[1].ID != "memory" || d.Panel[2].Title != "Новый офис" {
 		t.Fatal(d.Panel)
 	}
 	form = open(d.ToolbarActions[0].Target).Components[1]

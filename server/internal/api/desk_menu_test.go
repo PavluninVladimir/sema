@@ -32,11 +32,11 @@ func TestDeskStableMailAndSeparateTasks(t *testing.T) {
 				t.Fatal(target, folders)
 			}
 		}
-		if found["tasks"].Group != "Сёма сам" || found["tasks"].Title != "Задачи Сёмы" || found[personalScreen].Title != "Трекер" || found[personalScreen].Group != "" {
+		if found["tasks"].Group != "Сёма сам" || found["tasks"].Title != "Задачи Сёмы" || found[wikiScreen].Title != "Вики" || found[wikiScreen].Group != "" {
 			t.Fatal(target, "navigation")
 		}
 		if isPersonalScreen(target) {
-			if doc.Active != personalScreen || len(doc.Tabs) != 3 {
+			if doc.Active != wikiScreen || len(doc.Tabs) != 4 {
 				t.Fatal(target, doc.Active, doc.Tabs)
 			}
 			for _, tab := range doc.Tabs {
@@ -54,7 +54,7 @@ func TestDeskStableMailAndSeparateTasks(t *testing.T) {
 		t.Fatal("web changed", err)
 	}
 	for _, sc := range ordinary.Screens {
-		if sc.ID == personalScreen || (sc.ID == "inbox" && sc.Add != nil) {
+		if isPersonalScreen(sc.ID) || (sc.ID == "inbox" && sc.Add != nil) {
 			t.Fatal("desk menu in web")
 		}
 	}

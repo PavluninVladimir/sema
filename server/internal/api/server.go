@@ -402,7 +402,7 @@ func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
 		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
-		s.deskSaveHours, s.deskRefresh, s.calendarActions, s.personalActions,
+		s.deskSaveHours, s.deskRefresh, s.calendarActions, s.personalActions, s.saveWiki,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
 		redirect, err := group(req)
@@ -693,7 +693,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	var err error
 	chatBack, chatNeedsModel := "ask", false
 	independent := viewer.desk && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
-		isPersonalScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
+		isPersonalScreen(screenName) || deskMemoryScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
 	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) && !independent {
 		local := false
 		if viewer.desk && chatScreen && screenName != "ask" && !viewer.guest && !snapshot && !viewer.prefetch && chatsErr == nil {
@@ -789,16 +789,31 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		err = s.buildModules(doc)
 	case strings.HasPrefix(screenName, "modules@"):
 		err = s.buildModuleCode(doc, strings.TrimPrefix(screenName, "modules@"))
-	case screenName == "memory" || strings.HasPrefix(screenName, "memory:") || strings.HasPrefix(screenName, "memory@") || strings.HasPrefix(screenName, "memory~"):
+	case deskMemoryScreen(screenName):
 		doc.Active = "memory"
 		err = s.buildMemoryScreen(doc, screenName, filter, limit)
+		if err == nil && doc.deskLive {
+			projects, e := st.PersonalProjects()
+			if e != nil {
+				return nil, e
+			}
+			doc.Active, doc.ActivePanel = wikiScreen, "memory"
+			wikiPanel(doc, projects)
+		}
 	case strings.HasPrefix(screenName, "module:"):
 		err = s.buildModuleScreen(doc, screenName)
 	case isPersonalScreen(screenName):
 		if viewer.guest || snapshot {
-			return nil, fmt.Errorf("Трекер доступен только владельцу онлайн")
+			return nil, fmt.Errorf("Этот раздел доступен только владельцу онлайн")
 		}
-		err = s.personalPage(doc, screenName)
+		if strings.HasPrefix(screenName, wikiScreen) {
+			err = s.wikiView(doc, screenName, search)
+		} else {
+			err = s.personalPage(doc, screenName)
+			if doc.deskLive {
+				doc.Active = wikiScreen
+			}
+		}
 	case screenName == "tasks":
 		err = s.buildTasks(doc, limit)
 		if viewer.desk {
