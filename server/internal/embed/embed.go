@@ -36,7 +36,7 @@ func New(baseURL, model, apiKey string) *Embedder {
 		Model:   model,
 		APIKey:  apiKey,
 		Outside: isRemote(baseURL),
-		client:  &http.Client{Timeout: 120 * time.Second},
+		client:  &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
@@ -73,6 +73,9 @@ func (e *Embedder) Embed(ctx context.Context, texts []string) ([][]float32, erro
 	}
 	vecs := make([][]float32, len(texts))
 	for _, d := range out.Data {
+		if d.Index < 0 || d.Index >= len(vecs) || vecs[d.Index] != nil || len(d.Embedding) == 0 || len(d.Embedding) != len(out.Data[0].Embedding) {
+			return nil, fmt.Errorf("embeddings: invalid index or dimension")
+		}
 		vecs[d.Index] = d.Embedding
 	}
 	return vecs, nil

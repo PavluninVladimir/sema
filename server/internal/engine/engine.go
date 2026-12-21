@@ -450,6 +450,7 @@ func (e *Engine) SetActiveProvider(name string) error {
 // Run запускает перенос спама и сердцебиение — единственный планировщик,
 // от которого работают все остальные задачи.
 func (e *Engine) Run(ctx context.Context) {
+	go e.runCoreIndex(ctx)
 	go e.phone.Run(ctx)
 	go e.moveWorker(ctx)
 	// своё распознавание картинок проверяется сразу, в фоне: на маке это

@@ -417,7 +417,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	closed := e.ClosedAccounts(e.chatCloud(model))
 	// выписка чеков за период теперь приходит из контекста модуля «Чеки»
 	receipts := ""
-	letters := e.ragContext(ctx, userText, closed, e.chatCloud(model))
+	letters := e.ragContext(ctx, userText, closed, e.chatCloud(model), chatID)
 	saved, note := 0, ""
 	if answered {
 		saved = tokensOf(letters)
@@ -493,11 +493,11 @@ func (e *Engine) RAGContext(ctx context.Context, query string) string {
 func (e *Engine) RAGContextFor(ctx context.Context, query, model string) string {
 	closed := e.ClosedAccounts(e.chatCloud(model))
 	modBlock, _ := e.modulesContext(ctx, query, e.chatCloud(model))
-	return e.Inventory() + modBlock + e.ragContext(ctx, query, closed, e.chatCloud(model)) + closedNotice(closed)
+	return e.Inventory() + modBlock + e.ragContext(ctx, query, closed, e.chatCloud(model), 0) + closedNotice(closed)
 }
 
 // ragContext — блок контекста из писем и файлов, ближайших к запросу.
-func (e *Engine) ragContext(ctx context.Context, query string, closed map[string]bool, cloud bool) string {
+func (e *Engine) ragContext(ctx context.Context, query string, closed map[string]bool, cloud bool, chatID int64) string {
 	// вектор вопроса — лучшее, что есть, но не условие: файл, названный в
 	// вопросе по имени или номеру, идёт в контекст и без эмбеддера. Иначе
 	// присланный в чат чек пропадал, стоило LM Studio на маке уснуть, а
@@ -510,6 +510,9 @@ func (e *Engine) ragContext(ctx context.Context, query string, closed map[string
 	}
 	var b strings.Builder
 	secret, sensitive := 0, 0
+	if !cloud {
+		b.WriteString(e.coreContext(ctx, query, vec, closed, chatID))
+	}
 	if vec == nil {
 		files, fs, fsens := e.attContext(query, nil, 4, closed, cloud)
 		b.WriteString(files)

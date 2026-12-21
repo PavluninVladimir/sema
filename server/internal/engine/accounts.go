@@ -134,7 +134,11 @@ func (e *Engine) RemoveAccount(email string) error {
 		return err
 	}
 	out := list[:0]
+	var removed []string
 	for _, a := range list {
+		if a.Email == email {
+			removed = append(removed, a.Name)
+		}
 		if a.Email != email {
 			out = append(out, a)
 		}
@@ -143,5 +147,10 @@ func (e *Engine) RemoveAccount(email string) error {
 		return err
 	}
 	// номера писем Exchange ящику больше не нужны
+	for _, name := range removed {
+		if err := e.store.ForgetLiveCore(name); err != nil {
+			return err
+		}
+	}
 	return e.store.EWSForget(email)
 }

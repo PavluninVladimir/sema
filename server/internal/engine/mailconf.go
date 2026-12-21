@@ -64,6 +64,22 @@ func (e *Engine) mailConfFor(acct config.Mail) *store.MailConf {
 	return c
 }
 
+// DeskMailConfig не перечитывает настройки остальных ящиков при открытии письма.
+func (e *Engine) DeskMailConfig(name string) *store.MailConf {
+	acct, ok := e.accountByName(name)
+	if !ok {
+		return nil
+	}
+	return e.deskMailConfig(acct)
+}
+func (e *Engine) deskMailConfig(acct config.Mail) *store.MailConf {
+	conf := e.mailConfFor(acct)
+	if conf.Password == "" {
+		conf.Password = acct.Password
+	}
+	return conf
+}
+
 // DeskMailConfigs получает список учётных записей один раз на всё дерево.
 func (e *Engine) DeskMailConfigs() map[string]*store.MailConf {
 	configs := make(map[string]*store.MailConf)
@@ -71,11 +87,7 @@ func (e *Engine) DeskMailConfigs() map[string]*store.MailConf {
 		if _, ok := configs[acct.Name]; ok {
 			continue
 		}
-		conf := e.mailConfFor(acct)
-		if conf.Password == "" {
-			conf.Password = acct.Password
-		}
-		configs[acct.Name] = conf
+		configs[acct.Name] = e.deskMailConfig(acct)
 	}
 	return configs
 }

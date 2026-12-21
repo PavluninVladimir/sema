@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"github.com/PavluninVladimir/sema/server/internal/engine"
@@ -63,7 +64,7 @@ func TestDeskLightExchange(t *testing.T) {
 	k := deskMailboxKey(acc.Name, s.eng.DeskMailConfigs()[acc.Name])
 	pos := engine.MailPosition{Account: acc.Name, Folder: "INBOX", Validity: 1, UID: 91}
 	_, err := s.deskData.mail.read(deskMailKey{k, "INBOX", 0, 0, 100}, func() (deskMailValue, error) {
-		return deskMailValue{validity: 1, entries: []mail.FolderEntry{{Fetched: mail.Fetched{UID: 91, Subject: "Тест"}, ExchangeID: "exchange-1"}}}, nil
+		return deskMailValue{validity: 1, entries: []mail.FolderEntry{{Fetched: mail.Fetched{UID: 91, MessageID: "<desk-light@example.test>", Subject: "Тест"}, ExchangeID: "exchange-1"}}}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +78,10 @@ func TestDeskLightExchange(t *testing.T) {
 	}
 	start := time.Now()
 	first := read()
+	indexed, err := st.SearchCore(context.Background(), store.CoreFilter{Sources: []string{"mail"}, Scope: acc.Name}, "пропусков", "", nil, 2)
+	if err != nil || len(indexed) != 1 || indexed[0].Ref != "desk-light@example.test" {
+		t.Fatal("missing live body in index", indexed, err)
+	}
 	if len(first.Components) < 5 || first.Components[1].Style != "mail-html" || !strings.Contains(first.Components[1].Text, "<table>") || strings.Contains(first.Components[1].Text, "https:") || strings.Contains(first.Components[1].Text, "bad()") {
 		t.Fatal("missing or unsafe HTML", first.Components)
 	}

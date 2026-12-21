@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -25,6 +26,11 @@ func (s *Server) deskExchange(doc *Document, from, to time.Time, visible []calen
 			events, err := s.eng.ExchangeEvents(ctx, key.name, from, to)
 			if err != nil {
 				return nil, deskReadProblem(err)
+			}
+			if current := s.eng.DeskMailConfig(key.name); current != nil && sourceKey(key.name, current) == sourceKey(key.name, conf) {
+				if err := s.eng.Store().IndexMeetings(key.name, from, to, events); err != nil {
+					log.Print("Не удалось обновить локальный указатель встреч")
+				}
 			}
 			return events, ""
 		})

@@ -448,6 +448,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 	s.migrateTranslations()
 	s.migrateVendors()
 	s.migrateMailSearch()
+	if err := s.migrateCoreIndex(); err != nil {
+		return err
+	}
 	s.migrateDeletions()
 	s.migrateFindings()
 	// Яндекс.Диск переехал с WebDAV на родное API 11 сентября 2026:

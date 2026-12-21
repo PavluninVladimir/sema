@@ -3,7 +3,9 @@ package api
 import (
 	"errors"
 	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/store"
 	"io"
+	"log"
 	"net"
 	"slices"
 	"strings"
@@ -224,8 +226,40 @@ func (s *Server) deskMailRead(key deskMailKey) (deskMailValue, error) {
 		} else {
 			v.letter, err = s.eng.DeskReadLetter(pos, s.deskData.mail.preview(key))
 		}
+		if err == nil {
+			s.indexDeskMail(key, v)
+		}
 		return v, err
 	})
+}
+
+// Do this once per server fetch, not once per render or cache hit.
+func (s *Server) indexDeskMail(key deskMailKey, v deskMailValue) {
+	cfg := s.eng.DeskMailConfig(key.source.name)
+	if cfg == nil || cfg.Skipped(key.folder) || deskMailboxKey(key.source.name, cfg) != key.source {
+		return
+	}
+	ttl := 30 * 24 * time.Hour
+	if cfg.KeepDays > 0 && cfg.KeepDays < 30 {
+		ttl = time.Duration(cfg.KeepDays) * 24 * time.Hour
+	}
+	rows := make([]store.CoreItem, 0, len(v.entries)+1)
+	add := func(it mail.FolderEntry, body string) {
+		if it.MessageID == "" {
+			return
+		}
+		rows = append(rows, store.CoreItem{Ref: it.MessageID, Title: strings.TrimSpace(it.Subject + " " + it.FromName + " " + it.FromAddr), Body: body})
+	}
+	if key.uid == 0 {
+		for _, it := range v.entries {
+			add(it, "")
+		}
+	} else {
+		add(v.letter.FolderEntry, v.letter.Body.Text)
+	}
+	if err := s.eng.Store().IndexLiveMail(key.source.name, rows, ttl); err != nil {
+		log.Print("Не удалось обновить локальный указатель писем")
+	}
 }
 
 func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (deskMailValue, error) {
