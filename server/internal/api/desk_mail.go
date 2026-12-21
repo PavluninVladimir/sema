@@ -1,0 +1,144 @@
+package api
+
+import (
+	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/mail"
+	"github.com/PavluninVladimir/sema/server/internal/store"
+	"strconv"
+	"strings"
+)
+
+const deskLetters = mailClientScreen + "received~"
+
+func deskLetterAddress(offset int, id int64, account string) string {
+	return deskLetters + strconv.Itoa(offset) + "~" + strconv.FormatInt(id, 10) + "~" + account
+}
+
+// Только локальный список. Выбор строки не читает IMAP, не меняет флаги
+// на сервере и не включает анализ содержимого.
+func (s *Server) deskMail(doc *Document, screen, account, query string, limit int) error {
+	offset, selected := 0, int64(0)
+	if tail, ok := strings.CutPrefix(screen, deskLetters); ok {
+		parts := strings.SplitN(tail, "~", 3)
+		if len(parts) != 3 {
+			return fmt.Errorf("Откройте входящие заново")
+		}
+		page, err := strconv.Atoi(parts[0])
+		id, idErr := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || page < 0 || page > 1<<30 || idErr != nil || id < 0 {
+			return fmt.Errorf("Откройте входящие заново")
+		}
+		offset, selected, account = page, id, parts[2]
+	}
+	doc.Active, doc.Heading, doc.Layout = "inbox", "Почта", "read"
+	doc.PanelKind, doc.PanelTitle = "mail", "Все входящие"
+	if account != "" {
+		doc.PanelTitle = account
+	}
+	doc.Searchable, doc.SearchHint = true, "Поиск по почте"
+	inbox := "inbox"
+	newPage := "new"
+	if account != "" {
+		inbox += "@" + account
+		newPage += "~" + account
+	}
+	doc.ActiveTab = inbox
+	doc.Active = inbox
+	doc.Tabs = []Filter{{ID: inbox, Title: "Входящие"}, {ID: mailClientScreen + "folders", Title: "Папки"}, {ID: mailClientScreen + "drafts", Title: "Черновики"}, {ID: mailClientScreen + "sent", Title: "Отправленные"}}
+	if len(s.eng.Accounts()) == 0 {
+		doc.Tabs = nil
+		doc.PanelKind, doc.PanelTitle, doc.Searchable = "", "", false
+		doc.ToolbarActions = []Action{{Action: "$goto", Target: mailScreen, Label: "Подключить ящик", Style: "primary"}}
+		doc.Components = []Component{emptyState("Нет подключённых ящиков", "Подключите почту, чтобы получать и отправлять письма.", "envelope")}
+		return nil
+	}
+	compose := mailClientLink(newPage, "Написать")
+	compose.Style = "primary"
+	doc.ToolbarActions = []Action{compose}
+	doc.ToolbarMenu = []Action{{Action: "refresh", Label: "Обновить"}}
+	limit = min(limit, 100)
+	messages, err := s.eng.Store().IncomingPage(query, account, offset, limit+1)
+	if err != nil {
+		return err
+	}
+	if offset > 0 {
+		doc.Panel = append(doc.Panel, PanelItem{ID: deskLetterAddress(max(0, offset-limit), 0, account), Title: "‹ Новее", Kind: "page"})
+	}
+	var current *store.Message
+	for i, m := range messages {
+		if i == limit {
+			doc.Panel = append(doc.Panel, PanelItem{ID: deskLetterAddress(offset+limit, 0, account), Title: "Старые письма ›", Kind: "page"})
+			break
+		}
+		from := strings.TrimSpace(m.FromName)
+		if from == "" {
+			from = m.FromAddr
+		}
+		if from == "" {
+			from = "Без отправителя"
+		}
+		subject := strings.TrimSpace(m.Subject)
+		if subject == "" {
+			subject = "Без темы"
+		}
+		stamp := m.Date.Local().Format("02.01.06")
+		if m.Date.Local().Format("2006-01-02") == s.calendarTime().Local().Format("2006-01-02") {
+			stamp = m.Date.Local().Format("15:04")
+		}
+		row := PanelItem{ID: deskLetterAddress(offset, m.ID, account), Title: from, Subtitle: subject, Meta: stamp, Kind: "letter", Preview: mail.CleanSnippet(m.Snippet)}
+		doc.Panel = append(doc.Panel, row)
+		if selected == m.ID {
+			current = m
+			doc.ActivePanel = row.ID
+		}
+	}
+	if current == nil {
+		if selected == 0 && len(messages) > 0 {
+			doc.Components = []Component{{Type: "text", Style: "mail-empty", Text: "Письмо не выбрано"}}
+			return nil
+		}
+		title, detail := "Нет входящих писем", "Обновите почту или выберите другую папку."
+		if selected != 0 {
+			title, detail = "Письма нет в этом списке", "Выберите письмо слева или вернитесь во входящие."
+		} else if query != "" {
+			title, detail = "Писем не найдено", "Уточните запрос или очистите поиск."
+		}
+		doc.Components = []Component{emptyState(title, detail, "envelope")}
+		return nil
+	}
+	m := current
+	id := strconv.FormatInt(m.ID, 10)
+	bodies, err := s.eng.Store().Bodies([]int64{m.ID})
+	if err != nil {
+		return err
+	}
+	body := bodies[m.ID]
+	content := body.Text
+	if strings.TrimSpace(content) == "" {
+		content = mail.TextFromHTML(body.HTML)
+	}
+	if strings.TrimSpace(content) == "" {
+		content = mail.CleanSnippet(m.Snippet)
+	} else if content == m.Snippet && !strings.ContainsAny(content, " \n\t") {
+		content = mail.CleanSnippet(content)
+	}
+	if strings.TrimSpace(content) == "" {
+		content = "Текст не загружен. Откройте письмо в папке на сервере."
+	}
+	subject := strings.TrimSpace(m.Subject)
+	if subject == "" {
+		subject = "Без темы"
+	}
+	sender := strings.TrimSpace(m.FromName + "  " + m.FromAddr)
+	doc.Components = []Component{{Type: "header", Text: subject}, {Type: "row", Subtitle: sender, Caption: m.Date.Local().Format("02.01.2006 15:04") + " · " + m.Account}}
+	var actions []Action
+	if !s.eng.MailboxReadOnly(m.Account) {
+		actions = []Action{mailClientLink("reply~"+id, "Ответить"), mailClientLink("all~"+id, "Ответить всем"), mailClientLink("forward~"+id, "Переслать")}
+	}
+	actions = append(actions, calendarLink("calendar:from-mail~"+id, "В календарь"))
+	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions}, Component{Type: "text", Style: "mail-body", Text: content})
+	if files := s.messageAttachments(m.ID); len(files) > 0 {
+		doc.Components = append(doc.Components, Component{Type: "section", Title: "Вложения", Children: files})
+	}
+	return nil
+}

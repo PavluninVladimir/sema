@@ -161,7 +161,8 @@ type Filter struct {
 
 // PanelItem — строка боковой панели (чат в списке чатов).
 type PanelItem struct {
-	ID       string  `json:"id"` // экран, на который ведёт
+	Preview  string  `json:"preview,omitempty"` // короткий текст строки списка, без разметки
+	ID       string  `json:"id"`                // экран, на который ведёт
 	Title    string  `json:"title"`
 	Icon     string  `json:"icon,omitempty"`
 	Subtitle string  `json:"subtitle,omitempty"`
@@ -500,6 +501,7 @@ type GraphEdge struct {
 }
 
 type Field struct {
+	Revision string `json:"revision,omitempty"` // основание для сохранения изменённого числа
 	// segments — выбор из двух-трёх коротких вариантов сегментным
 	// переключателем справа в строке настройки: «личная / рабочая»
 	// читается за один взгляд, а тот же выбор списком на всю ширину

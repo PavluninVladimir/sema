@@ -50,6 +50,26 @@ func (s *Store) SearchMessages(query, account string, ex *Exclusion, limit int) 
 	}
 	sql := selectMsg + ` WHERE id IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)`
 	args := []any{q}
+	return s.messagePage(sql, args, account, ex, limit, 0)
+}
+
+// IncomingPage использует тот же индекс и порядок, что обычный поиск.
+// Отправленные, архив и корзина не попадают во входящие даже при поиске.
+func (s *Store) IncomingPage(query, account string, offset, limit int) ([]*Message, error) {
+	sql := selectMsg + ` WHERE direction <> 'out' AND status IN (?,?,?)`
+	args := []any{StatusInboxOK, StatusHam, StatusPending}
+	if strings.TrimSpace(query) != "" {
+		q := FTSQuery(query)
+		if q == "" {
+			return nil, nil
+		}
+		sql += ` AND id IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)`
+		args = append(args, q)
+	}
+	return s.messagePage(sql, args, account, nil, limit, offset)
+}
+
+func (s *Store) messagePage(sql string, args []any, account string, ex *Exclusion, limit, offset int) ([]*Message, error) {
 	if account != "" {
 		if ex.SkipsAccount(account) {
 			return nil, nil
@@ -61,8 +81,8 @@ func (s *Store) SearchMessages(query, account string, ex *Exclusion, limit int) 
 		sql += clause
 		args = append(args, cargs...)
 	}
-	sql += ` ORDER BY date DESC LIMIT ?`
-	args = append(args, limit)
+	sql += ` ORDER BY date DESC, id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
 	rows, err := s.db.Query(sql, args...)
 	if err != nil {
 		return nil, err

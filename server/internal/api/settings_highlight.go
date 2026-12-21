@@ -84,6 +84,7 @@ func splitHighlight(screen string) (addr, mark string) {
 
 // screenOptions — что сборка экрана знает о том, кто на него смотрит.
 type screenOptions struct {
+	desk bool // вариант представления, не право доступа
 	// guest — смотрит тот, кому нельзя видеть вход и доступ (токен без права
 	// «всё»): поиск по настройкам не показывает ему эти настройки
 	guest bool

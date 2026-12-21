@@ -193,6 +193,8 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func deskLayout(o *screenOptions) { o.desk = true }
+
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 	if !s.allowScreen(w, r, r.URL.Query().Get("screen")) {
 		return
@@ -205,7 +207,11 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 		var err error
 		// снимочная сборка — тем же путём и тем же параметром, что у /ui
 		снимок := r.URL.Query().Get("snapshot") == "1"
-		doc, err = s.buildScreenForPhone(r.URL.Query().Get("screen"), r.URL.Query().Get("filter"), search, limit, false, снимок, s.viewerOpts(r)...)
+		opts := s.viewerOpts(r)
+		if !снимок && r.Header.Get("X-Sema-Layout") == "desk" && s.mayAdmin(r) {
+			opts = append(opts, deskLayout)
+		}
+		doc, err = s.buildScreenForPhone(r.URL.Query().Get("screen"), r.URL.Query().Get("filter"), search, limit, false, снимок, opts...)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -269,15 +275,38 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "действие с чужого сайта не выполняется", http.StatusForbidden)
 		return
 	}
+	desk := r.Header.Get("X-Sema-Layout") == "desk" && s.mayAdmin(r)
 	var req actionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var payload struct {
+		*actionRequest
+		Files []store.MailDraftFile `json:"deskFiles"`
+	}
+	payload.actionRequest = &req
+	var dst any = &req
+	if desk {
+		// 20 МиБ файлов в base64 плюс текст и служебные поля.
+		r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
+		dst = &payload
+	}
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
 		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	if !s.allowAction(w, r, req) {
 		return
 	}
+	if len(payload.Files) > 0 {
+		if req.Action != "mail_draft_save" && req.Action != "mail_draft_send" {
+			http.Error(w, "вложения допустимы только в редакторе письма", http.StatusBadRequest)
+			return
+		}
+		// clientMailActions проверяет сумму старых и новых вложений до записи.
+		req.mailFiles = payload.Files
+	}
 	redirect, err := s.executeSigned(r, req)
+	if err != nil && draftReply(w, err) {
+		return
+	}
 	if err != nil {
 		log.Printf("action %s(%s): %v", req.Action, req.Target, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -290,7 +319,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	if !s.allowScreen(w, r, redirect) {
 		return
 	}
-	doc, err := s.buildScreen(redirect, req.Filter, "", req.Limit)
+	var opts []screenOpt
+	if desk {
+		opts = append(s.viewerOpts(r), deskLayout)
+	}
+	doc, err := s.buildScreenForPhone(redirect, req.Filter, "", req.Limit, false, false, opts...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -368,7 +401,7 @@ func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
 		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
-		s.calendarActions,
+		s.calendarActions, s.personalActions,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
 		redirect, err := group(req)
@@ -433,6 +466,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	if limit <= 0 {
 		limit = defaultRows
 	}
+	initial := screen == ""
 	if screen == "" {
 		// разговор во главе угла: Сёма открывается тем, что ждёт ответа,
 		// а не разбором почты
@@ -445,6 +479,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	var viewer screenOptions
 	for _, opt := range opts {
 		opt(&viewer)
+	}
+	if viewer.desk && initial {
+		screen = "inbox"
 	}
 	// сборка целиком, вместе с колонкой настроек (её defer ниже и
 	// выполнится раньше этого) — для Server-Timing
@@ -623,6 +660,25 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		doc.Screens = append(doc.Screens, Screen{ID: sc.ID, Title: sc.Title, Icon: icon, Tint: "grey", Group: "Своё"})
 	}
 
+	if viewer.desk {
+		for i := range doc.Screens {
+			if doc.Screens[i].ID == "inbox" {
+				doc.Screens[i].NoSelf = false
+				doc.Screens[i].Open = screenName == "inbox" || strings.HasPrefix(screenName, mailClientScreen)
+				doc.Screens[i].Badge = ""
+				for j := range doc.Screens[i].Children {
+					doc.Screens[i].Children[j].Badge = ""
+				}
+			}
+			if doc.Screens[i].ID == "tasks" {
+				doc.Screens[i].ID, doc.Screens[i].Title = personalScreen, "Трекер"
+				doc.Screens[i].Group, doc.Screens[i].Icon = "", "list-checks"
+			}
+			if doc.Screens[i].ID == "scripts" {
+				doc.Screens[i].Group = "Сёма сам"
+			}
+		}
+	}
 	// нижняя полоса телефона и чей это Сёма — в шапку меню
 	doc.PhoneTabs = barTabs(doc.Screens, md.phoneTabs, screen)
 	doc.Owner = md.owner
@@ -646,31 +702,66 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		viewer.timing.menuSQL = viewer.timing.sql.Stats().N - menuSQLStart
 	}
 	var err error
-	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) {
+	chatBack, chatNeedsModel := "ask", false
+	independent := viewer.desk && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
+		isPersonalScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
+	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) && !independent {
+		local := false
+		if viewer.desk && chatScreen && screenName != "ask" && !viewer.guest && !snapshot && !viewer.prefetch && chatsErr == nil {
+			chats := localSetupChats(allChats)
+			switch {
+			case screenName == allChatsScreen:
+				allChats, local = chats, true
+			case strings.HasPrefix(screenName, "chat:"):
+				id, err := strconv.ParseInt(strings.TrimPrefix(screenName, "chat:"), 10, 64)
+				local = err == nil && slices.ContainsFunc(chats, func(chat *store.Chat) bool { return chat.ID == id })
+				if local {
+					chatBack, chatNeedsModel = allChatsScreen, !model
+				}
+			}
+		}
 		manualMail := mail && (screenName == "inbox" || screenName == "senders" || screenName == purgedScreen ||
 			strings.HasPrefix(screenName, "senders~") || strings.HasPrefix(screenName, "msg:") ||
 			strings.HasPrefix(screenName, mailClientScreen) || strings.HasPrefix(screenName, "account-sync:"))
-		if !manualMail && screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
+		if !manualMail && !local && screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
 			doc.Active = "setup"
 			return doc, s.buildSetup(doc)
 		}
 	}
 	switch {
+	case viewer.desk && (screenName == "inbox" || strings.HasPrefix(screenName, deskLetters)):
+		err = s.deskMail(doc, screenName, account, search, limit)
 	case strings.HasPrefix(screenName, mailClientScreen):
 		err = s.buildMailClient(doc, strings.TrimPrefix(screenName, mailClientScreen), limit)
+		if viewer.desk {
+			for i := range doc.Components {
+				form := &doc.Components[i]
+				if form.ID != "mail-editor" {
+					continue
+				}
+				for j := range form.Fields {
+					if form.Fields[j].Type == "file" {
+						form.Fields[j].Name = "desk_files"
+					}
+				}
+			}
+		}
 	case screenName == "senders" || strings.HasPrefix(screenName, "senders~"):
 		doc.Active = "inbox"
 		doc.Tabs, doc.ActiveTab = mailTabs, mailTabs[1].ID
 		err = s.buildSenders(doc, filter, strings.TrimPrefix(strings.TrimPrefix(screenName, "senders"), "~"), search, отсев, limit)
 	case screenName == "health":
 		err = s.buildHealth(doc, filter, limit, highlight == hlSection(slowRequestsPart))
+		if viewer.desk {
+			doc.Subheading = "Состояние сервера, почты и фоновых задач"
+		}
 	case screenName == "digest:groups":
 		doc.Active = "inbox"
 		err = s.buildDigestGroups(doc)
 	case screenName == "files":
 		err = s.buildFiles(doc, filter, search, limit, отсев)
 	case isCalendarScreen(screenName):
-		err = s.buildCalendar(doc, screenName)
+		err = s.buildCalendar(doc, screenName, viewer.desk)
 	case strings.HasPrefix(screenName, "account-sync:"):
 		err = s.buildAccountSyncList(doc, screenName, limit)
 	case screenName == purgedScreen:
@@ -711,8 +802,16 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		err = s.buildMemoryScreen(doc, screenName, filter, limit)
 	case strings.HasPrefix(screenName, "module:"):
 		err = s.buildModuleScreen(doc, screenName)
+	case isPersonalScreen(screenName):
+		if viewer.guest || snapshot {
+			return nil, fmt.Errorf("Трекер доступен только владельцу онлайн")
+		}
+		err = s.personalPage(doc, screenName)
 	case screenName == "tasks":
 		err = s.buildTasks(doc, limit)
+		if viewer.desk {
+			taskViews(doc, "tasks")
+		}
 	case screenName == "categories":
 		// категории трат переехали в модуль «Чеки» 3 сентября 2026, а
 		// адрес остался и молча открывал «Почту». Экран, который врёт
@@ -789,7 +888,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			// панели: две колонки в 390 точек не помещаются
 			err = s.buildChat(doc, id, limit)
 			s.markChatRead(id)
-			shrinkConversationHeader(doc)
+			shrinkConversationHeader(doc, chatBack)
 		default:
 			err = s.buildChats(doc, allChats, id, limit)
 		}
@@ -820,6 +919,16 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		newMail.Style = "primary"
 		doc.ToolbarActions = append([]Action{newMail}, doc.ToolbarActions...)
 	}
+	if chatNeedsModel && err == nil {
+		doc.Subheading = "Можно просматривать переписку. Для ответов Сёмы подключите модель."
+		if !slices.ContainsFunc(doc.Components, func(c Component) bool { return c.Type != "crumb" }) {
+			doc.Subheading = ""
+			doc.Components = append(doc.Components, emptyState("Чат сохранён",
+				"Чтобы написать Сёме, подключите модель на своём компьютере или у провайдера.", "bubble.left.and.bubble.right"))
+		}
+		doc.Composer, doc.HeaderSelects = nil, nil
+		doc.ToolbarActions = append(doc.ToolbarActions, Action{Action: "$goto", Target: "settings:models@new", Label: "Подключить модель", Style: "primary"})
+	}
 	tidyRows(doc.Components)
 	// редкое — в «Тонкую настройку» внизу: проход общий, экраны ничего о нём не знают,
 	// кроме метки Tier на форме, разделе или поле (settings_rare.go)
@@ -831,7 +940,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// Молчание сервера на этот вопрос читается как «нельзя»: клиент не знает
 	// предметной области и не может отличить закрытый ящик от открытого.
 	// Сомнение — не хранимый: если не уверены, ошибка в сторону безопасности.
-	doc.Storable = s.canStoreScreen(screen)
+	doc.Storable = !viewer.desk && s.canStoreScreen(screen)
 	// Снимок отличается от показанного везде, где экран может нести почту:
 	// сама снимочная сборка — честный отсев, и второй раз объявлять о разнице
 	// незачем, иначе клиент, получив уже честную сборку, снова просил бы её.
@@ -1412,14 +1521,14 @@ func barTabs(меню []Screen, names []string, screen string) []Screen {
 // подпись, две выпадашки и две кнопки занимали полэкрана до первой
 // реплики. Выпадашки остаются — модель и усилие меняют прямо в
 // разговоре, — но идут второй строкой, которая прокручивается вбок.
-func shrinkConversationHeader(doc *Document) {
+func shrinkConversationHeader(doc *Document, back string) {
 	// «назад» — обратный путь над заголовком, а не кнопка в ряду
 	// управления: в ряду она уезжала в конец полосы прокрутки, за край
 	// экрана, и вернуться было нечем
 	// имя разговора в пути не повторяем — оно и так стоит заголовком
 	// строкой ниже; в пути нужен только ход назад
 	doc.Components = append([]Component{{Type: "crumb",
-		Actions: []Action{{Action: "$goto", Target: "ask", Label: "Чаты"}}}}, doc.Components...)
+		Actions: []Action{{Action: "$goto", Target: back, Label: "Чаты"}}}}, doc.Components...)
 	doc.ToolbarMenu = append(doc.ToolbarActions, doc.ToolbarMenu...)
 	doc.ToolbarActions = nil
 	// подпись говорит то же, что и первая реплика: на широком экране она

@@ -58,3 +58,29 @@ func calendarGrid(from, to, now time.Time, events []calendar.Event, month bool) 
 	}
 	return grid
 }
+
+// Мини-календари используют тот же расчёт границ дня и видимости событий.
+// В годовом обзоре достаточно отметки, сами события открываются в дне.
+func calendarYear(from, now time.Time, visible []calendar.Event) Component {
+	names := [...]string{"Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"}
+	year := Component{Type: "section", Style: "calendar-year"}
+	for n, name := range names {
+		start := from.AddDate(0, n, 0)
+		grid := calendarGrid(start, start.AddDate(0, 1, 0), now, visible, true)
+		grid.Title = name
+		grid.Actions = []Action{calendarLink("calendar:month~"+start.Format(time.DateOnly), name)}
+		for j := range grid.Children {
+			d := &grid.Children[j]
+			if d.ID == "" {
+				continue
+			}
+			if len(d.Children) > 0 {
+				d.Dot = "info"
+			}
+			d.Children = nil
+			d.Actions = []Action{calendarLink("calendar:day~"+d.ID, d.Title)}
+		}
+		year.Children = append(year.Children, grid)
+	}
+	return year
+}
