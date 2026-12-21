@@ -29,13 +29,17 @@ type Options struct {
 	// MIMECacheBytes — сколько писем целиком держать в памяти сеанса, чтобы
 	// разбор тела и вложений не качал письмо дважды. 0 — 32 МБ.
 	MIMECacheBytes int64
+	// Для списка Desk достаточно имени из свойств. Полный адрес читаем при открытии.
+	HeaderPreview bool
 }
 
 type gwFolder struct {
-	name       string
-	id         string
-	attrs      []imap.MailboxAttr
-	selectable bool
+	name          string
+	id            string
+	attrs         []imap.MailboxAttr
+	selectable    bool
+	clientOnly    bool
+	total, unread uint32
 }
 
 type selection struct {
@@ -61,6 +65,7 @@ type gateway struct {
 	mimeMax   int64
 
 	noMessageIDInSync bool
+	headerPreview     bool
 }
 
 var _ imapserver.SessionMove = (*gateway)(nil)
@@ -74,7 +79,7 @@ func newGateway(ctx context.Context, c *Client, opts Options) *gateway {
 	if max <= 0 {
 		max = 32 << 20
 	}
-	return &gateway{ctx: ctx, c: c, cache: cache, account: opts.Account, mime: map[string][]byte{}, mimeMax: max}
+	return &gateway{ctx: ctx, c: c, cache: cache, account: opts.Account, headerPreview: opts.HeaderPreview, mime: map[string][]byte{}, mimeMax: max}
 }
 
 // noErr — ответ NO с текстом: так ошибка доходит до клиента словами.
@@ -158,14 +163,14 @@ func (g *gateway) loadFolders() error {
 
 	folders := map[string]*gwFolder{}
 	for _, f := range all {
-		if !mailClass(f.Class) {
+		if !clientMailClass(f.Class) {
 			continue
 		}
 		path, ok := g.pathOf(f, byID, kind, skip, root.ID)
 		if !ok {
 			continue
 		}
-		gf := &gwFolder{name: path, id: f.ID, selectable: true}
+		gf := &gwFolder{name: path, id: f.ID, selectable: true, clientOnly: !mailClass(f.Class), total: uint32(max(0, f.Total)), unread: uint32(max(0, f.Unread))}
 		switch kind[f.ID] {
 		case FolderOutbox:
 			// «Исходящие» — письма, которые ещё отправляются: разбирать их
@@ -181,11 +186,17 @@ func (g *gateway) loadFolders() error {
 	}
 	if _, ok := folders["INBOX"]; !ok {
 		if in, ok := special[FolderInbox]; ok {
-			folders["INBOX"] = &gwFolder{name: "INBOX", id: in.ID, selectable: true}
+			folders["INBOX"] = &gwFolder{name: "INBOX", id: in.ID, selectable: true, total: uint32(max(0, in.Total)), unread: uint32(max(0, in.Unread))}
 		}
 	}
 	g.folders = folders
 	return nil
+}
+
+// Папки RSS и истории в Desk доступны по явному выбору.
+// Обычный LIST для фонового разбора их не перечисляет.
+func clientMailClass(class string) bool {
+	return mailClass(class) || strings.HasPrefix(strings.ToLower(class), "ipf.note.")
 }
 
 func mailClass(class string) bool {
@@ -218,7 +229,7 @@ func (g *gateway) pathOf(f Folder, byID map[string]Folder, kind map[string]strin
 			return strings.Join(parts, "/"), true
 		}
 		parent, ok := byID[cur.ParentID]
-		if !ok || !mailClass(parent.Class) {
+		if !ok || !clientMailClass(parent.Class) {
 			return "", false
 		}
 		cur = parent
@@ -242,7 +253,7 @@ func (g *gateway) folder(name string) (*gwFolder, error) {
 	return f, nil
 }
 
-func (g *gateway) List(w *imapserver.ListWriter, ref string, patterns []string, _ *imap.ListOptions) error {
+func (g *gateway) List(w *imapserver.ListWriter, ref string, patterns []string, opts *imap.ListOptions) error {
 	if len(patterns) == 0 || (len(patterns) == 1 && patterns[0] == "") {
 		return w.WriteList(&imap.ListData{Attrs: []imap.MailboxAttr{imap.MailboxAttrNoSelect}, Delim: '/'})
 	}
@@ -258,7 +269,24 @@ func (g *gateway) List(w *imapserver.ListWriter, ref string, patterns []string, 
 		for _, p := range patterns {
 			if imapserver.MatchList(n, '/', ref, p) {
 				f := g.folders[n]
-				if err := w.WriteList(&imap.ListData{Attrs: f.attrs, Delim: '/', Mailbox: n}); err != nil {
+				withStatus := opts != nil && opts.ReturnStatus != nil
+				if f.clientOnly && !withStatus {
+					break
+				}
+				data := &imap.ListData{Attrs: f.attrs, Delim: '/', Mailbox: n}
+				if withStatus && f.selectable {
+					st := opts.ReturnStatus
+					if st.UIDNext || st.UIDValidity || st.NumRecent || st.NumDeleted || st.Size || st.HighestModSeq || st.AppendLimit {
+						other, err := g.Status(n, st)
+						if err != nil {
+							return err
+						}
+						data.Status = other
+					} else {
+						data.Status = &imap.StatusData{Mailbox: n, NumUnseen: &f.unread, NumMessages: &f.total}
+					}
+				}
+				if err := w.WriteList(data); err != nil {
 					return err
 				}
 				break
@@ -729,7 +757,7 @@ func (g *gateway) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 		// внутренний адрес Exchange (EX) вместо почтового — конверт из MIME
 		var exch []string
 		for id, d := range props {
-			if internalAddr(d) {
+			if !g.headerPreview && internalAddr(d) {
 				exch = append(exch, id)
 			}
 		}
@@ -779,7 +807,11 @@ func (g *gateway) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 				rw.WriteEnvelope(mimeEnvelope(raw))
 			default:
 				if d, ok := props[it.ID]; ok {
-					rw.WriteEnvelope(propsEnvelope(d))
+					env := propsEnvelope(d)
+					if g.headerPreview && len(env.From) == 0 && len(d.From) > 0 && d.From[0].Name != "" {
+						env.From = []imap.Address{{Name: d.From[0].Name}}
+					}
+					rw.WriteEnvelope(env)
 				} else {
 					rw.WriteEnvelope(&imap.Envelope{MessageID: strings.Trim(it.MessageID, "<>"), Date: it.Received})
 				}

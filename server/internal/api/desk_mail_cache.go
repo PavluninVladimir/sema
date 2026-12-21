@@ -1,0 +1,240 @@
+package api
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/PavluninVladimir/sema/server/internal/engine"
+	"github.com/PavluninVladimir/sema/server/internal/mail"
+	"github.com/PavluninVladimir/sema/server/internal/mail/ews"
+)
+
+// Только интерактивный Desk. В памяти одного профиля остаются заголовки
+// просмотренных папок и открытые письма, без содержимого вложений.
+type deskMailKey struct {
+	source        deskSourceKey
+	folder        string
+	validity, uid uint32
+	limit         int
+}
+type deskMailValue struct {
+	entries  []mail.FolderEntry
+	validity uint32
+	letter   mail.FolderMessage
+	loaded   time.Time
+	stale    bool
+}
+type deskCachedMail struct {
+	value      deskMailValue
+	used, next time.Time
+	size       int
+	err        error
+	ready      chan struct{}
+}
+type deskMailCache struct {
+	mu    sync.Mutex
+	items map[deskMailKey]*deskCachedMail
+	bytes int
+}
+
+const (
+	deskMailSlots = 64
+	deskMailBytes = 24 << 20
+)
+
+func (v deskMailValue) weight() int {
+	n := 1024 + len(v.letter.Body.Text) + len(v.letter.Body.HTML)
+	for _, file := range v.letter.FileNames {
+		n += len(file) + 16
+	}
+	add := func(m *mail.FolderEntry) {
+		n += 512 + len(m.Subject) + len(m.FromAddr) + len(m.FromName) + len(m.MessageID) + len(m.ReplyTo) + len(m.ListUnsub)
+		for _, group := range [][]string{m.To, m.Cc, m.Refs, m.InReplyTo} {
+			for _, s := range group {
+				n += 16 + len(s)
+			}
+		}
+	}
+	add(&v.letter.FolderEntry)
+	for i := range v.entries {
+		add(&v.entries[i])
+	}
+	return n
+}
+
+func (c *deskMailCache) remove(key deskMailKey) {
+	c.bytes -= c.items[key].size
+	delete(c.items, key)
+}
+
+func (c *deskMailCache) evict(keep deskMailKey) bool {
+	var oldest *deskCachedMail
+	var victim deskMailKey
+	for k, row := range c.items {
+		if k != keep && row.ready == nil && (oldest == nil || row.used.Before(oldest.used)) {
+			oldest, victim = row, k
+		}
+	}
+	if oldest == nil {
+		return false
+	}
+	c.remove(victim)
+	return true
+}
+
+func (c *deskMailCache) forget(name, folder string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k := range c.items {
+		if k.source.name == name && (folder == "" || k.folder == folder) {
+			c.remove(k)
+		}
+	}
+}
+
+func temporaryMailError(err error) bool {
+	if errors.Is(err, ews.ErrLoginRefused) || errors.Is(err, ews.ErrForbidden) || ews.IsCode(err, "ErrorAccessDenied") {
+		return false
+	}
+	var failure net.Error
+	return errors.As(err, &failure) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)
+}
+
+// Первый явный запрос идёт в фоновом потоке клиента. При повторном
+// посещении отдаём готовые данные, объединяя обращения к одному ключу.
+func (c *deskMailCache) read(k deskMailKey, load func() (deskMailValue, error)) (deskMailValue, error) {
+	c.mu.Lock()
+	if c.items == nil {
+		c.items = make(map[deskMailKey]*deskCachedMail)
+	}
+	now := time.Now()
+	row := c.items[k]
+	if row == nil {
+		if len(c.items) >= deskMailSlots && !c.evict(k) {
+			c.mu.Unlock()
+			return deskMailValue{}, fmt.Errorf("Подождите завершения загрузки почты")
+		}
+		row = &deskCachedMail{}
+		c.items[k] = row
+	}
+	row.used = now
+	if now.Before(row.next) {
+		v, err := row.value, row.err
+		c.mu.Unlock()
+		return v, err
+	}
+	if row.ready == nil {
+		row.ready = make(chan struct{})
+		go c.fetch(k, row, load)
+	}
+	if !row.value.loaded.IsZero() {
+		v := row.value
+		c.mu.Unlock()
+		return v, nil
+	}
+	wait := row.ready
+	c.mu.Unlock()
+	<-wait
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return row.value, row.err
+}
+
+func (c *deskMailCache) fetch(k deskMailKey, row *deskCachedMail, load func() (deskMailValue, error)) {
+	v, err := load()
+	size := v.weight()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	close(row.ready)
+	row.ready = nil
+	if c.items[k] != row {
+		row.value = deskMailValue{}
+		row.err = fmt.Errorf("Папка изменилась. Обновите список")
+		return
+	}
+	now := time.Now()
+	if err != nil {
+		row.next = now.Add(30 * time.Second)
+		if !row.value.loaded.IsZero() && temporaryMailError(err) {
+			row.value.stale = true
+			return
+		}
+		c.bytes -= row.size
+		row.value, row.err, row.size = deskMailValue{}, err, 0
+		return
+	}
+	c.bytes -= row.size
+	row.size = 0
+	v.loaded = now
+	row.value, row.err, row.next = v, nil, now.Add(time.Minute)
+	if k.uid != 0 {
+		row.next = now.Add(5 * time.Minute)
+	}
+	// При смене UIDVALIDITY старая позиция непригодна.
+	if k.uid == 0 {
+		for other := range c.items {
+			if other.source == k.source && other.folder == k.folder && other.uid != 0 && other.validity != v.validity {
+				c.remove(other)
+			}
+		}
+	}
+	if size > deskMailBytes {
+		c.remove(k)
+		return
+	}
+	for c.bytes+size > deskMailBytes {
+		if !c.evict(k) {
+			c.remove(k)
+			return
+		}
+	}
+	row.size = size
+	c.bytes += size
+}
+
+func (s *Server) deskMailRead(key deskMailKey) (deskMailValue, error) {
+	return s.deskData.mail.read(key, func() (deskMailValue, error) {
+		pos := engine.MailPosition{Account: key.source.name, Folder: key.folder, Validity: key.validity, UID: key.uid}
+		var v deskMailValue
+		var err error
+		if key.uid == 0 {
+			v.validity, v.entries, err = s.eng.DeskFolder(pos, key.limit)
+		} else {
+			v.letter, err = s.eng.ClientFolderMessage(pos, true, false)
+		}
+		return v, err
+	})
+}
+
+func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (deskMailValue, error) {
+	if doc.deskSource.name == "" || doc.deskSource.name != pos.Account {
+		return deskMailValue{}, fmt.Errorf("Ящик недоступен")
+	}
+	value, err := s.deskMailRead(deskMailKey{doc.deskSource, pos.Folder, pos.Validity, pos.UID, limit})
+	if value.stale {
+		doc.Notice = &Notice{Text: "Нет связи с ящиком. Показаны данные на " + value.loaded.Local().Format("02.01 15:04")}
+	}
+	// Сортировка и группировка должны работать с собственной копией страницы.
+	value.entries = slices.Clone(value.entries)
+	return value, err
+}
+
+func (s *Server) deskReloadFolder(screen string) (string, error) {
+	kind, code, ok := strings.Cut(screen, "~")
+	if !ok || (kind != mailClientScreen+"folder" && kind != mailClientScreen+"letter") {
+		return "", fmt.Errorf("Выберите почтовую папку")
+	}
+	pos, err := parseClientPosition(code, kind == mailClientScreen+"letter")
+	if err != nil || pos.Account == "" || pos.Folder == "" {
+		return "", fmt.Errorf("Папка недоступна")
+	}
+	s.deskData.mail.forget(pos.Account, pos.Folder)
+	s.deskData.folders.expireAccount(pos.Account)
+	return screen, nil
+}

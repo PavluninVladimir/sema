@@ -80,12 +80,17 @@ func (e *Engine) ewsResult(acct config.Mail, err error) {
 
 // dialEWS открывает сеанс с ящиком Exchange.
 func (e *Engine) dialEWS(name string) (*mail.Session, error) {
+	return e.dialEWSMode(name, false)
+}
+
+func (e *Engine) dialEWSMode(name string, preview bool) (*mail.Session, error) {
 	acct, err := e.ewsUse(name)
 	if err != nil {
 		return nil, err
 	}
 	sess, err := mail.DialEWS(acct, ews.Options{
 		Account:        acct.Name,
+		HeaderPreview:  preview,
 		Cache:          ewsStoreCache{e.store},
 		MIMECacheBytes: int64(e.EWSCacheMB()) << 20,
 	})

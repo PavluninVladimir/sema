@@ -79,6 +79,29 @@ func TestClientFoldersIMAP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Run("Desk reads the actual mailbox tree and counts", func(t *testing.T) {
+		const name = "Проект Альфа — 27"
+		if err := user.Create(name, nil); err != nil {
+			t.Fatal(err)
+		}
+		before := debug.count("LIST")
+		boxes, err := s.DeskMailboxes()
+		if err != nil || len(boxes) != 5 || debug.count("LIST")-before != 1 {
+			t.Fatal(err, boxes)
+		}
+		found, counted := false, false
+		for _, box := range boxes {
+			if box.Name == name {
+				found = true
+			}
+			if box.Name == "INBOX" && box.Total != nil && *box.Total == 2 && box.Unread != nil && *box.Unread == 2 {
+				counted = true
+			}
+		}
+		if !found || !counted {
+			t.Fatalf("server data missing. folder=%t counts=%t", found, counted)
+		}
+	})
 	validity, entries, err := s.FolderEntries("INBOX", 50)
 	if err != nil || len(entries) != 2 || entries[0].UID <= entries[1].UID {
 		t.Fatalf("письма: %+v, %v", entries, err)

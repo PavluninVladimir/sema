@@ -1,9 +1,14 @@
 package api
 
 import (
+	"cmp"
+	"crypto/sha256"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/emersion/go-imap/v2"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/mail/ews"
@@ -23,19 +28,89 @@ func deskReadProblem(err error) string {
 
 const deskFoldersPage = mailClientScreen + "folders"
 
-func (s *Server) readDeskFolders(account string) ([]string, string) {
-	boxes, err := s.eng.ClientMailboxes(account)
+type deskFolder struct {
+	name, icon, title, badge string
+	rank                     int
+}
+
+func folderLabel(name string, attrs []imap.MailboxAttr) deskFolder {
+	f := deskFolder{name: name, title: name, icon: "folder", rank: 10}
+	switch {
+	case strings.EqualFold(name, "INBOX"):
+		f.title, f.icon, f.rank = "Входящие", "inbox", 0
+	case slices.Contains(attrs, imap.MailboxAttrArchive):
+		f.icon, f.rank = "archive", 1
+	case slices.Contains(attrs, imap.MailboxAttrDrafts):
+		f.icon, f.rank = "file-pen", 2
+	case slices.Contains(attrs, imap.MailboxAttrSent):
+		f.icon, f.rank = "send", 3
+	case slices.Contains(attrs, imap.MailboxAttrTrash):
+		f.icon, f.rank = "trash", 5
+	case slices.Contains(attrs, imap.MailboxAttrJunk):
+		f.icon, f.rank = "ban", 6
+	default:
+		switch strings.ToLower(name) {
+		case "archive", "архив":
+			f.icon, f.rank = "archive", 1
+		case "drafts", "черновики":
+			f.icon, f.rank = "file-pen", 2
+		case "sent", "sent items", "отправленные":
+			f.icon, f.rank = "send", 3
+		case "запланированные", "отложено", "отложенные", "snoozed", "scheduled":
+			f.icon, f.rank = "clock", 4
+		case "trash", "deleted items", "удаленные", "удалённые", "корзина":
+			f.icon, f.rank = "trash", 5
+		case "спам", "нежелательная почта", "spam", "junk", "junk email":
+			f.icon, f.rank = "ban", 6
+		case "rss-каналы", "rss feeds", "rss subscriptions":
+			f.icon = "rss"
+		case "журнал бесед", "conversation history":
+			f.icon = "message-square"
+		}
+	}
+	if strings.HasPrefix(name, "INBOX/") {
+		f.title = "Входящие/" + strings.TrimPrefix(name, "INBOX/")
+	}
+	return f
+}
+func deskMailboxKey(name string, conf *store.MailConf) deskSourceKey {
+	key := sourceKey(name, conf)
+	key.connection = sha256.Sum256([]byte(strings.Join([]string{conf.Password, conf.ClientID, conf.Tenant, conf.EWSAuth, conf.EWSCA, conf.LoginRefused, conf.Connected}, "\x00")))
+	return key
+}
+
+func (s *Server) readDeskFolders(key deskSourceKey, warm bool) ([]deskFolder, string) {
+	data := &s.deskData
+	data.initSlots.Do(func() { data.listSlots = make(chan struct{}, 4); data.warmSlots = make(chan struct{}, 2) })
+	data.listSlots <- struct{}{}
+	boxes, err := s.eng.DeskMailboxes(key.name)
+	<-data.listSlots
 	if err != nil {
 		return nil, deskReadProblem(err)
 	}
-	var names []string
+	var result []deskFolder
 	for _, b := range boxes {
-		if b.Selectable() && b.Name != "" {
-			names = append(names, b.Name)
+		if !b.Selectable() || b.Name == "" {
+			continue
+		}
+		f := folderLabel(b.Name, b.Attrs)
+		n := b.Unread
+		if f.icon == "file-pen" {
+			n = b.Total
+		}
+		if n != nil && *n > 0 {
+			f.badge = strconv.FormatUint(uint64(*n), 10)
+		}
+		result = append(result, f)
+		if warm && f.icon == "inbox" {
+			go func() {
+				data.warmSlots <- struct{}{}
+				defer func() { <-data.warmSlots }()
+				_, _ = s.deskMailRead(deskMailKey{source: key, folder: f.name, limit: defaultRows})
+			}()
 		}
 	}
-	slices.Sort(names)
-	return slices.Compact(names), ""
+	return result, ""
 }
 
 // При входе показываем папки, полученные при последней успешной проверке
@@ -46,6 +121,12 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 		doc.Active, doc.ActiveTab, doc.Heading, doc.Layout = "inbox", deskFoldersPage, "Папки", "read"
 		doc.ToolbarActions = []Action{{Action: "desk_refresh_folders", Label: "Обновить папки"}}
 	}
+	var current string
+	if kind, code, ok := strings.Cut(screen, "~"); ok && (kind == mailClientScreen+"folder" || kind == mailClientScreen+"letter") {
+		if pos, err := parseClientPosition(code, kind == mailClientScreen+"letter"); err == nil {
+			current = pos.Account
+		}
+	}
 	var boxes []Screen
 	for _, scr := range doc.Screens {
 		if scr.ID == "inbox" {
@@ -53,20 +134,32 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 			break
 		}
 	}
+	configs := s.eng.DeskMailConfigs()
 	for i, sc := range boxes {
 		name, ok := strings.CutPrefix(sc.ID, "inbox@")
 		if !ok || name == "" {
 			continue
 		}
-		conf := s.eng.MailConf(name)
-		var load func() ([]string, string)
-		if overview || ((screen == "inbox" || screen == sc.ID) && (conf.Auth == store.AuthEWS || conf.Connected != "")) {
-			load = func() ([]string, string) { return s.readDeskFolders(name) }
+		conf := configs[name]
+		if conf == nil {
+			continue
 		}
-		result := s.deskData.folders.get(sourceKey(name, conf), load)
-		names := result.items
+		key := deskMailboxKey(name, conf)
+		var load func() ([]deskFolder, string)
+		inbox := screen == "inbox" || screen == sc.ID
+		connected := conf.Auth == store.AuthEWS || conf.Connected != "" || (conf.Host != "" && conf.Password != "" && conf.LastErr == "")
+		if overview || name == current || (inbox && connected) {
+			load = func() ([]deskFolder, string) { return s.readDeskFolders(key, inbox) }
+		}
+		result := s.deskData.folders.get(key, load)
+		if current == name {
+			doc.deskSource = key
+		}
+		names := slices.Clone(result.items)
 		if result.loaded.IsZero() && conf.Connected != "" {
-			names = conf.Folders
+			for _, name := range conf.Folders {
+				names = append(names, folderLabel(name, nil))
+			}
 		}
 		section := Component{Type: "section", Title: name}
 		if overview {
@@ -84,17 +177,25 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 				section.Children = append(section.Children, Component{Type: "text", Text: status})
 			}
 		}
-		for _, folder := range names {
+		slices.SortStableFunc(names, func(a, b deskFolder) int {
+			if a.rank != b.rank {
+				return cmp.Compare(a.rank, b.rank)
+			}
+			return strings.Compare(strings.ToLower(a.title), strings.ToLower(b.title))
+		})
+		names = slices.CompactFunc(names, func(a, b deskFolder) bool { return a.name == b.name })
+		for _, info := range names {
+			folder := info.name
 			if folder == "" || strings.ContainsAny(folder, "\x00\r\n") {
 				continue
 			}
-			label := folder
-			if strings.EqualFold(folder, "INBOX") {
-				label = "Входящие"
+			if current == name {
+				doc.deskTargets = append(doc.deskTargets, folder)
 			}
+			label := info.title
 			pos := engine.MailPosition{Account: name, Folder: folder}
 			target := mailClientScreen + "folder~" + clientPosition(pos)
-			boxes[i].Children = append(boxes[i].Children, Screen{ID: target, Title: label, Icon: "folder"})
+			boxes[i].Children = append(boxes[i].Children, Screen{ID: target, Title: label, Icon: info.icon, Badge: info.badge})
 			if overview {
 				section.Children = append(section.Children, Component{Type: "row", Subtitle: label, Actions: []Action{calendarLink(target, "Открыть")}})
 			}
@@ -128,6 +229,6 @@ func deskFolderFailure(doc *Document, page, title string, err error) {
 		detail = "Нет доступа к этой папке. Проверьте права в почтовом ящике."
 	}
 	retry := mailClientLink(page, "Повторить")
-	retry.Style = "primary"
+	retry.Action, retry.Style = "desk_refresh_mail", "primary"
 	doc.Components = append(doc.Components, Component{Type: "row", Level: LevelWarn, Title: title, Caption: detail, Actions: []Action{retry}})
 }

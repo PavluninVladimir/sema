@@ -16,7 +16,7 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
-func demoExchange(t *testing.T, day time.Time) (*store.Account, *atomic.Int32, *atomic.Bool) {
+func demoExchange(t *testing.T, day time.Time, preview ...*atomic.Int32) (*store.Account, *atomic.Int32, *atomic.Bool) {
 	t.Helper()
 	const login = "office@example.org"
 	const password = "local-fixture"
@@ -25,11 +25,28 @@ func demoExchange(t *testing.T, day time.Time) (*store.Account, *atomic.Int32, *
 	projects := mail.AddFolder("msgfolderroot", "Проекты")
 	nested := mail.AddFolder(projects, "Договоры")
 	mail.AddMessage(nested, ewstest.Message("folder@example.org", "client@example.org", login, "Документы по проекту", "Встречаемся в пятницу."), false, day)
+	if len(preview) > 0 {
+		mail.AddMessage("inbox", ewstest.Message("preview@example.org", "Irina <internal@example.org>", login, "Один заголовок", "Этот текст не должен скачиваться"), false, day)
+	}
 	var calls atomic.Int32
 	var denied atomic.Bool
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(raw))
+		if bytes.Contains(raw, []byte("<m:GetItem>")) {
+			calls.Add(1)
+			if len(preview) > 0 {
+				if bytes.Contains(raw, []byte("IncludeMimeContent>true")) {
+					preview[0].Add(1)
+				}
+				output := httptest.NewRecorder()
+				mail.Config.Handler.ServeHTTP(output, r)
+				w.WriteHeader(output.Code)
+				result := strings.ReplaceAll(output.Body.String(), "internal@example.org", "/o=Test/ou=Group/cn=Irina")
+				fmt.Fprint(w, strings.ReplaceAll(result, ">SMTP<", ">EX<"))
+				return
+			}
+		}
 		if denied.Load() && bytes.Contains(raw, []byte("<m:GetItem>")) {
 			fmt.Fprint(w, `<Envelope><Body><GetItemResponse><ResponseMessages><GetItemResponseMessage ResponseClass="Error"><MessageText>The request is invalid.</MessageText><ResponseCode>ErrorInvalidRequest</ResponseCode></GetItemResponseMessage></ResponseMessages></GetItemResponse></Body></Envelope>`)
 			return
@@ -143,6 +160,9 @@ func TestDeskExchangeCalendarAndFolders(t *testing.T) {
 			for _, f := range box.Children {
 				if f.Title == "Проекты/Договоры" {
 					folder = f.ID
+					if f.Badge != "1" || f.Icon != "folder" {
+						t.Fatalf("missing folder metadata: %+v", f)
+					}
 				}
 			}
 		}
@@ -157,15 +177,28 @@ func TestDeskExchangeCalendarAndFolders(t *testing.T) {
 		t.Fatalf("missing recovery: %+v", failure)
 	}
 	denied.Store(false)
-	d = read(failure.Actions[0].Target)
-	raw, _ := json.Marshal(d.Components)
-	if !strings.Contains(string(raw), "Документы по проекту") || d.ActiveTab != folder {
-		t.Fatalf("letter missing: %.950s", raw)
+	if next, err := s.execute(actionRequest{Action: failure.Actions[0].Action, desk: true, Screen: folder}); err != nil || next != folder {
+		t.Fatalf("retry %q: %v", next, err)
 	}
-	msg := read(d.Components[1].Actions[0].Target)
+	d = read(failure.Actions[0].Target)
+	if d.PanelKind != "mail" || len(d.Panel) != 1 || d.ActiveTab != folder || d.Panel[0].Subtitle != "Документы по проекту" || !d.Panel[0].Unread || d.Panel[0].Title != "client@example.org" || d.ToolbarActions[0].Target != "mail-client:new~Проект" {
+		t.Fatalf("folder panel missing: %+v %+v", d.Panel, d.ToolbarActions)
+	}
+	msg := read(d.Panel[0].ID)
 	if msg.ActiveTab != folder {
 		t.Fatal("folder selection lost", msg.ActiveTab)
 	}
+	before := calls.Load()
+	start := time.Now()
+	for range 10 {
+		if len(read(folder).Panel) != 1 || read(d.Panel[0].ID).Heading != msg.Heading {
+			t.Fatal("lost cached content")
+		}
+	}
+	if before == 0 || calls.Load() != before {
+		t.Fatalf("repeat reads reached Exchange: %d -> %d", before, calls.Load())
+	}
+	t.Logf("10 folder and 10 letter renders in %v, additional GetItem calls: %d", time.Since(start), calls.Load()-before)
 	for _, c := range msg.Components {
 		if c.Type == "text" && c.Style == "mail-body" && strings.TrimSpace(c.Text) == "Встречаемся в пятницу." {
 			return
@@ -209,5 +242,39 @@ func TestDeskWorkHours(t *testing.T) {
 		if grid.Children[0].Children[h].Actions[0].Target != fmt.Sprintf("calendar:new~2026-12-21T%02d:00", h) {
 			t.Fatal("off hours disabled", h)
 		}
+	}
+}
+
+func TestDeskInboxWarmup(t *testing.T) {
+	s, st := testServer(t)
+	var bodies atomic.Int32
+	acc, calls, _ := demoExchange(t, time.Now(), &bodies)
+	if err := st.SaveAccounts([]*store.Account{acc}); err != nil {
+		t.Fatal(err)
+	}
+	s.dropMenu()
+	if _, err := s.buildScreenForPhone("inbox", "", "", 0, false, false, deskLayout); err != nil {
+		t.Fatal(err)
+	}
+	key := deskMailKey{source: deskMailboxKey(acc.Name, s.eng.DeskMailConfigs()[acc.Name]), folder: "INBOX", limit: defaultRows}
+	c := &s.deskData.mail
+	end := time.Now().Add(5 * time.Second)
+	for {
+		c.mu.Lock()
+		row := c.items[key]
+		done := row != nil && row.ready == nil
+		c.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("missing background header load")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	before := calls.Load()
+	v, err := s.deskMailRead(key)
+	if err != nil || len(v.entries) != 1 || v.entries[0].FromName != "Irina" || v.entries[0].FromAddr != "" || v.entries[0].Seen || before != 1 || calls.Load() != before || bodies.Load() != 0 {
+		t.Fatalf("background load %v, headers %+v, calls %d, bodies %d", err, v.entries, calls.Load(), bodies.Load())
 	}
 }

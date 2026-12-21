@@ -49,7 +49,10 @@ func folderEntry(row *imapclient.FetchMessageBuffer) FolderEntry {
 	if env := row.Envelope; env != nil {
 		result.MessageID, result.Subject, result.Date = env.MessageID, env.Subject, env.Date
 		if len(env.From) > 0 {
-			result.FromAddr, result.FromName = env.From[0].Addr(), env.From[0].Name
+			result.FromName = env.From[0].Name
+			if env.From[0].Mailbox != "" && env.From[0].Host != "" {
+				result.FromAddr = env.From[0].Addr()
+			}
 		}
 		if addr := addrList(env.ReplyTo); len(addr) > 0 {
 			result.ReplyTo = addr[0]

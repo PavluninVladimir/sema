@@ -189,3 +189,33 @@ func (e *Engine) preserveClientMail(ctx context.Context, pos MailPosition, entry
 	}
 	return nil
 }
+
+func (e *Engine) DeskMailboxes(account string) ([]mail.CountedMailbox, error) {
+	if _, err := e.mailClientAccount(account, false); err != nil {
+		return nil, err
+	}
+	sess, err := e.DialMailbox(account)
+	if err != nil {
+		return nil, err
+	}
+	defer sess.Close()
+	return sess.DeskMailboxes()
+}
+
+// DeskFolder запрашивает только конверты. Внутренние адреса Exchange
+// разрешаем при открытии, чтобы не загружать MIME всей страницы.
+func (e *Engine) DeskFolder(pos MailPosition, limit int) (uint32, []mail.FolderEntry, error) {
+	acct, err := e.mailClientAccount(pos.Account, false)
+	if err != nil {
+		return 0, nil, err
+	}
+	if !e.isEWS(acct) {
+		return e.ClientFolder(pos, limit)
+	}
+	sess, err := e.dialEWSMode(pos.Account, true)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer sess.Close()
+	return sess.FolderEntries(pos.Folder, limit)
+}

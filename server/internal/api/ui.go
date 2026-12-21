@@ -146,9 +146,11 @@ type Document struct {
 	// guest — экран собирает тот, кому нельзя смотреть доступ (токен без права
 	// «всё»): поиск по настройкам не показывает ему настройки входа. Наружу не
 	// уходит
-	guest    bool
-	desk     bool // Клиент Desk, в том числе запрос из поиска или снимок.
-	deskLive bool // Только интерактивный экран владельца Desk. Не сериализуется.
+	guest       bool
+	desk        bool // Клиент Desk, в том числе запрос из поиска или снимок.
+	deskSource  deskSourceKey
+	deskTargets []string
+	deskLive    bool // Только интерактивный экран владельца Desk. Не сериализуется.
 }
 
 type Filter struct {
@@ -163,6 +165,8 @@ type Filter struct {
 
 // PanelItem — строка боковой панели (чат в списке чатов).
 type PanelItem struct {
+	Unread   bool    `json:"unread,omitempty"`
+	Starred  bool    `json:"starred,omitempty"`
 	Preview  string  `json:"preview,omitempty"` // короткий текст строки списка, без разметки
 	ID       string  `json:"id"`                // экран, на который ведёт
 	Title    string  `json:"title"`

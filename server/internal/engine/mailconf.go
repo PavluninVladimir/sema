@@ -17,6 +17,10 @@ import (
 // MailConf — настройки ящика с подставленными значениями из config.yaml.
 func (e *Engine) MailConf(account string) *store.MailConf {
 	acct, _ := e.accountByName(account)
+	return e.mailConfFor(acct)
+}
+
+func (e *Engine) mailConfFor(acct config.Mail) *store.MailConf {
 	c := e.store.MailConf(acct.Name)
 	if c.Auth == "" {
 		switch acct.Auth {
@@ -58,6 +62,22 @@ func (e *Engine) MailConf(account string) *store.MailConf {
 		c.Secret = e.conf.Mail.Google.Secret()
 	}
 	return c
+}
+
+// DeskMailConfigs получает список учётных записей один раз на всё дерево.
+func (e *Engine) DeskMailConfigs() map[string]*store.MailConf {
+	configs := make(map[string]*store.MailConf)
+	for _, acct := range e.Accounts() {
+		if _, ok := configs[acct.Name]; ok {
+			continue
+		}
+		conf := e.mailConfFor(acct)
+		if conf.Password == "" {
+			conf.Password = acct.Password
+		}
+		configs[acct.Name] = conf
+	}
+	return configs
 }
 
 func (e *Engine) SaveMailConf(account string, c *store.MailConf) error {

@@ -11,12 +11,16 @@ import (
 // Кэш только в памяти встроенного сервера. Не сохраняем содержимое
 // корпоративного календаря в локальные события и в снимки веб-клиента.
 type deskSources struct {
-	meetings deskCache[calendar.Event]
-	folders  deskCache[string]
+	meetings             deskCache[calendar.Event]
+	folders              deskCache[deskFolder]
+	mail                 deskMailCache
+	initSlots            sync.Once
+	listSlots, warmSlots chan struct{}
 }
 
 type deskSourceKey struct {
 	name, login, host, url, auth string
+	connection                   [32]byte
 	port                         int
 	from, to                     time.Time
 }
@@ -26,10 +30,10 @@ func sourceKey(name string, c *store.MailConf) deskSourceKey {
 }
 
 type deskResult[T any] struct {
-	items           []T
-	loaded, attempt time.Time
-	loading         bool
-	problem         string
+	items                []T
+	loaded, attempt      time.Time
+	loading, invalidated bool
+	problem              string
 }
 type deskCache[T any] struct {
 	mu      sync.Mutex
@@ -72,6 +76,10 @@ func (m *deskCache[T]) get(k deskSourceKey, load func() ([]T, string)) deskResul
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			r.loading, r.problem, r.attempt = false, problem, time.Now()
+			if r.invalidated {
+				r.attempt, r.invalidated = time.Time{}, false
+				return
+			}
 			if problem == "" {
 				r.items, r.loaded = items, r.attempt
 			}
@@ -80,11 +88,16 @@ func (m *deskCache[T]) get(k deskSourceKey, load func() ([]T, string)) deskResul
 	return *r
 }
 
-func (m *deskCache[T]) expire() {
+func (m *deskCache[T]) expire() { m.expireAccount("") }
+
+func (m *deskCache[T]) expireAccount(name string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, r := range m.entries {
-		r.attempt = time.Time{}
+	for key, r := range m.entries {
+		if name == "" || key.name == name {
+			r.attempt = time.Time{}
+			r.invalidated = r.loading
+		}
 	}
 }
 
@@ -93,6 +106,8 @@ func (s *Server) deskRefresh(req actionRequest) (string, error) {
 		return "", errUnhandled
 	}
 	switch req.Action {
+	case "desk_refresh_mail":
+		return s.deskReloadFolder(req.Screen)
 	case "desk_refresh_exchange":
 		s.deskData.meetings.expire()
 	case "desk_refresh_folders":
