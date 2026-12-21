@@ -136,17 +136,11 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	}
 	if doc.deskLive {
 		doc.ActiveTab = mailClientScreen + "folder~" + parent
-		body := entry.Body.Text
-		if strings.TrimSpace(body) == "" {
-			body = mail.TextFromHTML(entry.Body.HTML)
-		}
-		if strings.TrimSpace(body) == "" {
-			body = "В письме нет текста."
-		}
+		body := deskBody(entry.Body.Text, entry.Body.HTML, "", "В письме нет текста.")
 		if entry.FromName != "" {
 			doc.Components = append(doc.Components, Component{Type: "row", Subtitle: entry.FromName})
 		}
-		doc.Components = append(doc.Components, Component{Type: "text", Style: "mail-body", Text: body})
+		doc.Components = append(doc.Components, body)
 	} else {
 		doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
 			Detail: entry.Body.Text, Expanded: true, Expandable: true})

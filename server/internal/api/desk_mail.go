@@ -64,6 +64,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	if offset > 0 {
 		doc.Panel = append(doc.Panel, PanelItem{ID: deskLetterAddress(max(0, offset-limit), 0, account), Title: "‹ Новее", Kind: "page"})
 	}
+	groups := deskThreads(messages[:min(len(messages), limit)])
 	var current *store.Message
 	for i, m := range messages {
 		if i == limit {
@@ -85,7 +86,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		if m.Date.Local().Format("2006-01-02") == s.calendarTime().Local().Format("2006-01-02") {
 			stamp = m.Date.Local().Format("15:04")
 		}
-		row := PanelItem{ID: deskLetterAddress(offset, m.ID, account), Title: from, Subtitle: subject, Meta: stamp, Kind: "letter", Preview: mail.CleanSnippet(m.Snippet)}
+		row := PanelItem{ID: deskLetterAddress(offset, m.ID, account), Title: from, Subtitle: subject, Meta: stamp, Kind: "letter", Group: groups[i], Preview: mail.CleanSnippet(mail.DisplayText(m.Snippet))}
 		doc.Panel = append(doc.Panel, row)
 		if selected == m.ID {
 			current = m
@@ -113,18 +114,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		return err
 	}
 	body := bodies[m.ID]
-	content := body.Text
-	if strings.TrimSpace(content) == "" {
-		content = mail.TextFromHTML(body.HTML)
-	}
-	if strings.TrimSpace(content) == "" {
-		content = mail.CleanSnippet(m.Snippet)
-	} else if content == m.Snippet && !strings.ContainsAny(content, " \n\t") {
-		content = mail.CleanSnippet(content)
-	}
-	if strings.TrimSpace(content) == "" {
-		content = "Текст не загружен. Откройте письмо в папке на сервере."
-	}
+	content := deskBody(body.Text, body.HTML, m.Snippet, "Текст не загружен. Откройте письмо в папке на сервере.")
 	subject := strings.TrimSpace(m.Subject)
 	if subject == "" {
 		subject = "Без темы"
@@ -136,7 +126,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		actions = []Action{mailClientLink("reply~"+id, "Ответить"), mailClientLink("all~"+id, "Ответить всем"), mailClientLink("forward~"+id, "Переслать")}
 	}
 	actions = append(actions, calendarLink("calendar:from-mail~"+id, "В календарь"))
-	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions}, Component{Type: "text", Style: "mail-body", Text: content})
+	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions}, content)
 	if files := s.messageAttachments(m.ID); len(files) > 0 {
 		doc.Components = append(doc.Components, Component{Type: "section", Title: "Вложения", Children: files})
 	}

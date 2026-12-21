@@ -46,6 +46,8 @@ type Message struct {
 	Files      []OutgoingFile
 	Subject    string
 	Text       string
+	HTML       string
+	Priority   int
 	ReplyTo    *Fetched // на какое письмо отвечаем; nil — новое письмо
 	InReplyTo  string   // Message-ID исходного, когда самого письма под рукой нет
 	References []string // References исходного
@@ -153,22 +155,49 @@ func Build(msg Message) ([]byte, error) {
 	}
 	header("MIME-Version", "1.0")
 	header("X-Mailer", "Сёма")
+	switch msg.Priority {
+	case 1:
+		header("Importance", "high")
+	case 2:
+		header("Importance", "low")
+	}
 	body := toQuotedPrintable(normalNewlines(msg.Text))
+	kind := "text/plain; charset=utf-8"
+	if msg.HTML != "" {
+		var rich strings.Builder
+		alt := multipart.NewWriter(&rich)
+		for _, p := range []struct{ kind, content string }{{kind, body}, {"text/html; charset=utf-8", toQuotedPrintable(normalNewlines(msg.HTML))}} {
+			part, err := alt.CreatePart(textproto.MIMEHeader{"Content-Type": {p.kind}, "Content-Transfer-Encoding": {"quoted-printable"}})
+			if err != nil {
+				return nil, err
+			}
+			if _, err := part.Write([]byte(p.content)); err != nil {
+				return nil, err
+			}
+		}
+		if err := alt.Close(); err != nil {
+			return nil, err
+		}
+		kind = mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": alt.Boundary()})
+		body = rich.String()
+	}
 	if len(msg.Files) == 0 {
-		header("Content-Type", "text/plain; charset=utf-8")
-		header("Content-Transfer-Encoding", "quoted-printable")
+		header("Content-Type", kind)
+		if msg.HTML == "" {
+			header("Content-Transfer-Encoding", "quoted-printable")
+		}
 		b.WriteString("\r\n")
 		b.WriteString(body)
 		return []byte(b.String()), nil
 	}
-
 	mixed := multipart.NewWriter(&b)
 	header("Content-Type", mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": mixed.Boundary()}))
 	b.WriteString("\r\n")
-	part, err := mixed.CreatePart(textproto.MIMEHeader{
-		"Content-Type":              {"text/plain; charset=utf-8"},
-		"Content-Transfer-Encoding": {"quoted-printable"},
-	})
+	mh := textproto.MIMEHeader{"Content-Type": {kind}}
+	if msg.HTML == "" {
+		mh.Set("Content-Transfer-Encoding", "quoted-printable")
+	}
+	part, err := mixed.CreatePart(mh)
 	if err != nil {
 		return nil, err
 	}

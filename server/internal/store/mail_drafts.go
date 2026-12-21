@@ -40,6 +40,7 @@ type MailDraftFile struct {
 
 type MailDraftContent struct {
 	To, Cc, Bcc, Text string
+	Format            string `json:",omitempty"`
 	InReplyTo         string
 	References        []string
 	SentAt            time.Time

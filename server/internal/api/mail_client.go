@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	outmail "github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -193,6 +194,9 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft, part s
 		// письмо пишут люди: обычный шрифт, а не моноширинный редактор кода
 		{Type: "textarea", Name: "body", Label: "Текст", Value: content.Text},
 	}
+	if doc.desk {
+		fields = append(fields, Field{Type: "mail-format", Name: "format", Value: content.Format})
+	}
 	for i, file := range content.Files {
 		fields = append(fields, Field{Type: "toggle", Name: fmt.Sprintf("keep_%d", i),
 			Label: file.Name, Value: "true", Hint: "Оставить вложение"})
@@ -268,6 +272,14 @@ func (s *Server) clientMailActions(req actionRequest) (string, error) {
 	}
 	draft.ID, draft.Account, draft.Subject = id, req.Params["account"], req.Params["subject"]
 	draft.Content.To, draft.Content.Cc, draft.Content.Bcc = req.Params["to"], req.Params["cc"], req.Params["bcc"]
+	if format, ok := req.Params["format"]; req.desk && ok {
+		if _, _, err := outmail.DraftHTML(req.Params["body"], format); err != nil {
+			return "", err
+		}
+		draft.Content.Format = format
+	} else if draft.Content.Text != req.Params["body"] {
+		draft.Content.Format = ""
+	}
 	draft.Content.Text = req.Params["body"]
 	var files []store.MailDraftFile
 	for i, f := range draft.Content.Files {

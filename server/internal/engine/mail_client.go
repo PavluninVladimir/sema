@@ -171,6 +171,11 @@ func clientOutgoingMessage(draft store.MailDraft, sender, id string, date time.T
 		ID: strings.Trim(id, "<>"), Date: date,
 		InReplyTo: draft.Content.InReplyTo, References: draft.Content.References,
 	}
+	rich, priority, err := mail.DraftHTML(draft.Content.Text, draft.Content.Format)
+	if err != nil {
+		return m, err
+	}
+	m.HTML, m.Priority = rich, priority
 	for i, value := range []string{draft.Content.To, draft.Content.Cc, draft.Content.Bcc} {
 		addr, err := mail.ParseRecipients(value)
 		if err != nil {
@@ -199,7 +204,7 @@ func (e *Engine) saveClientSentArchive(account string, m mail.Message) {
 		Refs: strings.Join(m.References, " "), To: strings.Join(m.To, " "), Cc: strings.Join(m.Cc, " "),
 	}
 	if err := e.store.InsertMessage(out); err == nil && out.ID > 0 {
-		_ = e.store.SaveBody(out.ID, store.Body{Text: m.Text})
+		_ = e.store.SaveBody(out.ID, store.Body{Text: m.Text, HTML: m.HTML})
 	}
 }
 

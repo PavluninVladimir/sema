@@ -1,0 +1,149 @@
+package mail
+
+import (
+	"encoding/base64"
+	xhtml "golang.org/x/net/html"
+	"html"
+	"io"
+	"mime/quotedprintable"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// DisplayText only repairs a transport encoding for display. It never writes
+// to the archive. A clipped preview may start inside a base64 quartet.
+func DisplayText(raw string) string {
+	text := strings.TrimSpace(raw)
+	if len(text) < 24 || len(text) > 2<<20 {
+		return raw
+	}
+	if strings.Count(text, "=") >= 6 && (strings.Contains(strings.ToUpper(text), "=D0=") || strings.Contains(strings.ToUpper(text), "=D1=")) {
+		b, err := io.ReadAll(quotedprintable.NewReader(strings.NewReader(text)))
+		if err == nil && utf8.Valid(b) && readable(string(b)) {
+			return string(b)
+		}
+	}
+	head, tail := leadingB64(text)
+	if len(head) < 32 {
+		return raw
+	}
+	compact := strings.Join(strings.Fields(head), "")
+	if len(compact) < 32 || len(compact)*4 < len(head)*3 {
+		return raw
+	}
+	compact = strings.TrimRight(compact, "=")
+	for offset := 0; offset < 4; offset++ {
+		v := compact[offset:]
+		if len(v)%4 == 1 {
+			v = v[:len(v)-1]
+		}
+		dec, err := base64.RawStdEncoding.DecodeString(v)
+		if err != nil || len(dec) < 12 {
+			continue
+		}
+		// Only discard fragments of a UTF-8 character at a known cut.
+		for offset > 0 && len(dec) > 0 && !utf8.RuneStart(dec[0]) {
+			dec = dec[1:]
+		}
+		for n := 0; n < 3 && len(dec) > 0; n++ {
+			ch, w := utf8.DecodeLastRune(dec)
+			if ch != utf8.RuneError || w != 1 {
+				break
+			}
+			dec = dec[:len(dec)-1]
+		}
+		if !utf8.Valid(dec) {
+			continue
+		}
+		out := string(dec)
+		if !readable(out) {
+			continue
+		}
+		if offset > 0 {
+			out = "…" + out
+		}
+		if tail != "" {
+			out += " " + tail
+		}
+		return out
+	}
+	return raw
+}
+
+func readable(s string) bool {
+	letters, spaces := 0, 0
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r):
+			spaces++
+		case unicode.IsControl(r) || r == utf8.RuneError:
+			return false
+		case unicode.IsLetter(r):
+			letters++
+		}
+	}
+	return letters >= 6 && spaces > 0
+}
+
+// Reconstruct the document from text and a small set of structural tags.
+// No URL, CSS, event handlers or active content pass through to the renderer.
+func DisplayHTML(raw string) string {
+	if strings.TrimSpace(raw) == "" || len(raw) > 1<<20 {
+		return ""
+	}
+	root, err := xhtml.Parse(strings.NewReader(raw))
+	if err != nil {
+		return ""
+	}
+	var out strings.Builder
+	count, visible := 0, false
+	var write func(*xhtml.Node, int) bool
+	write = func(n *xhtml.Node, depth int) bool {
+		count++
+		if depth > 80 || count > 16000 || out.Len() > 2<<20 {
+			return false
+		}
+		tag := ""
+		switch n.Type {
+		case xhtml.TextNode:
+			out.WriteString(html.EscapeString(n.Data))
+			visible = visible || strings.TrimSpace(n.Data) != ""
+		case xhtml.ElementNode:
+			if n.Namespace != "" {
+				return true
+			}
+			switch n.Data {
+			case "head", "script", "style", "iframe", "embed", "svg", "object", "canvas", "template", "noscript", "select", "button", "audio", "video", "textarea", "form":
+				return true
+			case "img":
+				for _, a := range n.Attr {
+					if a.Key == "alt" && strings.TrimSpace(a.Val) != "" {
+						out.WriteString(html.EscapeString(a.Val))
+						visible = true
+					}
+				}
+				return true
+			case "br", "hr":
+				out.WriteString("<" + n.Data + ">")
+				return true
+			case "b", "strong", "em", "i", "u", "s", "del", "pre", "code", "p", "ol", "ul", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td", "div":
+				tag = n.Data
+				out.WriteString("<" + tag + ">")
+			}
+		}
+		for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
+			if !write(ch, depth+1) {
+				return false
+			}
+		}
+		if tag != "" {
+			out.WriteString("</" + tag + ">")
+		}
+		return true
+	}
+	if !write(root, 0) || !visible {
+		return ""
+	}
+	return out.String()
+}

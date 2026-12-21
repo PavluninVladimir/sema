@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
@@ -274,6 +275,13 @@ func TestDailyHours(t *testing.T) {
 
 func TestDailyAttachmentDraft(t *testing.T) {
 	s, st := testServer(t)
+	// Оформление доступно только клиенту с пропуском приложения.
+	token := "sema_d_" + strings.Repeat("x7", 20)
+	t.Setenv(auth.DeskTokenEnv, token)
+	if _, err := auth.TakeDeskToken(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { t.Setenv(auth.DeskTokenEnv, ""); _, _ = auth.TakeDeskToken() })
 	d, err := s.buildScreenForPhone("mail-client:new", "", "", 0, false, false, deskLayout)
 	if err != nil {
 		t.Fatal(err)
@@ -296,10 +304,11 @@ func TestDailyAttachmentDraft(t *testing.T) {
 	if target == "" || account == "" {
 		t.Fatal("нет редактора")
 	}
-	submit := func(name string) int {
+	const style = `{"runs":[{"start":0,"end":8,"mask":1}],"face":1,"size":14,"priority":1}`
+	submit := func(name, format string) int {
 		data, err := json.Marshal(map[string]any{
 			"action": "mail_draft_save", "screen": "mail-client:new", "target": target,
-			"params":    map[string]string{"to": "demo@example.org", "subject": "Встреча", "account": account, "body": "План"},
+			"params":    map[string]string{"to": "demo@example.org", "subject": "Встреча", "account": account, "body": "План", "format": format},
 			"deskFiles": []store.MailDraftFile{{Name: name, Data: []byte("строка")}},
 		})
 		if err != nil {
@@ -307,6 +316,10 @@ func TestDailyAttachmentDraft(t *testing.T) {
 		}
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/action", strings.NewReader(string(data)))
 		r.RemoteAddr = "127.0.0.1:51312"
+		r.Header.Set("Authorization", "Bearer "+token)
+		if s.auth.Identify(r).Kind != "desk" {
+			t.Fatal("не тестируем клиента Desk")
+		}
 		r.Header.Set("X-Sema-Layout", "desk")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -316,10 +329,13 @@ func TestDailyAttachmentDraft(t *testing.T) {
 		}
 		return w.Code
 	}
-	if submit("имя\n.txt") == 200 {
+	if submit("план.txt", `{"runs":[{"start":1,"end":8,"mask":1}]}`) == 200 {
+		t.Fatal("Принято выделение с разрывом UTF-8")
+	}
+	if submit("имя\n.txt", style) == 200 {
 		t.Fatal("недопустимое имя файла принято")
 	}
-	if code := submit("план.txt"); code != 200 {
+	if code := submit("план.txt", style); code != 200 {
 		t.Fatal(code)
 	}
 	id, _, _ := strings.Cut(target, ".")
@@ -327,6 +343,23 @@ func TestDailyAttachmentDraft(t *testing.T) {
 	if err != nil || draft.State != store.MailDraftEditing || len(draft.Content.Files) != 1 || string(draft.Content.Files[0].Data) != "строка" {
 		t.Fatal(err, draft.State)
 	}
+	if draft.Content.Format != style {
+		t.Fatal("не сохранилось оформление")
+	}
+	saved, err := s.buildScreenForPhone("mail-client:draft~"+id, "", "", 0, false, false, deskLayout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range saved.Components {
+		if c.ID == "mail-editor" {
+			for _, f := range c.Fields {
+				if f.Name == "format" && f.Value == style {
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("при открытии черновика не вернулось оформление")
 }
 
 func TestDailyCalendarNavigation(t *testing.T) {
