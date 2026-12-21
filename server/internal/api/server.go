@@ -481,8 +481,13 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	for _, opt := range opts {
 		opt(&viewer)
 	}
-	if viewer.desk && initial {
-		screen = "inbox"
+	if viewer.desk {
+		switch {
+		case initial:
+			screen = "inbox"
+		case screen == notifyScreen+"@servers":
+			screen = notifyScreen
+		}
 	}
 	// сборка целиком, вместе с колонкой настроек (её defer ниже и
 	// выполнится раньше этого) — для Server-Timing
@@ -593,6 +598,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		Footer:     footer,
 		guest:      viewer.guest,
 		offline:    viewer.prefetch,
+		desk:       viewer.desk,
 		deskLive:   viewer.desk && !viewer.guest && !viewer.prefetch && !snapshot,
 		Screens: []Screen{
 			// три группы по вопросу «зачем я сюда захожу»: что ждёт
@@ -850,7 +856,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		// прежние адреса «Серверов» («~log:имя», «~rules:имя») помнят
 		// уведомления и закладки: они открывают экран сервера на своей вкладке,
 		// и подменяется адрес целиком — по той же причине, что выше
-		if canon := s.canonServersAddr(screenName); canon != screenName {
+		if viewer.desk && baseScreen(screenName) == serversScreen {
+			screenName, screen, highlight = settingsSystem, settingsSystem, ""
+		} else if canon := s.canonServersAddr(screenName); canon != screenName {
 			screenName, screen = canon, canon
 		}
 		// у «Интеграций» вкладок раздела нет: прежний хвост («~trackers») открывает
@@ -966,6 +974,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		doc.SnapshotDiffers = doc.Storable && holdsMail(screen)
 	}
 
+	if viewer.desk {
+		deskNavigation(doc)
+	}
 	tidyToolbar(doc)
 	collapseLong(doc.Components, 20)
 	doc.Screen = screen

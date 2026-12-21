@@ -137,7 +137,7 @@ func (s *Server) buildSettingsOverview(doc *Document, search string, limit int) 
 		return nil
 	}
 
-	s.connections(add)
+	s.connections(add, doc.desk)
 	s.handySettings(add)
 	s.recentEdits(add, doc.guest)
 	add(s.settingsOverviewCatalog(doc))
@@ -190,7 +190,7 @@ func (s *Server) sectionSearch(doc *Document, req string, limit int) {
 // серверы, хранилища. Пять строк, и ни одной больше: строка отвечает
 // «живо или нет» точкой и одной фразой, а числа идут парами «подпись —
 // значение», а не склейкой через точку.
-func (s *Server) connections(add func(Component)) {
+func (s *Server) connections(add func(Component), desk bool) {
 	st := s.eng.Store()
 	строка := func(id, name, что string, level string, факты []Prop, куда string) Component {
 		c := Component{Type: "row", Layout: "wide", ID: "связь-" + id,
@@ -291,30 +291,31 @@ func (s *Server) connections(add func(Component)) {
 		{Label: "Отправок за сутки", Value: strconv.Itoa(day.Calls)},
 	}, modelsScreen))
 
-	// серверы
-	hosts, _ := st.Hosts()
-	отвечают, сами := 0, 0
-	for _, h := range hosts {
-		if h.LastErr == "" && h.Fingerprint != "" {
-			отвечают++
+	if !desk {
+		hosts, _ := st.Hosts()
+		отвечают, сами := 0, 0
+		for _, h := range hosts {
+			if h.LastErr == "" && h.Fingerprint != "" {
+				отвечают++
+			}
+			if h.Auto {
+				сами++
+			}
 		}
-		if h.Auto {
-			сами++
+		servУровень, servЧто := LevelOK, "все отвечают"
+		switch {
+		case len(hosts) == 0:
+			servУровень, servЧто = LevelInfo, "ни одного сервера"
+		case отвечают < len(hosts):
+			servУровень = LevelWarn
+			servЧто = fmt.Sprintf("%d из %d не отвечают", len(hosts)-отвечают, len(hosts))
 		}
+		rows = append(rows, строка("hosts", "Серверы", servЧто, servУровень, []Prop{
+			{Label: "Машин", Value: strconv.Itoa(len(hosts))},
+			{Label: "Отвечают", Value: strconv.Itoa(отвечают)},
+			{Label: "Сёма ведёт сам", Value: strconv.Itoa(сами)},
+		}, serversScreen))
 	}
-	servУровень, servЧто := LevelOK, "все отвечают"
-	switch {
-	case len(hosts) == 0:
-		servУровень, servЧто = LevelInfo, "ни одного сервера"
-	case отвечают < len(hosts):
-		servУровень = LevelWarn
-		servЧто = fmt.Sprintf("%d из %d не отвечают", len(hosts)-отвечают, len(hosts))
-	}
-	rows = append(rows, строка("hosts", "Серверы", servЧто, servУровень, []Prop{
-		{Label: "Машин", Value: strconv.Itoa(len(hosts))},
-		{Label: "Отвечают", Value: strconv.Itoa(отвечают)},
-		{Label: "Сёма ведёт сам", Value: strconv.Itoa(сами)},
-	}, serversScreen))
 
 	// хранилища
 	файлов, байт, _ := st.FileStats()

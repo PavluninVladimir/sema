@@ -10,7 +10,7 @@ import (
 // приходит кристаллом вместо перечитывания переписки.
 func TestSavingsMemoryOnStartSession(t *testing.T) {
 	fp := &fakeProvider{answer: `{"area":"код","crystal":"Чинили вёрстку и выкатили.","facts":[],"lessons":[],"graph":[]}`}
-	e, st := newTestEngine(t, "модель", fp)
+	e, st := newMemoryTestEngine(t, "модель", fp)
 	_ = e.SetRoleField(RoleMemory, "model", "модель")
 	o := e.ExternalOrigin("Claude Code", "/tmp/проба")
 	if err := st.SetConsumerAreas(o.Consumer.ID, []string{"код"}); err != nil {

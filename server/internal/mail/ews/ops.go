@@ -459,7 +459,7 @@ const envelopeProps = `<t:FieldURI FieldURI="item:Subject"/><t:FieldURI FieldURI
 	`<t:FieldURI FieldURI="message:From"/><t:FieldURI FieldURI="message:Sender"/>` +
 	`<t:FieldURI FieldURI="message:ToRecipients"/><t:FieldURI FieldURI="message:CcRecipients"/>` +
 	`<t:FieldURI FieldURI="message:BccRecipients"/><t:FieldURI FieldURI="message:ReplyTo"/>` +
-	`<t:FieldURI FieldURI="message:InternetMessageId"/><t:FieldURI FieldURI="message:InReplyTo"/>` +
+	`<t:FieldURI FieldURI="message:InternetMessageId"/><t:FieldURI FieldURI="item:InReplyTo"/>` +
 	`<t:FieldURI FieldURI="message:References"/>`
 
 // GetItems — письма по id: свойства конверта или MIME целиком. Письма,

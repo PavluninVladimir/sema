@@ -236,6 +236,12 @@ func (e *Engine) crystallize(ctx context.Context) int {
 				areas = append(areas, a)
 			}
 		}
+		if len(areas) == 0 {
+			// Область могла быть удалена или переведена в режим «не запоминать».
+			// Ни сводку, ни её части нельзя передавать модели.
+			_ = e.store.SetSessionCrystal(s.ID, -1)
+			continue
+		}
 		prompt := "You distill an agent session into durable memory. Reply with JSON only:\n" +
 			`{"area": "<one of areas>", "crystal": "<60-150 tokens, Russian, what was done and concluded>", ` +
 			`"facts": [{"area": "<area>", "text": "<lasting fact, Russian, one sentence>"}], ` +

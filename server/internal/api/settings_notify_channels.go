@@ -336,7 +336,25 @@ func (s *Server) buildNotifyChannels(doc *Document, add func(Component)) {
 	subs, _ := st.PushSubscriptions()
 	rows := make([]Component, 0, len(chans))
 	for _, c := range chans {
-		rows = append(rows, s.channelRow(c, len(subs)))
+		row := s.channelRow(c, len(subs))
+		if doc.desk {
+			for i := range row.Children[0].Fields {
+				f := &row.Children[0].Fields[i]
+				if f.Name == "sources" {
+					f.Options = withoutServerSource(f.Options)
+					f.Value = strings.Join(withoutServerSource(sourcesChosen(c.Sources)), ",")
+					f.Hint = "Выберите, какие уведомления получать."
+				}
+			}
+			if c.Sources != "" {
+				desc := strings.Join(withoutServerSource(sourcesChosen(c.Sources)), ", ")
+				if desc == "" {
+					desc = "нет выбранных источников Desk"
+				}
+				row.Caption = strings.Replace(row.Caption, sourcesWords(c.Sources), "источники: "+desc, 1)
+			}
+		}
+		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
 		empty := emptyState("Каналов доставки нет",
@@ -403,6 +421,14 @@ func (s *Server) saveNotifyChannel(req actionRequest) (string, error) {
 		c.MinLevel = levelFromOption(v)
 	}
 	if chosen, present := checkedParams(req.Params, "sources", notifySourceOptions()); present {
+		if req.desk {
+			chosen = withoutServerSource(chosen)
+			for _, name := range sourcesChosen(c.Sources) {
+				if name == "Серверы" {
+					chosen = append(chosen, name)
+				}
+			}
+		}
 		sources, err := sourcesFromChoice(chosen)
 		if err != nil {
 			return "", err

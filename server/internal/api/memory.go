@@ -119,6 +119,16 @@ func (s *Server) buildMemoryScreen(doc *Document, screen, filter string, limit i
 // три нажатия и ни одного намёка, что они есть. Это не действия, а виды
 // той же памяти, и место им рядом с «Записями».
 func memoryTabs(doc *Document, active, areas string) {
+	if doc.deskLive {
+		setSubtabs(doc, "memory", active, []innerTab{
+			{ID: "", Name: "Записи"},
+			{ID: "sessions", Name: "Сессии", Addr: "memory:sessions"},
+			{ID: "graph", Name: "Граф", Addr: "memory:graph"},
+			{ID: "log", Name: "Журнал", Addr: "memory:log"},
+			{ID: "guardrails", Name: "Guardrails"},
+		})
+		return
+	}
 	setSubtabs(doc, "memory", active, []innerTab{
 		{ID: "", Name: "Записи"},
 		{ID: "areas", Name: "Области и доступ", Count: areas},
@@ -136,6 +146,12 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	st := s.eng.Store()
 	doc.Heading = "Память"
 	doc.Subheading = "одна на Сёму, его модули и агентов; область — граница доступа, а не склад"
+	if doc.deskLive {
+		doc.Subheading = ""
+		if tab == "areas" || tab == "guardrails" || strings.HasPrefix(tab, "connection:") {
+			return s.deskGuardrails(doc, tab)
+		}
+	}
 	doc.Layout = "wide"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 
@@ -378,11 +394,16 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 	}
 
 	// ---- уроки и факты ----
-	doc.Filters = []Filter{{ID: "", Title: fmt.Sprintf("все · %d", byKind[store.MemLesson]+byKind[store.MemFact]+byKind[store.MemCrystal])}}
-	for _, a := range areas {
-		doc.Filters = append(doc.Filters, Filter{ID: a.Name, Title: fmt.Sprintf("%s · %d", a.Name, byArea[a.Name])})
+	if !doc.deskLive {
+		doc.Filters = []Filter{{ID: "", Title: fmt.Sprintf("все · %d", byKind[store.MemLesson]+byKind[store.MemFact]+byKind[store.MemCrystal])}}
+		for _, a := range areas {
+			doc.Filters = append(doc.Filters, Filter{ID: a.Name, Title: fmt.Sprintf("%s · %d", a.Name, byArea[a.Name])})
+		}
+		doc.ActiveFilter = filterArea
+
+	} else if filterArea != "" {
+		doc.Components = append([]Component{backCrumb("memory", "Все записи", filterArea)}, doc.Components...)
 	}
-	doc.ActiveFilter = filterArea
 	// записи памяти длинные, а экран обновляется раз в пять секунд:
 	// показываем свежие, остальные — по кнопке
 	// пятнадцать: у записи текст, факты, две кнопки с подтверждениями и

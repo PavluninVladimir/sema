@@ -207,6 +207,15 @@ type Engine struct {
 }
 
 func New(conf *config.Config, st *store.Store) (*Engine, error) {
+	return startEngine(conf, st, false)
+}
+
+// NewDesk запускает встроенный сервер без установки дополнительных пакетов.
+func NewDesk(conf *config.Config, st *store.Store) (*Engine, error) {
+	return startEngine(conf, st, true)
+}
+
+func startEngine(conf *config.Config, st *store.Store, desk bool) (*Engine, error) {
 	providers := map[string]llm.Provider{}
 	for name, pc := range conf.LLM.Providers {
 		p, err := llm.Build(name, pc)
@@ -299,10 +308,16 @@ func New(conf *config.Config, st *store.Store) (*Engine, error) {
 	e.loadUserModels()
 	e.reconcilePriceNotices()
 	e.ensureSelfModule() // встроенный модуль «Сёма» с общей инструкцией
-	e.ensureMemorySeed() // области, маски секретов, типы графа, потребитель «Сёма-чат»
+	e.ensureMemorySeed() // маски секретов, типы графа, потребитель «Сёма-чат»
 	e.MergeNestedConsumers()
-	e.loadBuiltinModules() // модули из образа: новые выключены, изменившиеся обновлены
-	e.loadBuiltinSkills()  // скиллы из образа: новые включены, изменившиеся обновлены, если человек не правил
+	if desk {
+		if err := e.removeDeskDefaults(); err != nil {
+			log.Printf("Сохранены прежние инструкции Desk: %v", err)
+		}
+	} else {
+		e.loadBuiltinModules()
+		e.loadBuiltinSkills()
+	}
 	e.ApplyTimezone(e.store.Setting("app.timezone", ""))
 	e.VerifyToggles()           // настройка «включено» без включённой задачи = копии нет
 	e.MigrateAccountPasswords() // пароли ящиков из настройки в хранилище секретов
@@ -335,7 +350,9 @@ func New(conf *config.Config, st *store.Store) (*Engine, error) {
 			}
 		}
 	}
-	e.ensureRuleSets() // наборы правил «Linux» и «RouterOS» для серверов без правил
+	if !desk {
+		e.ensureRuleSets()
+	}
 	if conf.Mail.Auth == "gmail" {
 		oauth := &google.OAuth{
 			ClientID:     conf.Mail.Google.ClientID,

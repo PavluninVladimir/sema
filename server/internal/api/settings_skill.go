@@ -83,7 +83,7 @@ func (s *Server) buildSkill(doc *Document, name string) error {
 		Fields: []Field{
 			{Type: "text", Name: "title", Label: "Название", Value: k.Title},
 			{Type: "text", Name: "group", Label: "Блок", Value: k.Group},
-			{Type: "text", Name: "keywords", Label: "Слова-приметы", Hint: "через запятую; для «Администрирование» ещё и имена серверов", Value: k.Keywords},
+			{Type: "text", Name: "keywords", Label: "Слова-приметы", Hint: skillKeywordsHint(doc), Value: k.Keywords},
 			{Type: "text", Name: "when", Label: "Когда применять", Hint: "одна строка для описи в промпте", Value: k.When},
 			{Type: "code", Name: "text", Label: "Текст", Hint: hint, Value: k.Text},
 		},
@@ -203,7 +203,18 @@ func (s *Server) buildSkill(doc *Document, name string) error {
 // buildSkillNew — «Добавить скилл»: свой экран, а не форма под списком из тридцати
 // строк. Имя, название, блок, приметы, «когда» и текст; что вписано — то и уйдёт в
 // `add_skill` (имена полей прежние).
+func skillKeywordsHint(doc *Document) string {
+	if doc.desk {
+		return "Перечислите слова через запятую"
+	}
+	return "через запятую; для «Администрирование» ещё и имена серверов"
+}
+
 func (s *Server) buildSkillNew(doc *Document) error {
+	group := "Администрирование"
+	if doc.desk {
+		group = "Мои скиллы"
+	}
 	doc.Heading = "Добавить скилл"
 	doc.Subheading = "Инструкция Сёме на русском: когда её применять и что делать. Ключи и пароли в текст не сохраняются"
 	doc.Layout = "read"
@@ -213,8 +224,8 @@ func (s *Server) buildSkillNew(doc *Document) error {
 			Fields: []Field{
 				{Type: "text", Name: "name", Label: "Имя", Hint: "латиница и дефис: backups; «new» занято"},
 				{Type: "text", Name: "title", Label: "Название", Hint: "например Резервные копии"},
-				{Type: "text", Name: "group", Label: "Блок", Value: "Администрирование"},
-				{Type: "text", Name: "keywords", Label: "Слова-приметы", Hint: "через запятую; для «Администрирование» ещё и имена серверов"},
+				{Type: "text", Name: "group", Label: "Блок", Value: group},
+				{Type: "text", Name: "keywords", Label: "Слова-приметы", Hint: skillKeywordsHint(doc)},
 				{Type: "text", Name: "when", Label: "Когда применять", Hint: "одна строка для описи в промпте"},
 				{Type: "code", Name: "text", Label: "Текст", Hint: "инструкция на русском, markdown"},
 			},

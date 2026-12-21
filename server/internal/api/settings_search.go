@@ -18,6 +18,7 @@ package api
 // кириллицей не дружит, и поиск живёт в памяти.
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -230,6 +231,11 @@ func (s *Server) searchBlocks(doc *Document, req string, limit int) []Component 
 	sections := s.foundInSettings(doc.sections, req, doc.guest)
 	idx := s.settingsIndex()
 	entities, settings := idx.find(words, doc.guest)
+	if doc.desk {
+		hidden := func(e *indexEntry) bool { return e.Section == serversScreen || baseScreen(e.Addr) == serversScreen }
+		entities = slices.DeleteFunc(entities, hidden)
+		settings = slices.DeleteFunc(settings, hidden)
+	}
 
 	var out []Component
 	if idx == nil {

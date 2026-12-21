@@ -14,7 +14,7 @@ import (
 // берётся ближайшая заведённая: принцип про `internal/` не едет к каждому
 // файлу сервера, если у `internal/api` есть свой.
 func TestPlacesKnowledgeOrderAndNearestDir(t *testing.T) {
-	e, st := newTestEngine(t, "тест", nil)
+	e, st := newMemoryTestEngine(t, "тест", nil)
 	o := Origin{Consumer: e.ChatConsumer()}
 	remember := func(text string, pl store.Place) {
 		t.Helper()
@@ -75,7 +75,7 @@ func TestPlacesKnowledgeOrderAndNearestDir(t *testing.T) {
 
 // Предел и строка «ещё N» держатся и при списке мест.
 func TestPlacesAttachLimitNamesRest(t *testing.T) {
-	e, st := newTestEngine(t, "тест", nil)
+	e, st := newMemoryTestEngine(t, "тест", nil)
 	if err := st.SetSetting("code.knowledge_chars", "300"); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestPlacesAttachLimitNamesRest(t *testing.T) {
 // заголовке — новая версия с supersedes, заголовок исчез — «устарело», а
 // снятое человеком не заводится снова при том же отпечатке.
 func TestAcceptPrinciplesVersionsVanishAndBlock(t *testing.T) {
-	e, st := newTestEngine(t, "тест", nil)
+	e, st := newMemoryTestEngine(t, "тест", nil)
 	o := e.ExternalOrigin("Claude Code", "/Users/x/repo/sema")
 	if err := st.SetConsumerAreas(o.Consumer.ID, []string{"код"}); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestAcceptPrinciplesVersionsVanishAndBlock(t *testing.T) {
 // переехать», знание остаётся и по-прежнему находится; протухшая по
 // сроку привязка снимается, а запись живёт.
 func TestRenamedDirMarkedNotLost(t *testing.T) {
-	e, st := newTestEngine(t, "тест", nil)
+	e, st := newMemoryTestEngine(t, "тест", nil)
 	m, err := e.Remember(nil, Origin{Consumer: e.ChatConsumer()}, MemoryRecord{
 		Kind: store.MemFact, Area: "код", Text: "клиент не знает предметной области",
 		Place: &store.Place{Repo: "server", Dir: "internal/web", Source: "урок из работы"},

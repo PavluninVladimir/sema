@@ -82,6 +82,10 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 		mailClientScreen+"folders~"+clientPosition(engine.MailPosition{Account: pos.Account}), "Папки", pos.Folder))
 	validity, entries, err := s.eng.ClientFolder(account, limit)
 	if err != nil {
+		if doc.deskLive {
+			deskFolderFailure(doc, "folder~"+code, "Не удалось открыть папку", err)
+			return nil
+		}
 		return err
 	}
 	doc.rows = len(entries)
@@ -114,6 +118,12 @@ func clientMailState(entry mail.FolderEntry, now time.Time) string {
 func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition, code, parent string) error {
 	entry, err := s.eng.ClientFolderMessage(pos, true, false)
 	if err != nil {
+		if doc.deskLive {
+			doc.ActiveTab, doc.Heading = mailClientScreen+"folder~"+parent, "Письмо"
+			doc.Components = append(doc.Components, backCrumb(doc.ActiveTab, pos.Folder, doc.Heading))
+			deskFolderFailure(doc, "letter~"+code, "Не удалось открыть письмо", err)
+			return nil
+		}
 		return err
 	}
 	doc.Heading = subjectOr(entry.Subject)

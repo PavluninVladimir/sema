@@ -54,6 +54,12 @@ func (s *Server) buildSkillsSection(doc *Document) error {
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 	eng := s.eng
 	skills := eng.Skills()
+	if doc.desk && len(skills) == 0 {
+		doc.Subheading = "Здесь будут ваши инструкции и скиллы подключённых модулей."
+		doc.ToolbarActions = []Action{{Action: "$goto", Target: entityAddr(skillsScreen, skillsNew, ""), Label: "Добавить скилл", Style: "primary"}}
+		doc.Components = []Component{emptyState("Нет установленных скиллов", "Добавьте инструкцию, когда она понадобится.", "doc.text")}
+		return nil
+	}
 	enabled := 0
 	for _, k := range skills {
 		if k.Enabled {
@@ -98,6 +104,9 @@ func (s *Server) buildSkillsSection(doc *Document) error {
 		add(Component{Type: "section", Title: "Скиллы", Children: []Component{empty}})
 	}
 
+	if doc.desk {
+		return nil
+	}
 	add(Component{Type: "section", ID: "skills-how", Title: "Как это устроено", Collapsed: true, Children: []Component{{Type: "text", Style: "secondary",
 		Text: fmt.Sprintf("В чат скилл попадает по словам-приметам (и по именам серверов для блока «Администрирование») или закреплением за чатом; "+
 			"модуль берёт его через sema.skill('имя'). Опись включённых идёт в запрос всегда, полный текст — по приметам в вопросе и в пределе до %d токенов. "+

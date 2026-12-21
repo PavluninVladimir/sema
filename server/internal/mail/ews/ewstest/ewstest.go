@@ -414,6 +414,11 @@ func (s *Server) dispatch(op string, attrs map[string]string, inner []byte) stri
 	case "SyncFolderItems":
 		return s.syncItems(op, b)
 	case "GetItem":
+		for _, prop := range b.Shape.Props {
+			if prop.Field == "message:InReplyTo" {
+				return errMsg(op, "ErrorInvalidRequest", "The request is invalid.")
+			}
+		}
 		var out strings.Builder
 		mime := strings.EqualFold(b.Shape.MIME, "true")
 		for _, r := range b.ItemIds.IDs {

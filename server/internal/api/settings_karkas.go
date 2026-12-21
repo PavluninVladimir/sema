@@ -5,6 +5,7 @@ package api
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -145,6 +146,9 @@ type sectionMark struct {
 func (s *Server) sectionIndex(doc *Document) map[string]settingsSection {
 	if doc.sections == nil {
 		doc.sections = s.allSections()
+		if doc.desk {
+			doc.sections = slices.DeleteFunc(doc.sections, func(sec settingsSection) bool { return sec.Screen == serversScreen })
+		}
 	}
 	idx := make(map[string]settingsSection, len(doc.sections))
 	for _, section := range doc.sections {

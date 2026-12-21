@@ -63,6 +63,17 @@ func (e *Engine) handleSessionFold(ctx context.Context, w *store.WorkItem) error
 	if err != nil {
 		return nil // сессии больше нет — сворачивать нечего
 	}
+	consumer, err := e.store.MemoryConsumerByID(s.ConsumerID)
+	if err != nil {
+		return err
+	}
+	if consumer == nil || len(consumer.Areas) == 0 {
+		return nil
+	}
+	area := consumer.Areas[0]
+	if a, ok := e.store.MemoryArea(area); !ok || a.Forget {
+		return nil
+	}
 	runes := []rune(s.Summary)
 	if len(runes) < e.SummaryFoldAt() {
 		return nil // успели закрыть или свернуть раньше
@@ -100,8 +111,7 @@ func (e *Engine) handleSessionFold(ctx context.Context, w *store.WorkItem) error
 			return err
 		}
 	}
-	consumer, cerr := e.store.MemoryConsumerByID(s.ConsumerID)
-	if cerr == nil && consumer != nil {
+	{
 		o := Origin{Consumer: consumer, SessionID: sid}
 		remaining := []rune(short)
 		// Проверяем ответ целиком перед разбиением: граница могла бы
@@ -111,7 +121,7 @@ func (e *Engine) handleSessionFold(ctx context.Context, w *store.WorkItem) error
 				return fmt.Errorf("свёртка похожа на секрет (%s) и не сохраняется", mask)
 			}
 		}
-		area, model := firstArea(consumer.Areas), e.Role(RoleMemory).Model
+		model := e.Role(RoleMemory).Model
 		for len(remaining) > 0 {
 			end := min(limit, len(remaining))
 			if end < len(remaining) {
@@ -159,14 +169,6 @@ func (e *Engine) sessionHasMemory(sid int64, text string) bool {
 		}
 	}
 	return false
-}
-
-// firstArea — куда класть свёртку: первая выданная область потребителя.
-func firstArea(areas []string) string {
-	if len(areas) > 0 {
-		return areas[0]
-	}
-	return "код"
 }
 
 // adoptOrphanSessions пристраивает сессии, чей потребитель пропал. Такая

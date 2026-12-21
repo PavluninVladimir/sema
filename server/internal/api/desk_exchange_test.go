@@ -30,6 +30,10 @@ func demoExchange(t *testing.T, day time.Time) (*store.Account, *atomic.Int32, *
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(raw))
+		if denied.Load() && bytes.Contains(raw, []byte("<m:GetItem>")) {
+			fmt.Fprint(w, `<Envelope><Body><GetItemResponse><ResponseMessages><GetItemResponseMessage ResponseClass="Error"><MessageText>The request is invalid.</MessageText><ResponseCode>ErrorInvalidRequest</ResponseCode></GetItemResponseMessage></ResponseMessages></GetItemResponse></Body></Envelope>`)
+			return
+		}
 		if !bytes.Contains(raw, []byte("<m:FindItem ")) {
 			mail.Config.Handler.ServeHTTP(w, r)
 			return
@@ -147,6 +151,13 @@ func TestDeskExchangeCalendarAndFolders(t *testing.T) {
 		t.Fatal("no nested folder in sidebar")
 	}
 	d = read(folder)
+	failure := d.Components[len(d.Components)-1]
+	if failure.Title != "Не удалось открыть папку" || !strings.Contains(failure.Caption, "Exchange отклонил запрос") ||
+		strings.Contains(failure.Caption, "ErrorInvalidRequest") || len(failure.Actions) != 1 || failure.Actions[0].Target != folder {
+		t.Fatalf("missing recovery: %+v", failure)
+	}
+	denied.Store(false)
+	d = read(failure.Actions[0].Target)
 	raw, _ := json.Marshal(d.Components)
 	if !strings.Contains(string(raw), "Документы по проекту") || d.ActiveTab != folder {
 		t.Fatalf("letter missing: %.950s", raw)

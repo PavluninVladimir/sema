@@ -117,3 +117,17 @@ func deskFolderTarget(doc *Document, screen string) {
 		doc.Components[0] = backCrumb(deskFoldersPage, "Папки", doc.Heading)
 	}
 }
+
+func deskFolderFailure(doc *Document, page, title string, err error) {
+	detail := deskReadProblem(err)
+	// IMAP-переходник возвращает коды EWS в тексте статуса.
+	switch {
+	case strings.Contains(err.Error(), "ErrorInvalidRequest"):
+		detail = "Exchange отклонил запрос. Повторите попытку или выберите другую папку."
+	case strings.Contains(err.Error(), "ErrorAccessDenied"):
+		detail = "Нет доступа к этой папке. Проверьте права в почтовом ящике."
+	}
+	retry := mailClientLink(page, "Повторить")
+	retry.Style = "primary"
+	doc.Components = append(doc.Components, Component{Type: "row", Level: LevelWarn, Title: title, Caption: detail, Actions: []Action{retry}})
+}

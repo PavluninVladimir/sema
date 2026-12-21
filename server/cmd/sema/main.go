@@ -169,7 +169,11 @@ func main() {
 		return
 	}
 
-	eng, err := engine.New(conf, st)
+	startEngine := engine.New
+	if deskToken != "" {
+		startEngine = engine.NewDesk
+	}
+	eng, err := startEngine(conf, st)
 	if err != nil {
 		log.Fatalf("engine: %v", err)
 	}
