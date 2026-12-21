@@ -661,23 +661,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 
 	if viewer.desk {
-		for i := range doc.Screens {
-			if doc.Screens[i].ID == "inbox" {
-				doc.Screens[i].NoSelf = false
-				doc.Screens[i].Open = screenName == "inbox" || strings.HasPrefix(screenName, mailClientScreen)
-				doc.Screens[i].Badge = ""
-				for j := range doc.Screens[i].Children {
-					doc.Screens[i].Children[j].Badge = ""
-				}
-			}
-			if doc.Screens[i].ID == "tasks" {
-				doc.Screens[i].ID, doc.Screens[i].Title = personalScreen, "Трекер"
-				doc.Screens[i].Group, doc.Screens[i].Icon = "", "list-checks"
-			}
-			if doc.Screens[i].ID == "scripts" {
-				doc.Screens[i].Group = "Сёма сам"
-			}
-		}
+		doc.Screens = deskMenu(doc.Screens)
 	}
 	// нижняя полоса телефона и чей это Сёма — в шапку меню
 	doc.PhoneTabs = barTabs(doc.Screens, md.phoneTabs, screen)
@@ -810,7 +794,8 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	case screenName == "tasks":
 		err = s.buildTasks(doc, limit)
 		if viewer.desk {
-			taskViews(doc, "tasks")
+			doc.Active, doc.Heading = "tasks", "Задачи Сёмы"
+			doc.Subheading = "Задания, которые Сёма выполняет автоматически по расписанию."
 		}
 	case screenName == "categories":
 		// категории трат переехали в модуль «Чеки» 3 сентября 2026, а

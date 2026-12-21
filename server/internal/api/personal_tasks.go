@@ -19,7 +19,7 @@ func isPersonalScreen(screen string) bool {
 
 func taskViews(doc *Document, active string) {
 	doc.Active = personalScreen
-	doc.Tabs = []Filter{{ID: personalScreen, Title: "Открытые"}, {ID: personalScreen + "~working", Title: "В работе"}, {ID: personalScreen + "~done", Title: "Выполненные"}, {ID: "tasks", Title: "Расписание"}}
+	doc.Tabs = []Filter{{ID: personalScreen, Title: "Открытые"}, {ID: personalScreen + "~working", Title: "В работе"}, {ID: personalScreen + "~done", Title: "Выполненные"}}
 	doc.ActiveTab = active
 }
 
@@ -98,9 +98,7 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 	taskViews(doc, screen)
 	doc.Heading = "Трекер"
 	for i := range doc.Tabs {
-		if doc.Tabs[i].ID != "tasks" {
-			doc.Tabs[i].ID += suffix
-		}
+		doc.Tabs[i].ID += suffix
 	}
 	doc.PanelTitle = "Проекты"
 	doc.ActivePanel = screen

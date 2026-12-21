@@ -44,7 +44,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	}
 	doc.ActiveTab = inbox
 	doc.Active = inbox
-	doc.Tabs = []Filter{{ID: inbox, Title: "Входящие"}, {ID: mailClientScreen + "folders", Title: "Папки"}, {ID: mailClientScreen + "drafts", Title: "Черновики"}, {ID: mailClientScreen + "sent", Title: "Отправленные"}}
+	doc.Tabs = append([]Filter{{ID: inbox, Title: "Входящие"}}, deskFolderTabs()...)
 	if len(s.eng.Accounts()) == 0 {
 		doc.Tabs = nil
 		doc.PanelKind, doc.PanelTitle, doc.Searchable = "", "", false
