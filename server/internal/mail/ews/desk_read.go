@@ -1,0 +1,87 @@
+package ews
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"strings"
+)
+
+// Read just the body and file descriptors. File content is opt-in.
+type DeskBody struct {
+	Type string `xml:"BodyType,attr"`
+	Text string `xml:",chardata"`
+}
+type DeskFile struct {
+	ID     idAttr `xml:"AttachmentId"`
+	Name   string `xml:"Name"`
+	Type   string `xml:"ContentType"`
+	CID    string `xml:"ContentId"`
+	Size   int64  `xml:"Size"`
+	Inline bool   `xml:"IsInline"`
+	Data   string `xml:"Content"`
+}
+type deskAttachments struct {
+	Files []DeskFile `xml:"FileAttachment"`
+	Other []struct{} `xml:"ItemAttachment"`
+}
+
+func (c *Client) DeskRead(ctx context.Context, id string) (DeskBody, []DeskFile, error) {
+	var env envelope
+	q := `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Best</t:BodyType><t:AdditionalProperties><t:FieldURI FieldURI="item:Body"/><t:FieldURI FieldURI="item:Attachments"/></t:AdditionalProperties></m:ItemShape><m:ItemIds>` + itemIDsXML([]string{id}) + `</m:ItemIds></m:GetItem>`
+	if err := c.call(ctx, q, &env); err != nil {
+		return DeskBody{}, nil, err
+	}
+	for _, m := range env.Body.Resp.Messages.List {
+		if err := m.err(); err != nil {
+			return DeskBody{}, nil, err
+		}
+		for _, it := range m.Items.List {
+			if it.ID.ID == id && len(it.Attachments.Other) == 0 {
+				return it.Body, it.Attachments.Files, nil
+			}
+		}
+	}
+	return DeskBody{}, nil, nil
+}
+func (c *Client) DeskFiles(ctx context.Context, ids []string, budget int) (map[string][]byte, error) {
+	wanted := map[string]bool{}
+	var q strings.Builder
+	q.WriteString(`<m:GetAttachment><m:AttachmentIds>`)
+	for _, id := range ids {
+		if id != "" && !wanted[id] {
+			wanted[id] = true
+			q.WriteString(`<t:AttachmentId Id="` + esc(id) + `"/>`)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil, nil
+	}
+	q.WriteString(`</m:AttachmentIds></m:GetAttachment>`)
+	var env envelope
+	if err := c.call(ctx, q.String(), &env); err != nil {
+		return nil, err
+	}
+	out := map[string][]byte{}
+	for _, msg := range env.Body.Resp.Messages.List {
+		if err := msg.err(); err != nil {
+			return nil, err
+		}
+		for _, f := range msg.Attachments.Files {
+			if !wanted[f.ID.ID] {
+				continue
+			}
+			encoded := strings.Join(strings.Fields(f.Data), "")
+			if len(encoded) > base64.StdEncoding.EncodedLen(budget) {
+				return nil, fmt.Errorf("вложение слишком большое")
+			}
+			data, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil || len(data) > budget {
+				return nil, fmt.Errorf("не удалось прочитать вложение")
+			}
+			budget -= len(data)
+			out[f.ID.ID] = data
+		}
+	}
+	return out, nil
+}

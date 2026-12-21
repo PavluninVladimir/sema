@@ -102,6 +102,39 @@ func TestClientFoldersIMAP(t *testing.T) {
 			t.Fatalf("server data missing. folder=%t counts=%t", found, counted)
 		}
 	})
+	t.Run("Desk reads HTML without downloading files or setting Seen", func(t *testing.T) {
+		const raw = "From: sender@example.test\r\nTo: to@example.test\r\nMessage-ID: <desk@test>\r\nSubject: Mixed\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=test\r\n\r\n" +
+			"--test\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<b>Hello</b><img src=\"cid:logo@test\">\r\n" +
+			"--test\r\nContent-Type: image/png; name=logo.png\r\nContent-ID: <logo@test>\r\nContent-Disposition: inline; filename=logo.png\r\n\r\nbadimage\r\n" +
+			"--test\r\nContent-Type: text/plain; name=notes.txt\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nMUST_NOT_FETCH\r\n--test--\r\n"
+		cmd := s.c.Append("Archive", int64(len(raw)), nil)
+		if _, err := fmt.Fprint(cmd, raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Close(); err != nil {
+			t.Fatal(err)
+		}
+		info, err := cmd.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		debug.mu.Lock()
+		start := debug.buf.Len()
+		debug.mu.Unlock()
+		msg, err := s.DeskOpen("Archive", uint32(info.UID), info.UIDValidity)
+		if err != nil || !strings.Contains(msg.Body.HTML, "<b>Hello</b>") || !strings.Contains(msg.Body.Text, "Hello") || len(msg.Parts) != 2 || !msg.Parts[0].Inline || msg.Parts[1].Name != "notes.txt" || msg.Parts[1].Inline || len(msg.Pictures) != 0 {
+			t.Fatalf("%+v %v", msg, err)
+		}
+		_, entries, err := s.FolderEntries("Archive", 5)
+		if err != nil || len(entries) != 1 || entries[0].Seen {
+			t.Fatal(err, entries)
+		}
+		debug.mu.Lock()
+		defer debug.mu.Unlock()
+		if strings.Contains(debug.buf.String()[start:], "MUST_NOT_FETCH") {
+			t.Fatal("downloaded attachment on open")
+		}
+	})
 	validity, entries, err := s.FolderEntries("INBOX", 50)
 	if err != nil || len(entries) != 2 || entries[0].UID <= entries[1].UID {
 		t.Fatalf("письма: %+v, %v", entries, err)

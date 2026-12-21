@@ -108,7 +108,8 @@ type soapFault struct {
 }
 
 type respMsg struct {
-	SubscriptionID string `xml:"SubscriptionId"`
+	Attachments    deskAttachments `xml:"Attachments"`
+	SubscriptionID string          `xml:"SubscriptionId"`
 	XMLName        xml.Name
 	Class          string     `xml:"ResponseClass,attr"`
 	Code           string     `xml:"ResponseCode"`
@@ -173,25 +174,27 @@ type rawChange struct {
 }
 
 type rawItem struct {
-	XMLName    xml.Name
-	ID         idAttr      `xml:"ItemId"`
-	MIME       string      `xml:"MimeContent"`
-	Subject    string      `xml:"Subject"`
-	Received   string      `xml:"DateTimeReceived"`
-	Sent       string      `xml:"DateTimeSent"`
-	Size       int64       `xml:"Size"`
-	IsDraft    string      `xml:"IsDraft"`
-	IsRead     string      `xml:"IsRead"`
-	MessageID  string      `xml:"InternetMessageId"`
-	InReplyTo  string      `xml:"InReplyTo"`
-	References string      `xml:"References"`
-	From       mailboxList `xml:"From"`
-	Sender     mailboxList `xml:"Sender"`
-	To         mailboxList `xml:"ToRecipients"`
-	Cc         mailboxList `xml:"CcRecipients"`
-	Bcc        mailboxList `xml:"BccRecipients"`
-	ReplyTo    mailboxList `xml:"ReplyTo"`
-	Extended   []struct {
+	Body        DeskBody        `xml:"Body"`
+	Attachments deskAttachments `xml:"Attachments"`
+	XMLName     xml.Name
+	ID          idAttr      `xml:"ItemId"`
+	MIME        string      `xml:"MimeContent"`
+	Subject     string      `xml:"Subject"`
+	Received    string      `xml:"DateTimeReceived"`
+	Sent        string      `xml:"DateTimeSent"`
+	Size        int64       `xml:"Size"`
+	IsDraft     string      `xml:"IsDraft"`
+	IsRead      string      `xml:"IsRead"`
+	MessageID   string      `xml:"InternetMessageId"`
+	InReplyTo   string      `xml:"InReplyTo"`
+	References  string      `xml:"References"`
+	From        mailboxList `xml:"From"`
+	Sender      mailboxList `xml:"Sender"`
+	To          mailboxList `xml:"ToRecipients"`
+	Cc          mailboxList `xml:"CcRecipients"`
+	Bcc         mailboxList `xml:"BccRecipients"`
+	ReplyTo     mailboxList `xml:"ReplyTo"`
+	Extended    []struct {
 		Field struct {
 			Tag string `xml:"PropertyTag,attr"`
 		} `xml:"ExtendedFieldURI"`

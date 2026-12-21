@@ -8,7 +8,10 @@ import (
 )
 
 func deskBody(plain, rich, snippet, empty string) Component {
-	if html := mail.DisplayHTML(rich); html != "" {
+	return deskPictureBody(plain, rich, snippet, empty, nil)
+}
+func deskPictureBody(plain, rich, snippet, empty string, pictures map[string]string) Component {
+	if html := mail.DisplayPictures(rich, pictures); html != "" {
 		return Component{Type: "text", Style: "mail-html", Text: html}
 	}
 	body := mail.DisplayText(plain)

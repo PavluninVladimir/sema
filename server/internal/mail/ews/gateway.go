@@ -31,6 +31,7 @@ type Options struct {
 	MIMECacheBytes int64
 	// Для списка Desk достаточно имени из свойств. Полный адрес читаем при открытии.
 	HeaderPreview bool
+	PreviewID     func(uid uint32, id string)
 }
 
 type gwFolder struct {
@@ -66,6 +67,7 @@ type gateway struct {
 
 	noMessageIDInSync bool
 	headerPreview     bool
+	previewID         func(uint32, string)
 }
 
 var _ imapserver.SessionMove = (*gateway)(nil)
@@ -79,7 +81,7 @@ func newGateway(ctx context.Context, c *Client, opts Options) *gateway {
 	if max <= 0 {
 		max = 32 << 20
 	}
-	return &gateway{ctx: ctx, c: c, cache: cache, account: opts.Account, headerPreview: opts.HeaderPreview, mime: map[string][]byte{}, mimeMax: max}
+	return &gateway{ctx: ctx, c: c, cache: cache, account: opts.Account, headerPreview: opts.HeaderPreview, previewID: opts.PreviewID, mime: map[string][]byte{}, mimeMax: max}
 }
 
 // noErr — ответ NO с текстом: так ошибка доходит до клиента словами.
@@ -788,6 +790,9 @@ func (g *gateway) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 		}
 		rw := w.CreateMessage(uint32(i + 1))
 		rw.WriteUID(imap.UID(it.UID))
+		if g.headerPreview && g.previewID != nil && options.Envelope {
+			g.previewID(it.UID, it.ID)
+		}
 		if options.Flags {
 			rw.WriteFlags(s.flags(it))
 		}

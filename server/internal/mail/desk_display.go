@@ -88,7 +88,8 @@ func readable(s string) bool {
 
 // Reconstruct the document from text and a small set of structural tags.
 // No URL, CSS, event handlers or active content pass through to the renderer.
-func DisplayHTML(raw string) string {
+func DisplayHTML(raw string) string { return DisplayPictures(raw, nil) }
+func DisplayPictures(raw string, pictures map[string]string) string {
 	if strings.TrimSpace(raw) == "" || len(raw) > 1<<20 {
 		return ""
 	}
@@ -117,6 +118,15 @@ func DisplayHTML(raw string) string {
 			case "head", "script", "style", "iframe", "embed", "svg", "object", "canvas", "template", "noscript", "select", "button", "audio", "video", "textarea", "form":
 				return true
 			case "img":
+				for _, a := range n.Attr {
+					if a.Key == "src" && len(a.Val) > 4 && strings.EqualFold(a.Val[:4], "cid:") {
+						if picture := pictures[ContentID(a.Val[4:])]; strings.HasPrefix(picture, "data:image/png;base64,") && out.Len()+len(picture) < 1800<<10 {
+							out.WriteString(`<img src="` + html.EscapeString(picture) + `">`)
+							visible = true
+							return true
+						}
+					}
+				}
 				for _, a := range n.Attr {
 					if a.Key == "alt" && strings.TrimSpace(a.Val) != "" {
 						out.WriteString(html.EscapeString(a.Val))

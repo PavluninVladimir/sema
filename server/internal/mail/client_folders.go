@@ -12,6 +12,7 @@ import (
 type FolderEntry struct {
 	Fetched
 	Seen, Starred bool
+	ExchangeID    string `json:"-"`
 }
 
 type FolderMessage struct {
@@ -19,6 +20,8 @@ type FolderMessage struct {
 	Body      RichBody
 	Files     []*Attachment
 	FileNames []string
+	Parts     []DeskPart        `json:"-"`
+	Pictures  map[string]string `json:"-"`
 }
 
 func (s *Session) FolderEntries(folder string, limit int) (uint32, []FolderEntry, error) {

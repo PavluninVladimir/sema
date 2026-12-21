@@ -128,7 +128,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	actions = append(actions, calendarLink("calendar:from-mail~"+id, "В календарь"))
 	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions}, content)
 	if files := s.messageAttachments(m.ID); len(files) > 0 {
-		doc.Components = append(doc.Components, Component{Type: "section", Title: "Вложения", Children: files})
+		addDeskFiles(doc, files, nil)
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
@@ -212,10 +213,17 @@ func (e *Engine) DeskFolder(pos MailPosition, limit int) (uint32, []mail.FolderE
 	if !e.isEWS(acct) {
 		return e.ClientFolder(pos, limit)
 	}
-	sess, err := e.dialEWSMode(pos.Account, true)
+	var ids sync.Map
+	sess, err := e.dialEWSPreview(pos.Account, true, func(uid uint32, id string) { ids.Store(uid, id) })
 	if err != nil {
 		return 0, nil, err
 	}
 	defer sess.Close()
-	return sess.FolderEntries(pos.Folder, limit)
+	valid, entries, err := sess.FolderEntries(pos.Folder, limit)
+	for i := range entries {
+		if id, ok := ids.Load(entries[i].UID); ok {
+			entries[i].ExchangeID = id.(string)
+		}
+	}
+	return valid, entries, err
 }

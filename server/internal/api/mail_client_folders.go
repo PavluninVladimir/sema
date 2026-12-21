@@ -159,7 +159,7 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	}
 	if doc.deskLive {
 		doc.ActiveTab = mailClientScreen + "folder~" + parent
-		body := deskBody(entry.Body.Text, entry.Body.HTML, "", "В письме нет текста.")
+		body := deskPictureBody(entry.Body.Text, entry.Body.HTML, "", "В письме нет текста.", entry.Pictures)
 		if entry.FromName != "" && !strings.EqualFold(entry.FromName, entry.FromAddr) {
 			doc.Subheading = entry.FromName + " · " + doc.Subheading
 		}
@@ -168,10 +168,25 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 		doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
 			Detail: entry.Body.Text, Expanded: true, Expandable: true})
 	}
+	var rows []Component
 	for i, name := range entry.FileNames {
-		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: name,
-			Actions: []Action{{Action: "$open", Target: fmt.Sprintf("/api/mail-incoming/%s/files/%d", code, i),
-				Label: "Скачать"}}})
+		path := fmt.Sprintf("/api/mail-incoming/%s/files/%d", code, i)
+		caption := ""
+		if doc.deskLive && i < len(entry.Parts) {
+			f := entry.Parts[i]
+			if f.ID != "" {
+				path += "?part=" + fileToken(f.ID)
+			}
+			if f.Size > 0 {
+				caption = humanBytes(f.Size)
+			}
+		}
+		rows = append(rows, Component{Type: "row", Subtitle: name, Caption: caption, Actions: []Action{{Action: "$open", Target: path, Label: "Скачать"}}})
+	}
+	if doc.deskLive {
+		addDeskFiles(doc, rows, entry.Parts)
+	} else {
+		doc.Components = append(doc.Components, rows...)
 	}
 	if s.eng.MailboxReadOnly(pos.Account) {
 		doc.Components = append(doc.Components, Component{Type: "text", Style: "callout", Title: "Только читать.",

@@ -31,12 +31,13 @@ type deskMailValue struct {
 	stale    bool
 }
 type deskCachedMail struct {
-	value      deskMailValue
-	used, next time.Time
-	size       int
-	err        error
-	ready      chan struct{}
-	changed    bool
+	value           deskMailValue
+	used, next      time.Time
+	size            int
+	err             error
+	ready           chan struct{}
+	changed         bool
+	picturesStarted bool
 }
 type deskMailCache struct {
 	mu    sync.Mutex
@@ -51,11 +52,17 @@ const (
 
 func (v deskMailValue) weight() int {
 	n := 1024 + len(v.letter.Body.Text) + len(v.letter.Body.HTML)
+	for _, f := range v.letter.Parts {
+		n += len(f.Name) + len(f.ID) + len(f.CID) + len(f.Type) + 96
+	}
+	for _, pic := range v.letter.Pictures {
+		n += len(pic)
+	}
 	for _, file := range v.letter.FileNames {
 		n += len(file) + 16
 	}
 	add := func(m *mail.FolderEntry) {
-		n += 512 + len(m.Subject) + len(m.FromAddr) + len(m.FromName) + len(m.MessageID) + len(m.ReplyTo) + len(m.ListUnsub)
+		n += 512 + len(m.ExchangeID) + len(m.Subject) + len(m.FromAddr) + len(m.FromName) + len(m.MessageID) + len(m.ReplyTo) + len(m.ListUnsub)
 		for _, group := range [][]string{m.To, m.Cc, m.Refs, m.InReplyTo} {
 			for _, s := range group {
 				n += 16 + len(s)
@@ -202,6 +209,7 @@ func (c *deskMailCache) fetch(k deskMailKey, row *deskCachedMail, load func() (d
 			return
 		}
 	}
+	row.picturesStarted = false
 	row.size = size
 	c.bytes += size
 }
@@ -214,7 +222,7 @@ func (s *Server) deskMailRead(key deskMailKey) (deskMailValue, error) {
 		if key.uid == 0 {
 			v.validity, v.entries, err = s.eng.DeskFolder(pos, key.limit)
 		} else {
-			v.letter, err = s.eng.ClientFolderMessage(pos, true, false)
+			v.letter, err = s.eng.DeskReadLetter(pos, s.deskData.mail.preview(key))
 		}
 		return v, err
 	})
@@ -224,7 +232,11 @@ func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (de
 	if doc.deskSource.name == "" || doc.deskSource.name != pos.Account {
 		return deskMailValue{}, fmt.Errorf("Ящик недоступен")
 	}
-	value, err := s.deskMailRead(deskMailKey{doc.deskSource, pos.Folder, pos.Validity, pos.UID, limit})
+	key := deskMailKey{doc.deskSource, pos.Folder, pos.Validity, pos.UID, limit}
+	value, err := s.deskMailRead(key)
+	if err == nil && pos.UID != 0 {
+		s.deskPictures(key, value.letter)
+	}
 	if value.stale {
 		doc.Notice = &Notice{Text: "Нет связи с ящиком. Показаны данные на " + value.loaded.Local().Format("02.01 15:04")}
 	}
