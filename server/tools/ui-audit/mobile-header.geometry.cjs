@@ -2,6 +2,7 @@
 
 const {test, expect} = require('@playwright/test');
 
+// Нужны тестовые письма 5 и 6 и сводка загруженных файлов из seedCapture.
 async function openScreen(page, screen) {
   await page.goto('/#screen='+encodeURIComponent(screen));
   const root = page.locator('#screen[data-screen="'+screen+'"]');
