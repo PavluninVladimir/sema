@@ -79,9 +79,19 @@ func (s *Server) buildProviderNew(doc *Document) error {
 	if known && p.Hint != "" {
 		hint = p.Hint
 	}
+	var ids, labels []string
+	for _, entry := range s.eng.Providers() {
+		ids = append(ids, entry.Name)
+		label := entry.Label
+		if label == "" {
+			label = entry.Name
+		}
+		labels = append(labels, label)
+	}
 	add(Component{Type: "form", ID: "connect", Style: formRows, Fields: []Field{
 		{Type: "picker", Name: "provider", Label: "Провайдер", Hint: hint,
-			Value: cat.Provider, Options: s.eng.ProviderNamesList()},
+			Value: cat.Provider, Options: ids, OptionLabels: labels},
+		{Type: "text", Name: "provider_label", Label: "Название провайдера", Hint: "Для своего адреса, например oMLX. Если оставить пустым, останется текущее название или адрес."},
 		{Type: "text", Name: "base_url", Label: "Адрес API", Hint: "Для «Свой адрес» укажите базовый URL, например http://127.0.0.1:8000/v1"},
 		{Type: "text", Name: "custom_model", Label: "Идентификатор модели", Hint: "Для своего адреса без списка моделей. Оставьте пустым, чтобы загрузить список."},
 		{Type: "secure", Name: "key", Label: "Ключ",

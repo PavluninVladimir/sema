@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
@@ -36,6 +38,12 @@ func (s *Server) connectAddress(req actionRequest, key string) (string, error) {
 			return "", fmt.Errorf("это имя провайдера уже занято")
 		}
 	}
+	label := strings.TrimSpace(req.Params["provider_label"])
+	if label != "" {
+		if err := s.providerLabel(&p, label); err != nil {
+			return "", err
+		}
+	}
 	if known && key == "" {
 		key = s.eng.ProviderKey(p.Name)
 	}
@@ -59,7 +67,7 @@ func (s *Server) connectAddress(req actionRequest, key string) (string, error) {
 			return "", fmt.Errorf("список пуст. Укажите идентификатор модели")
 		}
 	}
-	if !known {
+	if !known || label != "" {
 		if err = s.eng.AddProvider(p); err != nil {
 			return "", err
 		}
@@ -68,4 +76,32 @@ func (s *Server) connectAddress(req actionRequest, key string) (string, error) {
 		return "", err
 	}
 	return providerAddr(p.Name, providerTabKey), nil
+}
+
+func (s *Server) providerLabel(p *engine.ProviderConf, raw string) error {
+	label := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(label) > 80 || strings.IndexFunc(label, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
+		return fmt.Errorf("укажите название до 80 символов в одну строку")
+	}
+	if label != "" {
+		for _, other := range s.eng.Providers() {
+			if other.Name != p.Name && (strings.EqualFold(other.Name, label) || strings.EqualFold(other.Label, label)) {
+				return fmt.Errorf("это название уже занято другим провайдером")
+			}
+		}
+	}
+	p.Label = label
+	return nil
+}
+
+func (s *Server) setProviderLabel(id, raw string) error {
+	p, ok := s.eng.Provider(id)
+	if !ok || p.BaseURL == "" {
+		return fmt.Errorf("провайдер не найден")
+	}
+	if err := s.providerLabel(&p, raw); err != nil {
+		return err
+	}
+	// Keep the secret and every model bound to the existing provider ID.
+	return s.eng.AddProvider(p)
 }

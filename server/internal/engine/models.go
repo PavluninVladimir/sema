@@ -240,7 +240,7 @@ func (e *Engine) Models() []Model {
 		if extra := modelAbilities(c); extra != "" {
 			m.Meta += " · " + extra
 		}
-		if m.NeedsKey && !m.HasKey && e.ModelIsCloud(c.Name) {
+		if m.NeedsKey && !m.HasKey && e.ModelIsCloud(c.Name) && providerRequiresKey(catalog, provider) {
 			m.Problem = "нет ключа"
 		}
 		if c.Type == "cli" {

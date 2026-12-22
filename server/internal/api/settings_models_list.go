@@ -48,7 +48,7 @@ func modelMatches(c engine.ModelCard, words []string) bool {
 	if len(words) == 0 {
 		return true
 	}
-	hay := strings.ToLower(c.Name + " " + c.Model + " " + c.Group)
+	hay := strings.ToLower(c.Name + " " + c.Model + " " + c.Group + " " + c.ProviderLabel)
 	for _, w := range words {
 		if !strings.Contains(hay, w) {
 			return false
@@ -181,7 +181,7 @@ func (s *Server) modelsListTab(doc *Document, add func(Component), cards []engin
 			take = left
 		}
 		if take <= 0 {
-			hidden = append(hidden, fmt.Sprintf("%s %d", groupTitle(g.Name), len(list)))
+			hidden = append(hidden, fmt.Sprintf("%s %d", modelProviderTitle(list[0]), len(list)))
 			continue
 		}
 		rows := make([]Component, 0, take)
@@ -189,7 +189,7 @@ func (s *Server) modelsListTab(doc *Document, add func(Component), cards []engin
 			rows = append(rows, s.modelRow(c))
 		}
 		shown += take
-		title := groupTitle(g.Name) + " · " + plural(len(list), "модель", "модели", "моделей")
+		title := modelProviderTitle(list[0]) + " · " + plural(len(list), "модель", "модели", "моделей")
 		if take < len(list) {
 			title += fmt.Sprintf(" · показано %d", take)
 		}
@@ -329,4 +329,11 @@ func roleLossWarning(c engine.ModelCard) string {
 		return ""
 	}
 	return " Роли останутся без этой модели, и их работа не будет делаться, пока вы не назначите другую: " + strings.Join(lost, ", ") + "."
+}
+
+func modelProviderTitle(c engine.ModelCard) string {
+	if c.ProviderLabel != "" {
+		return c.ProviderLabel
+	}
+	return groupTitle(c.Group)
 }

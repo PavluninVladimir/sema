@@ -71,7 +71,15 @@ func foldRare(doc *Document) {
 	}
 	out := make([]Component, 0, len(rest)+1)
 	out = append(out, rest[:at]...)
-	out = append(out, rareSection(rare))
+	section := rareSection(rare)
+	if doc.desk {
+		// Desk renders nested forms directly and does not request /api/part.
+		// Keep the summary collapsed and use exactly the same fields as the web UI.
+		section.Children = rare
+		section.Lazy = ""
+		section.Deferred = false
+	}
+	out = append(out, section)
 	out = append(out, rest[at:]...)
 	doc.Components = out
 }

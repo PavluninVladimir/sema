@@ -205,6 +205,7 @@ var noteSpecs = map[string]*noteSpec{
 		AddOne: "подключён провайдер %s", DelOne: "убран провайдер %s", AddMany: "подключено %s", DelMany: "убрано %s",
 		Fields: map[string]noteField{
 			"name":         fIgnore,
+			"label":        fBare("название", 'n'),
 			"kind":         fText("вид подключения", 'm'),
 			"base_url":     fBare("адрес", 'm'),
 			"hint":         fBare("подсказка", 'f'),

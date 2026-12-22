@@ -29,10 +29,11 @@ const providersSeedNow = "7-typesafe"
 const providersMineKey = "providers.seeded"
 
 type ProviderConf struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`     // openai | anthropic | cli | perplexity | fal | typesafe
-	BaseURL string `json:"base_url"` // для cli — команда
-	Hint    string `json:"hint"`     // где взять ключ или что установить
+	Name    string `json:"name"`            // stable identifier used for credentials, actions and roles
+	Label   string `json:"label,omitempty"` // user-facing name only
+	Kind    string `json:"kind"`            // openai | anthropic | cli | perplexity | fal | typesafe
+	BaseURL string `json:"base_url"`        // для cli — команда
+	Hint    string `json:"hint"`            // где взять ключ или что установить
 	NeedKey bool   `json:"need_key"`
 	Catalog bool   `json:"catalog"` // умеет отдавать список моделей
 
@@ -82,9 +83,9 @@ var seedProviders = []ProviderConf{
 		Hint: "aistudio.google.com/apikey", NeedKey: true, Catalog: true,
 		PriceKind: PricePage, PriceURL: "https://ai.google.dev/gemini-api/docs/pricing", BalanceKind: BalanceEstimate},
 	{Name: "LM Studio (в своей сети)", Kind: "openai", BaseURL: "http://127.0.0.1:1234/v1",
-		Hint: "сервер моделей на своей машине или в своей сети · ключ не нужен · из контейнера 127.0.0.1 — это сам контейнер, укажите имя хозяина · доверие закрытому включается отдельно", Catalog: true},
+		Hint: "Укажите ключ, если в LM Studio включена авторизация. Доверие настраивается отдельно для каждой модели.", Catalog: true},
 	{Name: "Ollama (в своей сети)", Kind: "openai", BaseURL: "http://127.0.0.1:11434/v1",
-		Hint: "сервер моделей на своей машине или в своей сети · ключ не нужен · из контейнера укажите имя хозяина", Catalog: true},
+		Hint: "Укажите ключ, если доступ к Ollama защищён.", Catalog: true},
 	{Name: "Claude Code (подписка)", Kind: "cli", BaseURL: "claude",
 		Hint: "официальный клиент Anthropic на этой машине · оплата подпиской, лимиты подписки"},
 	{Name: "Codex (подписка)", Kind: "cli", BaseURL: "codex",

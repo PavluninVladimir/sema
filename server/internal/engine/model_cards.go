@@ -33,12 +33,13 @@ type ModelCard struct {
 	// Provider — как в справочнике провайдеров; у модели с чужого шлюза вместо
 	// имени приходит адрес. Group — чем подписывать группу и по чему искать её
 	// экран: имя провайдера, «на этой машине» или имя сервера из адреса
-	Provider string
-	Group    string
-	Type     string // openai | anthropic | perplexity | cli
-	Model    string // как модель называется у провайдера
-	BaseURL  string
-	FromFile bool // описана файлом запуска: из интерфейса не правится
+	Provider      string
+	ProviderLabel string
+	Group         string
+	Type          string // openai | anthropic | perplexity | cli
+	Model         string // как модель называется у провайдера
+	BaseURL       string
+	FromFile      bool // описана файлом запуска: из интерфейса не правится
 
 	NeedsKey bool // облачная: у провайдера нужен ключ
 	HasKey   bool
@@ -90,6 +91,10 @@ func CanAskBalance(baseURL string) bool { return canBalance(baseURL) }
 func (e *Engine) ModelCards() []ModelCard {
 	mine := e.userModels()
 	catalog := e.Providers()
+	labels := map[string]string{}
+	for _, p := range catalog {
+		labels[p.Name] = p.Label
+	}
 	roles := e.Roles()
 	removed := e.removedModels()
 
@@ -152,12 +157,13 @@ func (e *Engine) ModelCards() []ModelCard {
 			Roles: mainOf[c.Name], SpareOf: spareOf[c.Name],
 		}
 		card.Group = providerGroup(card.Provider, c)
+		card.ProviderLabel = labels[card.Provider]
 		if ids := live(card.Provider); ids != nil && !ids[c.Model] {
 			card.Gone = true
 		}
 		// ключа нет — беда у недоверенной модели, которой он нужен: так было и
 		// в прежнем списке (ModelIsCloud — это «не доверенная»)
-		if card.NeedsKey && !card.HasKey && !card.Trusted {
+		if card.NeedsKey && !card.HasKey && !card.Trusted && providerRequiresKey(catalog, provider) {
 			card.Problem = "нет ключа"
 		}
 		if c.Type == "cli" {
@@ -179,6 +185,7 @@ func (e *Engine) ModelCards() []ModelCard {
 			Hears:    file.CanHear(), HearsByName: file.CanHear() && hearsByName(pc.Model),
 			Roles: mainOf[name], SpareOf: spareOf[name]}
 		card.Group = providerGroup(card.Provider, file)
+		card.ProviderLabel = labels[card.Provider]
 		if pc.Type == "anthropic" && pc.Key() == "" {
 			card.Problem = "нет ключа: " + pc.APIKeyEnv
 		}
@@ -201,7 +208,9 @@ func (e *Engine) ModelCardOf(name string) (ModelCard, bool) {
 // как есть; адрес вместо имени читается человеком: «на этой машине», если
 // сервер здесь же, иначе имя сервера без схемы и без «/v1».
 func providerGroup(provider string, c ModelConf) string {
-	if !strings.Contains(provider, "://") {
+	// Registered names may themselves contain a URL ("API · http://…").
+	// Only the raw URL fallback from providerOf is an unregistered endpoint.
+	if provider != strings.TrimRight(c.BaseURL, "/") || !strings.Contains(provider, "://") {
 		return provider
 	}
 	if c.Type != "cli" && llm.HostIsHome(c.BaseURL) {
@@ -260,3 +269,14 @@ func (e *Engine) ProviderKeySet(name string) (created string, set bool) {
 // RoleRest — роль отдыхает после трёх отказов подряд, и до какого времени.
 // Отметка снимается сама, как только срок вышел.
 func (e *Engine) RoleRest(role string) (time.Time, bool) { return e.roleCooldown(role) }
+
+// An optional API key can be set or replaced, but its absence is not a
+// configuration error for an endpoint that does not require authentication.
+func providerRequiresKey(catalog []ProviderConf, name string) bool {
+	for _, p := range catalog {
+		if p.Name == name {
+			return p.NeedKey
+		}
+	}
+	return true
+}
