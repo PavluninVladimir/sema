@@ -21,7 +21,8 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 	nav.Title = fmt.Sprintf("%s %d", names[first.Month()-1], first.Year())
 	nav.ID = chosen
 	nav.Meta = now.In(from.Location()).Format("15:04")
-	if part == "calendar:week" {
+	weekView := part == "calendar:week" || part == "calendar:work" || part == "calendar:seven"
+	if weekView {
 		_, week := focus.ISOWeek()
 		nav.Caption = fmt.Sprintf("неделя %d", week)
 	}
@@ -36,7 +37,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 		day.Actions = []Action{calendarLink(part+"~"+day.ID, day.Title)}
 		if day.ID == chosen {
 			day.Level = "selected"
-		} else if part == "calendar:week" && day.ID >= from.Format(time.DateOnly) && day.ID < to.Format(time.DateOnly) {
+		} else if (weekView || part == "calendar:three") && day.ID >= from.Format(time.DateOnly) && day.ID < to.Format(time.DateOnly) {
 			day.Level = "period"
 		}
 	}
@@ -71,7 +72,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 			item := &day.Children[j]
 			event := index[item.Actions[0].Target]
 			item.Role = event.Calendar
-			item.Caption = event.Place
+			item.Caption = compactMeetingPlace(event.Place)
 			item.ID = meetingStamp(event)
 			item.Badge = themes[meetingTheme(event)]
 			if event.RecurringID != "" {
@@ -86,6 +87,9 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 		}
 	}
 	slices.SortFunc(schedule.Children, func(a, b Component) int { return strings.Compare(a.ID, b.ID) })
+	for _, color := range s.deskColors() {
+		nav.Props = append(nav.Props, Prop{Label: color.key, Value: color.description})
+	}
 	nav.Children = []Component{mini, sources, schedule}
 }
 

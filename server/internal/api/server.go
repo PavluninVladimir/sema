@@ -161,6 +161,7 @@ func (s *Server) Handler() http.Handler {
 	// файлы получают и загружают только через сервер: клиенту всё равно, где они лежат
 	mux.HandleFunc("GET /api/files/{id}", s.handleFileGet)
 	mux.HandleFunc("GET /api/mail-drafts/{id}/files/{index}", s.handleMailDraftFile)
+	mux.HandleFunc("GET /api/meeting-file/{id}/{file}", s.handleMeetingFile)
 	mux.HandleFunc("GET /api/mail-incoming/{ref}/files/{index}", s.handleIncomingClientFile)
 	// файл по подписанной ссылке — без входа (file-share-links)
 	mux.HandleFunc("GET "+engine.SharePath+"{token}", s.handleShare)

@@ -14,7 +14,11 @@ func calendarHours(from, to, now time.Time, events []calendar.Event, chosen stri
 	grid := calendarGrid(from, to, now, events, false)
 	offset := (int(from.Weekday()) + 6) % 7
 	grid.Children = grid.Children[offset:]
-	grid.Columns = grid.Columns[offset : offset+len(grid.Children)]
+	names := grid.Columns
+	grid.Columns = make([]string, len(grid.Children))
+	for i := range grid.Columns {
+		grid.Columns[i] = names[(offset+i)%len(names)]
+	}
 	grid.Style = "calendar-hours"
 	byLink := make(map[string]calendar.Event, len(events))
 	for _, e := range events {

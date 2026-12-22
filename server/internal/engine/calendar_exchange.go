@@ -77,3 +77,17 @@ func (e *Engine) MoveExchange(ctx context.Context, event calendar.Event, start, 
 		return c.Reschedule(ctx, ews.RescheduleRequest{ID: event.RemoteID, Version: event.RemoteVersion, UID: event.InviteUID, OldStart: event.Start, OldEnd: event.End, Start: start, End: end, Series: series, Notify: notify})
 	})
 }
+
+// DeskMeetingBody читает только описание и перечень файлов одного открытого события.
+func (e *Engine) DeskMeetingBody(event calendar.Event) (body ews.DeskBody, files []ews.DeskFile, err error) {
+	name, ok := strings.CutPrefix(event.Calendar, "ews:")
+	if !ok || event.RemoteID == "" {
+		return body, nil, fmt.Errorf("встреча недоступна")
+	}
+	err = e.deskExchange(name, func(ctx context.Context, c *ews.Client) error {
+		var fetchErr error
+		body, files, fetchErr = c.DeskAppointment(ctx, event.RemoteID)
+		return fetchErr
+	})
+	return
+}

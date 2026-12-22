@@ -13,6 +13,7 @@ import (
 type deskSources struct {
 	syncer               deskSync
 	meetings             deskCache[calendar.Event]
+	materials            deskCache[meetingMaterial]
 	folders              deskCache[deskFolder]
 	mail                 deskMailCache
 	images               deskImageOffers

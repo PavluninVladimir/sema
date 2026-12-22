@@ -28,6 +28,12 @@ type deskAttachments struct {
 }
 
 func (c *Client) DeskRead(ctx context.Context, id string) (DeskBody, []DeskFile, error) {
+	return c.deskReadItem(ctx, id, false)
+}
+func (c *Client) DeskAppointment(ctx context.Context, id string) (DeskBody, []DeskFile, error) {
+	return c.deskReadItem(ctx, id, true)
+}
+func (c *Client) deskReadItem(ctx context.Context, id string, appointment bool) (DeskBody, []DeskFile, error) {
 	var env envelope
 	q := `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Best</t:BodyType><t:AdditionalProperties><t:FieldURI FieldURI="item:Body"/><t:FieldURI FieldURI="item:Attachments"/></t:AdditionalProperties></m:ItemShape><m:ItemIds>` + itemIDsXML([]string{id}) + `</m:ItemIds></m:GetItem>`
 	if err := c.call(ctx, q, &env); err != nil {
@@ -38,10 +44,16 @@ func (c *Client) DeskRead(ctx context.Context, id string) (DeskBody, []DeskFile,
 			return DeskBody{}, nil, err
 		}
 		for _, it := range m.Items.List {
-			if it.ID.ID == id && len(it.Attachments.Other) == 0 {
+			if appointment && it.ID.ID == id && it.XMLName.Local == "CalendarItem" {
+				return it.Body, it.Attachments.Files, nil
+			}
+			if !appointment && it.ID.ID == id && len(it.Attachments.Other) == 0 {
 				return it.Body, it.Attachments.Files, nil
 			}
 		}
+	}
+	if appointment {
+		return DeskBody{}, nil, fmt.Errorf("Exchange не вернул данные встречи")
 	}
 	return DeskBody{}, nil, nil
 }

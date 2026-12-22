@@ -33,6 +33,12 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 	part, value, _ := strings.Cut(screen, "~")
 	doc.ActiveTab = calendarScreen
 	switch part {
+	case "calendar:colors":
+		if !doc.deskLive {
+			return fmt.Errorf("цвета встреч доступны в Desk")
+		}
+		s.deskColorForm(doc, value)
+		return nil
 	case "calendar:hours":
 		if !doc.deskLive {
 			return fmt.Errorf("рабочие часы доступны в Desk")
@@ -74,13 +80,20 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 			return fmt.Errorf("неизвестный экран календаря")
 		}
 		return s.calendarRange(doc, part, value, desk)
+	case "calendar:three", "calendar:work", "calendar:seven":
+		if !doc.deskLive {
+			return fmt.Errorf("неизвестный экран календаря")
+		}
+		fallthrough
 	case "calendar:day", "calendar:year":
 		if !desk {
 			return fmt.Errorf("неизвестный экран календаря")
 		}
 		fallthrough
 	case calendarScreen, "calendar:week", "calendar:month":
-		if desk {
+		if doc.deskLive {
+			doc.Tabs = []Filter{{ID: "calendar:day", Title: "День"}, {ID: "calendar:three", Title: "Три дня"}, {ID: "calendar:work", Title: "Рабочая неделя"}, {ID: "calendar:seven", Title: "Неделя"}, {ID: "calendar:month", Title: "Месяц"}, {ID: "calendar:year", Title: "Год"}}
+		} else if desk {
 			doc.Tabs = []Filter{{ID: "calendar:day", Title: "День"}, {ID: "calendar:week", Title: "Неделя"}, {ID: "calendar:month", Title: "Месяц"}, {ID: "calendar:year", Title: "Год"}}
 		}
 		return s.calendarRange(doc, part, value, desk)
@@ -112,6 +125,8 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 	switch part {
 	case "calendar:agenda":
 		from, to = meetingPeriod(now, from)
+	case "calendar:three":
+		previous, to = from.AddDate(0, 0, -3), from.AddDate(0, 0, 3)
 	case "calendar:day":
 		previous, to = from.AddDate(0, 0, -1), from.AddDate(0, 0, 1)
 	case "calendar:year":
@@ -122,7 +137,9 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		from = from.AddDate(0, 0, 1-from.Day())
 		previous, to = from.AddDate(0, -1, 0), from.AddDate(0, 1, 0)
 	default:
-		part = "calendar:week"
+		if part != "calendar:work" && part != "calendar:seven" {
+			part = "calendar:week"
+		}
 		from = from.AddDate(0, 0, -(int(from.Weekday())+6)%7)
 		previous, to = from.AddDate(0, 0, -7), from.AddDate(0, 0, 7)
 	}
@@ -130,6 +147,13 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		chosen = from.Format(time.DateOnly)
 	} else {
 		doc.ActiveTab = part
+	}
+	workweek := part == "calendar:work" || (doc.deskLive && part == "calendar:week" && s.eng.Store().Setting(deskWeekdaysKey, "false") == "true")
+	if doc.deskLive && part == "calendar:week" {
+		doc.ActiveTab = "calendar:seven"
+		if workweek {
+			doc.ActiveTab = "calendar:work"
+		}
 	}
 	if desk && value != "" {
 		// При смене масштаба остаёмся на выбранной дате.
@@ -153,6 +177,10 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 	switch part {
 	case "calendar:day":
 		span, doc.Subheading = "День", dayTitle(from)
+	case "calendar:three":
+		span = "Три дня"
+	case "calendar:work":
+		span = "Рабочая неделя"
 	case "calendar:month":
 		span = "Месяц"
 	case "calendar:year":
@@ -191,10 +219,11 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		}
 		navigation.Style = "calendar-nav"
 		if doc.deskLive {
-			if part != "calendar:year" {
-				s.deskPlanner(&navigation, part, chosen, from, to, now, visible, calendars)
+			s.deskPlanner(&navigation, part, chosen, from, to, now, visible, calendars)
+			if part == "calendar:year" {
+				navigation.Title = strconv.Itoa(from.Year())
 			}
-			doc.ToolbarMenu = append([]Action{calendarLink("calendar:hours~"+part+"~"+chosen, "Рабочая неделя и часы")}, doc.ToolbarMenu...)
+			doc.ToolbarMenu = append([]Action{calendarLink("calendar:hours~"+part+"~"+chosen, "Рабочая неделя и часы"), calendarLink("calendar:colors~"+part+"~"+chosen, "Цвета встреч")}, doc.ToolbarMenu...)
 		}
 		doc.Components = append(doc.Components, navigation)
 		if part == "calendar:year" {
@@ -204,7 +233,7 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		if part != "calendar:month" {
 			// Only the time grid is shorter. Keep the agenda, data range and navigation on a full week.
 			gridEnd := to
-			if doc.deskLive && part == "calendar:week" && s.eng.Store().Setting(deskWeekdaysKey, "false") == "true" {
+			if workweek {
 				gridEnd = from.AddDate(0, 0, 5)
 			}
 			hours := calendarHours(from, gridEnd, now, visible, chosen)
@@ -300,6 +329,9 @@ func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 		doc.Heading = event.Title
 	}
 	doc.Components = append(doc.Components, backCrumb(calendarScreen, "Календарь", doc.Heading))
+	if doc.deskLive && event.Revision > 0 {
+		addMeetingLinks(doc, event.Place, event.Notes, nil)
+	}
 	if event.SourceMessage > 0 {
 		doc.ToolbarActions = append(doc.ToolbarActions,
 			calendarLink("msg:"+strconv.FormatInt(event.SourceMessage, 10), "Исходное письмо"))

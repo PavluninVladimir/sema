@@ -34,6 +34,10 @@ func demoExchange(t *testing.T, day time.Time, preview ...*atomic.Int32) (*store
 		raw, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		if bytes.Contains(raw, []byte("<m:GetItem>")) {
+			if bytes.Contains(raw, []byte(`Id="two"`)) && bytes.Contains(raw, []byte("item:Body")) {
+				fmt.Fprint(w, `<Envelope><Body><GetItemResponse><ResponseMessages><GetItemResponseMessage ResponseClass="Success"><Items><CalendarItem><ItemId Id="two"/><Body BodyType="Text">Повестка встречи</Body></CalendarItem></Items></GetItemResponseMessage></ResponseMessages></GetItemResponse></Body></Envelope>`)
+				return
+			}
 			calls.Add(1)
 			if len(preview) > 0 {
 				if bytes.Contains(raw, []byte("IncludeMimeContent>true")) {

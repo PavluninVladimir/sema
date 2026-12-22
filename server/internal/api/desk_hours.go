@@ -45,7 +45,7 @@ func (s *Server) workHours() string {
 
 func hourReturn(value string) string {
 	part, day, _ := strings.Cut(value, "~")
-	if part != "calendar:day" && part != "calendar:week" && part != "calendar:month" && part != "calendar:year" {
+	if part != "calendar:three" && part != "calendar:work" && part != "calendar:seven" && part != "calendar:day" && part != "calendar:week" && part != "calendar:month" && part != "calendar:year" {
 		return calendarScreen
 	}
 	if _, err := time.Parse(time.DateOnly, day); err != nil {
@@ -64,6 +64,9 @@ func (s *Server) deskHoursForm(doc *Document, value string) {
 			Submit: &Action{Action: "desk_save_hours", Label: "Сохранить", Target: back, Style: "primary"}}}
 }
 func (s *Server) deskSaveHours(req actionRequest) (string, error) {
+	if req.Action == "desk_save_colors" && req.desk {
+		return s.saveDeskColors(req)
+	}
 	if req.Action != "desk_save_hours" || !req.desk {
 		return "", errUnhandled
 	}
@@ -81,5 +84,10 @@ func (s *Server) deskSaveHours(req actionRequest) (string, error) {
 	if set {
 		err = s.eng.Store().SetSetting(deskWeekdaysKey, weekdays)
 	}
-	return hourReturn(req.Target), err
+	target := hourReturn(req.Target)
+	if set && (strings.HasPrefix(target, "calendar:work~") || strings.HasPrefix(target, "calendar:seven~")) {
+		_, date, _ := strings.Cut(target, "~")
+		target = "calendar:week~" + date
+	}
+	return target, err
 }
