@@ -168,7 +168,8 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		return err
 	}
 	selected := map[string]bool{"local": true}
-	if calendars, err := s.googleCalendarCollections(); err == nil {
+	calendars, calendarErr := s.googleCalendarCollections()
+	if calendarErr == nil {
 		for _, col := range calendars {
 			selected[col.Key()] = true
 		}
@@ -190,6 +191,9 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		}
 		navigation.Style = "calendar-nav"
 		if doc.deskLive {
+			if part != "calendar:year" {
+				s.deskPlanner(&navigation, part, chosen, from, to, now, visible, calendars)
+			}
 			doc.ToolbarMenu = append([]Action{calendarLink("calendar:hours~"+part+"~"+chosen, "Рабочие часы")}, doc.ToolbarMenu...)
 		}
 		doc.Components = append(doc.Components, navigation)

@@ -86,7 +86,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		if m.Date.Local().Format("2006-01-02") == s.calendarTime().Local().Format("2006-01-02") {
 			stamp = m.Date.Local().Format("15:04")
 		}
-		row := PanelItem{ID: deskLetterAddress(offset, m.ID, account), Title: from, Subtitle: subject, Meta: stamp, Kind: "letter", Group: groups[i], Preview: mail.CleanSnippet(mail.DisplayText(m.Snippet))}
+		row := PanelItem{DayLabel: deskMailDay(m.Date, s.calendarTime().Local()), ID: deskLetterAddress(offset, m.ID, account), Title: from, Subtitle: subject, Meta: stamp, Kind: "letter", Group: groups[i], Preview: mail.CleanSnippet(mail.DisplayText(m.Snippet))}
 		doc.Panel = append(doc.Panel, row)
 		if selected == m.ID {
 			current = m

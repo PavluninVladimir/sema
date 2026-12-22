@@ -168,6 +168,7 @@ type Filter struct {
 type PanelItem struct {
 	Unread   bool    `json:"unread,omitempty"`
 	Starred  bool    `json:"starred,omitempty"`
+	DayLabel string  `json:"dayLabel,omitempty"`
 	Preview  string  `json:"preview,omitempty"` // короткий текст строки списка, без разметки
 	ID       string  `json:"id"`                // экран, на который ведёт
 	Title    string  `json:"title"`

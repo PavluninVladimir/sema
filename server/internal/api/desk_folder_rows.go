@@ -30,7 +30,8 @@ func (s *Server) deskFolderRows(doc *Document, box engine.MailPosition, validity
 		page[i] = &store.Message{ID: int64(it.UID), Account: box.Account, MessageID: it.MessageID, Refs: strings.Join(ids, " ")}
 	}
 	groups := deskThreads(page)
-	today := s.calendarTime().Local().Format("2006-01-02")
+	now := s.calendarTime().Local()
+	today := now.Format("2006-01-02")
 	for i, entry := range entries {
 		box.Validity, box.UID = validity, entry.UID
 		from, email := strings.TrimSpace(entry.FromName), strings.TrimSpace(entry.FromAddr)
@@ -51,6 +52,6 @@ func (s *Server) deskFolderRows(doc *Document, box engine.MailPosition, validity
 		if groups[i] != "" {
 			group = fmt.Sprintf("%s:%d:%s", doc.Active, validity, groups[i])
 		}
-		doc.Panel = append(doc.Panel, PanelItem{ID: mailClientScreen + "letter~" + clientPosition(box), Title: from, Subtitle: subjectOr(entry.Subject), Preview: email, Kind: "letter", Group: group, Meta: stamp, Unread: !entry.Seen, Starred: entry.Starred})
+		doc.Panel = append(doc.Panel, PanelItem{DayLabel: deskMailDay(entry.Date, now), ID: mailClientScreen + "letter~" + clientPosition(box), Title: from, Subtitle: subjectOr(entry.Subject), Preview: email, Kind: "letter", Group: group, Meta: stamp, Unread: !entry.Seen, Starred: entry.Starred})
 	}
 }

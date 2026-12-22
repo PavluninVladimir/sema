@@ -1,0 +1,92 @@
+package api
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/PavluninVladimir/sema/server/internal/calendar"
+	"github.com/PavluninVladimir/sema/server/internal/store"
+)
+
+// All three views share one snapshot. Opening a side panel must never poll a provider.
+func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now time.Time, events []calendar.Event, calendars []calendar.Collection) {
+	focus, err := time.ParseInLocation(time.DateOnly, chosen, from.Location())
+	if err != nil {
+		return
+	}
+	first := focus.AddDate(0, 0, 1-focus.Day())
+	names := [...]string{"Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"}
+	nav.Title = fmt.Sprintf("%s %d", names[first.Month()-1], first.Year())
+	nav.ID = chosen
+	nav.Meta = now.In(from.Location()).Format("15:04")
+	if part == "calendar:week" {
+		_, week := focus.ISOWeek()
+		nav.Caption = fmt.Sprintf("неделя %d", week)
+	}
+	mini := calendarGrid(first, first.AddDate(0, 1, 0), now, nil, true)
+	mini.Title = nav.Title
+	mini.Actions = []Action{calendarLink(part+"~"+first.AddDate(0, -1, 0).Format(time.DateOnly), "Предыдущий месяц"), calendarLink(part+"~"+first.AddDate(0, 1, 0).Format(time.DateOnly), "Следующий месяц")}
+	for i := range mini.Children {
+		day := &mini.Children[i]
+		if day.ID == "" {
+			continue
+		}
+		day.Actions = []Action{calendarLink(part+"~"+day.ID, day.Title)}
+		if day.ID == chosen {
+			day.Level = "selected"
+		} else if part == "calendar:week" && day.ID >= from.Format(time.DateOnly) && day.ID < to.Format(time.DateOnly) {
+			day.Level = "period"
+		}
+	}
+	sources := Component{Type: "section", Style: "calendar-sources", Title: "Мои календари", Children: []Component{{Type: "row", ID: "local", Title: localCalendarLabel}}}
+	for _, col := range calendars {
+		sources.Children = append(sources.Children, Component{Type: "row", ID: col.Key(), Title: col.Title, Caption: col.Account})
+	}
+	for name, conf := range s.eng.DeskMailConfigs() {
+		if conf != nil && conf.Auth == store.AuthEWS {
+			sources.Children = append(sources.Children, Component{Type: "row", ID: "ews:" + name, Title: name})
+		}
+	}
+	slices.SortFunc(sources.Children[1:], func(a, b Component) int { return strings.Compare(a.ID, b.ID) })
+	schedule := deskAgenda(from, to, events)
+	index := make(map[string]calendar.Event, len(events))
+	for _, event := range events {
+		index["calendar:event~"+event.ID] = event
+	}
+	for i := range schedule.Children {
+		day := &schedule.Children[i]
+		date, _ := time.ParseInLocation(time.DateOnly, day.ID, from.Location())
+		day.Title = dayTitle(date)
+		if date.Equal(focus) {
+			day.Level = "selected"
+		}
+		if day.ID == now.In(from.Location()).Format(time.DateOnly) {
+			day.Style = "today"
+		}
+		day.Actions = []Action{calendarLink("calendar:day~"+day.ID, day.Title)}
+		for j := range day.Children {
+			item := &day.Children[j]
+			event := index[item.Actions[0].Target]
+			item.Role = event.Calendar
+			item.Caption = event.Place
+		}
+	}
+	slices.SortFunc(schedule.Children, func(a, b Component) int { return strings.Compare(a.ID, b.ID) })
+	nav.Children = []Component{mini, sources, schedule}
+}
+
+func deskMailDay(date, now time.Time) string {
+	if date.IsZero() {
+		return ""
+	}
+	d := date.In(now.Location()).Format(time.DateOnly)
+	switch d {
+	case now.Format(time.DateOnly):
+		return "Сегодня"
+	case now.AddDate(0, 0, -1).Format(time.DateOnly):
+		return "Вчера"
+	}
+	return ruDateShort(date.In(now.Location()))
+}
