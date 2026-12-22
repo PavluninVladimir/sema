@@ -56,7 +56,7 @@ const (
 func (v deskMailValue) weight() int {
 	n := 1024 + len(v.letter.Body.Text) + len(v.letter.Body.HTML)
 	for _, f := range v.letter.Parts {
-		n += len(f.Name) + len(f.ID) + len(f.CID) + len(f.Type) + 96
+		n += len(f.Name) + len(f.ID) + len(f.CID) + len(f.Location) + len(f.Type) + 96
 	}
 	for _, pic := range v.letter.Pictures {
 		n += len(pic)

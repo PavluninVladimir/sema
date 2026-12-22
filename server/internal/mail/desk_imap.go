@@ -7,7 +7,7 @@ import (
 )
 
 // DeskOpen uses a single structure/envelope fetch followed by one batched
-// PEEK for readable sections and small CID parts. Never fetch ordinary files.
+// PEEK for readable sections and small linked images. Never fetch ordinary files.
 func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, error) {
 	var msg FolderMessage
 	if err := s.checkFolderPosition(folder, validity, true); err != nil {
@@ -26,16 +26,26 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 	msg.FolderEntry = folderEntry(row)
 	msg.Refs, msg.ListUnsub = parseHeader(string(row.FindBodySection(header)))
 	type pick struct {
-		part                         *imap.FetchItemBodySection
-		encoding, charset, kind, cid string
+		part                    *imap.FetchItemBodySection
+		encoding, charset, kind string
+		location, cid           string
+		file, group             int
 	}
 	var picks []pick
 	var sections []*imap.FetchItemBodySection
 	found := map[string]bool{}
 	var imageBytes int64
+	groups := map[int]int{}
+	groupID := 0
 	row.BodyStructure.Walk(func(path []int, item imap.BodyStructure) bool {
 		sp, ok := item.(*imap.BodyStructureSinglePart)
 		if !ok {
+			// Walk is depth-first. Never resolve a URL against an unrelated MIME subtree.
+			groups[len(path)+1] = groups[len(path)]
+			if item.MediaType() == "multipart/related" {
+				groupID++
+				groups[len(path)+1] = groupID
+			}
 			return true
 		}
 		kind := strings.ToLower(sp.MediaType())
@@ -45,8 +55,14 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 		if sp.Extended != nil && sp.Extended.Disposition != nil {
 			disp = strings.ToLower(sp.Extended.Disposition.Value)
 		}
-		isPicture := strings.HasPrefix(kind, "image/") && cid != ""
+		location := ""
+		if sp.Extended != nil {
+			location = sp.Extended.Location
+		}
+		isPicture := strings.HasPrefix(kind, "image/") && (cid != "" || location != "")
+		file := -1
 		if name != "" {
+			file = len(msg.Parts)
 			msg.FileNames = append(msg.FileNames, name)
 			msg.Parts = append(msg.Parts, DeskPart{Name: name, Type: kind, CID: cid, Size: int64(sp.Size), Inline: isPicture && disp == "inline"})
 		}
@@ -79,7 +95,7 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 			}
 		}
 		sections = append(sections, sec)
-		picks = append(picks, pick{sec, strings.ToLower(sp.Encoding), charset, kind, cid})
+		picks = append(picks, pick{part: sec, encoding: strings.ToLower(sp.Encoding), charset: charset, kind: kind, cid: cid, location: location, file: file, group: groups[len(path)]})
 		return true
 	})
 	if len(picks) == 0 {
@@ -92,6 +108,8 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 	if len(data) == 0 {
 		return msg, fmt.Errorf("письмо больше недоступно")
 	}
+	var document string
+	var htmlGroup int
 	for _, p := range picks {
 		if !strings.HasPrefix(p.kind, "text/") {
 			continue
@@ -103,6 +121,8 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 		body := decodeCharset(raw, p.charset)
 		if p.kind == "text/html" {
 			msg.Body.HTML = body
+			document = p.location
+			htmlGroup = p.group
 		} else {
 			msg.Body.Text = body
 		}
@@ -110,25 +130,32 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 	if msg.Body.Text == "" {
 		msg.Body.Text = TextFromHTML(msg.Body.HTML)
 	}
-	refs := ReferencedImages(msg.Body.HTML)
-	for i, f := range msg.Parts {
-		if refs[f.CID] {
-			msg.Parts[i].Inline = true
+	pictures := make([]DeskPart, len(picks))
+	for i, p := range picks {
+		if strings.HasPrefix(p.kind, "image/") && p.group == htmlGroup {
+			pictures[i] = DeskPart{Type: p.kind, CID: p.cid, Location: p.location}
 		}
 	}
+	msg.Body.HTML = BindLetterImages(msg.Body.HTML, document, pictures)
+	refs := ReferencedImages(msg.Body.HTML)
 	msg.Pictures = map[string]string{}
 	limit := PictureLimit(msg.Body.HTML)
 	size := 0
-	for _, p := range picks {
-		if !refs[p.cid] || !strings.HasPrefix(p.kind, "image/") {
+	for i, p := range picks {
+		cid := pictures[i].CID
+		if !refs[cid] {
 			continue
+		}
+		if p.file >= 0 {
+			msg.Parts[p.file].CID = cid
+			msg.Parts[p.file].Inline = true
 		}
 		raw, err := decodeBody(data[0].FindBodySection(p.part), p.encoding)
 		if err != nil {
 			continue
 		}
 		if uri := InlinePictureFit(raw, limit); uri != "" && size+len(uri) <= 1500<<10 {
-			msg.Pictures[p.cid] = uri
+			msg.Pictures[cid] = uri
 			size += len(uri)
 		}
 	}

@@ -31,3 +31,22 @@ func TestDeskPictureMixedResponse(t *testing.T) {
 		t.Fatal("failure lost", got, err)
 	}
 }
+
+func TestDeskReadContentLocation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `<Envelope><Body><GetItemResponse><ResponseMessages>
+ <GetItemResponseMessage ResponseClass="Success"><ResponseCode>NoError</ResponseCode>
+ <Items><Message><ItemId Id="m1"/><Body BodyType="HTML">&lt;img src="img/photo.png"&gt;</Body><Attachments>
+ <FileAttachment><AttachmentId Id="a1"/><ContentType>image/png</ContentType><ContentLocation>img/photo.png</ContentLocation></FileAttachment>
+ </Attachments></Message></Items></GetItemResponseMessage></ResponseMessages></GetItemResponse></Body></Envelope>`)
+	}))
+	defer srv.Close()
+	c, err := NewClient(Config{URL: srv.URL + "/EWS/Exchange.asmx", Auth: AuthBasic, Login: "office@example.org", Password: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, f, err := c.DeskRead(context.Background(), "m1")
+	if err != nil || body.Type != "HTML" || len(f) != 1 || f[0].Location != "img/photo.png" || f[0].CID != "" || f[0].ID.ID != "a1" {
+		t.Fatal(body, f, err)
+	}
+}

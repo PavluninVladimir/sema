@@ -50,7 +50,6 @@ func (e *Engine) DeskReadLetter(pos MailPosition, entry mail.FolderEntry) (mail.
 			} else {
 				msg.Body.Text = b.Text
 			}
-			refs := mail.ReferencedImages(msg.Body.HTML)
 			for _, f := range files {
 				name := f.Name
 				if name == "" {
@@ -61,8 +60,15 @@ func (e *Engine) DeskReadLetter(pos MailPosition, entry mail.FolderEntry) (mail.
 					}
 				}
 				cid := mail.ContentID(f.CID)
-				msg.Parts = append(msg.Parts, mail.DeskPart{ID: f.ID.ID, Name: name, Type: f.Type, CID: cid, Size: f.Size, Inline: f.Inline || refs[cid]})
+				msg.Parts = append(msg.Parts, mail.DeskPart{ID: f.ID.ID, Name: name, Type: f.Type, CID: cid, Location: f.Location, Size: f.Size, Inline: f.Inline})
 				msg.FileNames = append(msg.FileNames, name)
+			}
+			msg.Body.HTML = mail.BindLetterImages(msg.Body.HTML, "", msg.Parts)
+			refs := mail.ReferencedImages(msg.Body.HTML)
+			for i, p := range msg.Parts {
+				if refs[p.CID] {
+					msg.Parts[i].Inline = true
+				}
 			}
 			if len(msg.Parts) == 1 && mail.SignedPart(msg.Parts[0].Name, msg.Parts[0].Type) && strings.TrimSpace(msg.Body.Text) == "" {
 				part := msg.Parts[0]

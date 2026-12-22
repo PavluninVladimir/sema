@@ -97,9 +97,39 @@ type signedReader struct {
 	body              RichBody
 	images            map[string][]byte
 	count, imageBytes int
+	group, htmlGroup  int
+	document          string
+	related           []signedPicture
+}
+
+type signedPicture struct {
+	part  DeskPart
+	group int
+	data  []byte
 }
 
 func (s *signedReader) read(h textproto.MIMEHeader, r io.Reader, depth int) error {
+	if err := s.readPart(h, r, depth); err != nil {
+		return err
+	}
+	var parts []DeskPart
+	var data [][]byte
+	for _, pic := range s.related {
+		if pic.group == s.htmlGroup {
+			parts = append(parts, pic.part)
+			data = append(data, pic.data)
+		}
+	}
+	s.body.HTML = BindLetterImages(s.body.HTML, s.document, parts)
+	for i, p := range parts {
+		if p.CID != "" {
+			s.images[p.CID] = data[i]
+		}
+	}
+	return nil
+}
+
+func (s *signedReader) readPart(h textproto.MIMEHeader, r io.Reader, depth int) error {
 	s.count++
 	if depth > 10 || s.count > 128 {
 		return fmt.Errorf("слишком много частей MIME")
@@ -113,6 +143,11 @@ func (s *signedReader) read(h textproto.MIMEHeader, r io.Reader, depth int) erro
 		if params["boundary"] == "" || disp == "attachment" {
 			return nil
 		}
+		if typ == "multipart/related" {
+			outer := s.group
+			s.group = s.count
+			defer func() { s.group = outer }()
+		}
 		multi := multipart.NewReader(r, params["boundary"])
 		for {
 			p, err := multi.NextRawPart()
@@ -122,13 +157,14 @@ func (s *signedReader) read(h textproto.MIMEHeader, r io.Reader, depth int) erro
 			if err != nil {
 				return err
 			}
-			if err = s.read(p.Header, p, depth+1); err != nil {
+			if err = s.readPart(p.Header, p, depth+1); err != nil {
 				return err
 			}
 		}
 	}
 	cid := ContentID(h.Get("Content-ID"))
-	image := strings.HasPrefix(typ, "image/") && cid != "" && len(s.images) < 24
+	location := h.Get("Content-Location")
+	image := strings.HasPrefix(typ, "image/") && (cid != "" || location != "") && len(s.related) < 24
 	if !image && (disp == "attachment" || (typ != "text/plain" && typ != "text/html")) {
 		return nil
 	}
@@ -146,13 +182,15 @@ func (s *signedReader) read(h textproto.MIMEHeader, r io.Reader, depth int) erro
 	}
 	if image {
 		if len(data) <= MaxPictureBytes && s.imageBytes+len(data) <= PictureBudget {
-			s.images[cid] = data
+			s.related = append(s.related, signedPicture{part: DeskPart{Type: typ, CID: cid, Location: location}, group: s.group, data: data})
 			s.imageBytes += len(data)
 		}
 	} else if len(data) <= 1<<20 {
 		text := decodeCharset(data, params["charset"])
 		if typ == "text/html" && s.body.HTML == "" {
 			s.body.HTML = text
+			s.document = location
+			s.htmlGroup = s.group
 		}
 		if typ == "text/plain" && s.body.Text == "" {
 			s.body.Text = text

@@ -16,9 +16,9 @@ import (
 )
 
 type DeskPart struct {
-	ID, Name, Type, CID string
-	Size                int64
-	Inline              bool
+	ID, Name, Type, CID, Location string
+	Size                          int64
+	Inline                        bool
 }
 
 func ContentID(raw string) string {

@@ -13,13 +13,14 @@ type DeskBody struct {
 	Text string `xml:",chardata"`
 }
 type DeskFile struct {
-	ID     idAttr `xml:"AttachmentId"`
-	Name   string `xml:"Name"`
-	Type   string `xml:"ContentType"`
-	CID    string `xml:"ContentId"`
-	Size   int64  `xml:"Size"`
-	Inline bool   `xml:"IsInline"`
-	Data   string `xml:"Content"`
+	ID       idAttr `xml:"AttachmentId"`
+	Name     string `xml:"Name"`
+	Type     string `xml:"ContentType"`
+	CID      string `xml:"ContentId"`
+	Location string `xml:"ContentLocation"`
+	Size     int64  `xml:"Size"`
+	Inline   bool   `xml:"IsInline"`
+	Data     string `xml:"Content"`
 }
 type deskAttachments struct {
 	Files []DeskFile `xml:"FileAttachment"`

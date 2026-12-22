@@ -135,6 +135,26 @@ func TestClientFoldersIMAP(t *testing.T) {
 			t.Fatal("downloaded attachment on open")
 		}
 	})
+	t.Run("Desk reads a related image by Content-Location", func(t *testing.T) {
+		const raw = "From: demo@example.org\r\nSubject: Photo\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=r\r\n\r\n" +
+			"--r\r\nContent-Type: text/html\r\n\r\n<p>Hello</p><img src=\"https://example.org/logo.png\">\r\n" +
+			"--r\r\nContent-Type: image/png; name=logo.png\r\nContent-Location: https://example.org/logo.png\r\nContent-Transfer-Encoding: base64\r\n\r\n" + deskPNG + "\r\n--r--\r\n"
+		cmd := s.c.Append("Archive", int64(len(raw)), nil)
+		if _, err := fmt.Fprint(cmd, raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Close(); err != nil {
+			t.Fatal(err)
+		}
+		info, err := cmd.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := s.DeskOpen("Archive", uint32(info.UID), info.UIDValidity)
+		if err != nil || len(msg.Pictures) != 1 || len(msg.Parts) != 1 || !msg.Parts[0].Inline || len(ExternalPictures(msg.Body.HTML)) > 0 || !strings.Contains(DisplayPictures(msg.Body.HTML, msg.Pictures), "<img") {
+			t.Fatal(err, msg.Body.HTML, len(msg.Pictures), msg.Parts)
+		}
+	})
 	validity, entries, err := s.FolderEntries("INBOX", 50)
 	if err != nil || len(entries) != 2 || entries[0].UID <= entries[1].UID {
 		t.Fatalf("письма: %+v, %v", entries, err)

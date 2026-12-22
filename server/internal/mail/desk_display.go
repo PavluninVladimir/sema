@@ -102,6 +102,13 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 		return ""
 	}
 	var out bytes.Buffer
+	var sheet letterSheet
+	if formatted {
+		sheet.collect(root)
+		if sheet.rules.Len() > 0 {
+			out.WriteString("<style>" + sheet.rules.String() + "</style>")
+		}
+	}
 	count, visible := 0, 0
 	imageCount := 0
 	limit := 0
@@ -128,6 +135,7 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 			if formatted {
 				var show bool
 				attrs, show = letterAttrs(n)
+				attrs += sheet.attribute(n)
 				columns = n.Data == "tr" && newsletterColumns(n)
 				if columns {
 					attrs += ` data-desk-columns=""`
