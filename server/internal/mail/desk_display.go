@@ -187,9 +187,17 @@ func displayLetter(raw string, pictures map[string]string, formatted bool, ready
 					}
 				}
 				for _, a := range n.Attr {
-					if a.Key == "alt" && strings.TrimSpace(a.Val) != "" {
-						out.WriteString(html.EscapeString(a.Val))
+					if a.Namespace == "" && a.Key == "alt" && strings.TrimSpace(a.Val) != "" {
+						alt := html.EscapeString(a.Val)
+						// Обычный текст с overflow-wrap:anywhere превращал подпись
+						// маленькой иконки в столбец высотой со всё письмо.
+						if formatted {
+							out.WriteString(`<span data-desk-alt="" role="img" aria-label="` + alt + `" title="` + alt + `">` + alt + `</span>`)
+						} else {
+							out.WriteString(alt)
+						}
 						visible++
+						break
 					}
 				}
 				return true

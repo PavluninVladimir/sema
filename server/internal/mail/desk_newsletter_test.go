@@ -33,3 +33,18 @@ func TestDeskNewsletter(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestMissingLogoKeepsAccessibleLabel(t *testing.T) {
+	const raw = `<table width="100%"><tr><td width="100%">Jira</td><td width="16"><a href="https://jira.example/home"><img src="https://jira.example/logo.png?secret" alt="Atlassian &quot;logo&quot; &lt;i&gt;"></a></td></tr></table>`
+	const escaped = `Atlassian &#34;logo&#34; &lt;i&gt;`
+	doc := DisplayPictures(raw, nil)
+	if !strings.Contains(doc, `data-desk-alt="" role="img" aria-label="`+escaped+`" title="`+escaped+`">`+escaped+`</span></a>`) || strings.Contains(doc, "secret") || strings.Contains(doc, "<i>") || !strings.Contains(doc, letterLink("https://jira.example/home")) {
+		t.Fatal(doc)
+	}
+	if plain := DisplayHTML(raw); !strings.Contains(plain, escaped) || strings.Contains(plain, "data-desk-alt") {
+		t.Fatal(plain)
+	}
+	if ready := DisplayPictures(raw, map[string]string{"remote:https://jira.example/logo.png?secret": "data:image/png;base64,AAAA"}); strings.Contains(ready, "data-desk-alt") || !strings.Contains(ready, "<img ") {
+		t.Fatal(ready)
+	}
+}

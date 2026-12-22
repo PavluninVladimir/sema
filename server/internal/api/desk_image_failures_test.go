@@ -34,7 +34,8 @@ func TestDeskFailureReasons(t *testing.T) {
 	})}
 	for name, want := range map[string]string{"big": "2 МиБ", "chunked": "2 МиБ", "denied": "403", "timeout": "время ожидания", "internal": "внутренней сети", "error": "подключиться", "bad": "формат"} {
 		addr := base + name + "?auth=secret"
-		pics, why := fetchDeskImages(client, []string{addr}, nil, 5000)
+		pics, issues := fetchDeskImages(client, []string{addr}, nil, 5000)
+		why := issues.message()
 		if len(pics) != 0 || !strings.Contains(why, want) || strings.Contains(why, "secret") || strings.Contains(why, "example") {
 			t.Error(name, why)
 		}
@@ -43,7 +44,7 @@ func TestDeskFailureReasons(t *testing.T) {
 	var c deskImageOffers
 	bar, _ := c.offer("letter", raw, nil)
 	o := c.items[bar.Actions[0].Target]
-	o.images, o.reasons = fetchDeskImages(client, o.urls, nil, o.limit)
+	o.images, o.issues = fetchDeskImages(client, o.urls, nil, o.limit)
 	o.attempted = true
 	bar, _ = c.offer("letter", raw, nil)
 	if !strings.Contains(bar.Text, "0 из 2") || !strings.Contains(bar.Text, "403") || !strings.Contains(bar.Text, "внутренней сети") || strings.Contains(bar.Text, "лимит") || bar.Actions[0].Label != "Повторить" {

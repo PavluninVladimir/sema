@@ -114,7 +114,7 @@ func TestDeskPictureLargeDigestRetry(t *testing.T) {
 		t.Fatal("pictures lost", len(out), strings.Count(out, "<img"))
 	}
 	again, retry := fetchDeskImages(client, urls, pics, mail.PictureLimit(raw))
-	if !strings.Contains(reason, "HTTP 404") || retry != reason {
+	if !strings.Contains(reason.message(), "HTTP 404") || retry.message() != reason.message() {
 		t.Fatal(reason, retry)
 	}
 	if len(again) != 8 || calls.Load() != 10 {

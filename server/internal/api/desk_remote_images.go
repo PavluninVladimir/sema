@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,9 +20,10 @@ import (
 // Rendering registers an offer, never a request. One click is not consent
 // to refresh URLs on a timer or fetch resources in another message.
 type deskImageOffers struct {
-	mu     sync.Mutex
-	items  map[string]*deskImageOffer
-	client *http.Client
+	mu            sync.Mutex
+	items         map[string]*deskImageOffer
+	client        *http.Client
+	privateClient func(string) *http.Client
 }
 type deskImageOffer struct {
 	screen             string
@@ -32,7 +32,8 @@ type deskImageOffer struct {
 	limit              int
 	loading, attempted bool
 	images             map[string]string
-	reasons            string
+	issues             deskImageIssues
+	permissions        map[string]imagePermission
 }
 
 func (c *deskImageOffers) offer(screen, html string, local map[string]string) (Component, map[string]string) {
@@ -47,7 +48,7 @@ func (c *deskImageOffers) offer(screen, html string, local map[string]string) (C
 	}
 	now := time.Now()
 	for id, row := range c.items {
-		if now.Sub(row.used) > 10*time.Minute {
+		if now.Sub(row.used) > 10*time.Minute || row.screen == screen && id != token {
 			delete(c.items, id)
 		}
 	}
@@ -87,10 +88,9 @@ func (c *deskImageOffers) offer(screen, html string, local map[string]string) (C
 	case len(o.images) == len(o.urls):
 		return Component{}, pics
 	default:
-		bar.Actions = []Action{{Action: "desk_load_images", Target: token, Label: "Загрузить изображения"}}
+		bar.Actions = o.actions(token, now)
 		if o.attempted {
-			bar.Text = fmt.Sprintf("Загружено %d из %d. %s", len(o.images), len(o.urls), o.reasons)
-			bar.Actions[0].Label = "Повторить"
+			bar.Text = fmt.Sprintf("Загружено %d из %d. %s", len(o.images), len(o.urls), o.issues.message())
 		}
 	}
 	return bar, pics
@@ -99,9 +99,13 @@ func (c *deskImageOffers) offer(screen, html string, local map[string]string) (C
 func (c *deskImageOffers) start(screen, token string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	token, permission, scoped := strings.Cut(token, ".")
 	row := c.items[token]
-	if row == nil || row.screen != screen || time.Since(row.used) > 10*time.Minute {
+	if scoped && permission == "" || row == nil || row.screen != screen || time.Since(row.used) > 10*time.Minute {
 		return fmt.Errorf("Откройте письмо заново")
+	}
+	if scoped && (row.loading || len(row.images) == len(row.urls)) {
+		return fmt.Errorf("Подтвердите загрузку заново")
 	}
 	if row.loading || len(row.images) == len(row.urls) {
 		return nil
@@ -122,21 +126,44 @@ func (c *deskImageOffers) start(screen, token string) error {
 			return netguard.SameOriginRedirect(r, via)
 		}
 	}
-	row.loading = true
+	urls, name, err := row.selectImages(permission, time.Now())
+	if err != nil || len(urls) == 0 {
+		return err
+	}
 	client := c.client
+	if name != "" {
+		makeClient := netguard.PrivateImageClient
+		if c.privateClient != nil {
+			makeClient = c.privateClient
+		}
+		client = makeClient(name)
+	}
+	row.loading = true
 	go func() {
-		images, reasons := fetchDeskImages(client, row.urls, row.images, row.limit)
+		images, issues := fetchDeskImages(client, urls, row.images, row.limit)
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.items[token] == row {
 			row.loading = false
 			row.attempted = true
-			row.images, row.reasons = images, reasons
+			row.images = images
+			if row.issues == nil {
+				row.issues = make(deskImageIssues)
+			}
+			for _, addr := range urls {
+				delete(row.issues, addr)
+				if issue, ok := issues[addr]; ok {
+					if name != "" {
+						issue.server = name
+					}
+					row.issues[addr] = issue
+				}
+			}
 		}
 	}()
 	return nil
 }
-func fetchDeskImages(client *http.Client, urls []string, previous map[string]string, limit int) (map[string]string, string) {
+func fetchDeskImages(client *http.Client, urls []string, previous map[string]string, limit int) (map[string]string, deskImageIssues) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	pics := map[string]string{}
@@ -153,12 +180,12 @@ func fetchDeskImages(client *http.Client, urls []string, previous map[string]str
 	}
 	close(jobs)
 	var mu sync.Mutex
-	failures := map[string]int{}
+	failures := make(deskImageIssues)
 	var wg sync.WaitGroup
 	for range min(3, len(urls)) {
 		wg.Go(func() {
 			for addr := range jobs {
-				data, reason := deskImageGet(ctx, client, addr)
+				data, reason, server := deskImageGet(ctx, client, addr)
 				var uri string
 				if reason == "" {
 					uri, reason = mail.PrepareDeskPicture(data, limit)
@@ -168,7 +195,7 @@ func fetchDeskImages(client *http.Client, urls []string, previous map[string]str
 					reason = mail.PictureNoSpace
 				}
 				if reason != "" {
-					failures[reason]++
+					failures[addr] = deskImageIssue{reason, server}
 				} else {
 					pics["remote:"+addr] = uri
 					left -= len(uri)
@@ -178,15 +205,7 @@ func fetchDeskImages(client *http.Client, urls []string, previous map[string]str
 		})
 	}
 	wg.Wait()
-	var reasons []string
-	for reason, count := range failures {
-		if len(failures) > 1 && count > 1 {
-			reason += fmt.Sprintf(" (×%d)", count)
-		}
-		reasons = append(reasons, reason)
-	}
-	slices.Sort(reasons)
-	return pics, strings.Join(reasons, ". ")
+	return pics, failures
 }
 
 func deskImageFailure(err error) string {
@@ -203,43 +222,49 @@ func deskImageFailure(err error) string {
 	return "Не удалось подключиться к серверу изображений"
 }
 
-func deskImageGet(ctx context.Context, client *http.Client, addr string) ([]byte, string) {
+func deskImageGet(ctx context.Context, client *http.Client, addr string) ([]byte, string, string) {
 	if ctx.Err() != nil {
-		return nil, deskImageFailure(ctx.Err())
+		return nil, deskImageFailure(ctx.Err()), ""
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
 	if err != nil || netguard.ValidateURL(req.URL) != nil {
-		return nil, "Адрес заблокирован правилами безопасности"
+		return nil, "Адрес заблокирован правилами безопасности", ""
 	}
 	req.Header.Set("Accept", "image/png,image/jpeg,image/webp,image/gif")
 	res, err := client.Do(req)
 	if err != nil {
 		if res != nil {
-			return nil, "Перенаправление заблокировано"
+			return nil, "Перенаправление заблокировано", ""
 		}
-		return nil, deskImageFailure(err)
+		if server := internalImageServer(addr, err); server != "" {
+			return nil, "Для изображений из внутренней сети нужно разрешение", server
+		}
+		return nil, deskImageFailure(err), ""
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case http.StatusOK:
 	case 401, 403:
-		return nil, fmt.Sprintf("Сервер отказал в доступе (HTTP %d)", res.StatusCode)
+		return nil, fmt.Sprintf("Сервер отказал в доступе (HTTP %d)", res.StatusCode), ""
 	case 404, 410:
-		return nil, fmt.Sprintf("Изображение не найдено (HTTP %d)", res.StatusCode)
+		return nil, fmt.Sprintf("Изображение не найдено (HTTP %d)", res.StatusCode), ""
 	default:
-		return nil, fmt.Sprintf("Сервер вернул HTTP %d", res.StatusCode)
+		return nil, fmt.Sprintf("Сервер вернул HTTP %d", res.StatusCode), ""
 	}
 	if res.ContentLength > mail.MaxPictureBytes {
-		return nil, mail.PictureTooLarge
+		return nil, mail.PictureTooLarge, ""
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, mail.MaxPictureBytes+1))
 	if err != nil {
-		return nil, deskImageFailure(err)
+		if server := internalImageServer(addr, err); server != "" {
+			return nil, "Для изображений из внутренней сети нужно разрешение", server
+		}
+		return nil, deskImageFailure(err), ""
 	}
 	if len(b) > mail.MaxPictureBytes {
-		return nil, mail.PictureTooLarge
+		return nil, mail.PictureTooLarge, ""
 	}
-	return b, ""
+	return b, "", ""
 }
 
 func (s *Server) deskLetterContent(doc *Document, screen string, msg mail.FolderMessage, snippet, empty string, loading bool) {

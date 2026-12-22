@@ -75,6 +75,9 @@ func publicDial(resolve resolver, dial dialFunc) dialFunc {
 		if len(ips) == 0 {
 			return nil, fmt.Errorf("у адреса нет IP")
 		}
+		if privateNetwork(ips) {
+			return nil, ErrPrivateNetwork
+		}
 		for _, ip := range ips {
 			if !publicIP(ip) {
 				return nil, ErrPrivateAddress
