@@ -34,18 +34,20 @@ type deskMailValue struct {
 	picturesLoading bool
 }
 type deskCachedMail struct {
-	value           deskMailValue
-	used, next      time.Time
-	size            int
-	err             error
-	ready           chan struct{}
-	changed         bool
-	picturesStarted bool
+	value            deskMailValue
+	used, next       time.Time
+	size             int
+	err              error
+	ready            chan struct{}
+	changed          bool
+	picturesStarted  bool
+	neighborsChecked time.Time
 }
 type deskMailCache struct {
-	mu    sync.Mutex
-	items map[deskMailKey]*deskCachedMail
-	bytes int
+	mu      sync.Mutex
+	items   map[deskMailKey]*deskCachedMail
+	bytes   int
+	warming int
 }
 
 const (
@@ -229,19 +231,23 @@ func (s *Server) deskMailRead(key deskMailKey) (deskMailValue, error) {
 
 func (s *Server) readDeskPage(key deskMailKey, directory *ews.PreviewFolders) (deskMailValue, error) {
 	return s.deskData.mail.read(key, func() (deskMailValue, error) {
-		pos := engine.MailPosition{Account: key.source.name, Folder: key.folder, Validity: key.validity, UID: key.uid}
-		var v deskMailValue
-		var err error
-		if key.uid == 0 {
-			v.validity, v.entries, err = s.eng.DeskFolder(pos, key.limit, directory)
-		} else {
-			v.letter, err = s.eng.DeskReadLetter(pos, s.deskData.mail.preview(key))
-		}
-		if err == nil {
-			s.indexDeskMail(key, v)
-		}
-		return v, err
+		return s.loadDeskPage(key, directory)
 	})
+}
+
+func (s *Server) loadDeskPage(key deskMailKey, directory *ews.PreviewFolders) (deskMailValue, error) {
+	pos := engine.MailPosition{Account: key.source.name, Folder: key.folder, Validity: key.validity, UID: key.uid}
+	var v deskMailValue
+	var err error
+	if key.uid == 0 {
+		v.validity, v.entries, err = s.eng.DeskFolder(pos, key.limit, directory)
+	} else {
+		v.letter, err = s.eng.DeskReadLetter(pos, s.deskData.mail.preview(key))
+	}
+	if err == nil {
+		s.indexDeskMail(key, v)
+	}
+	return v, err
 }
 
 // Do this once per server fetch, not once per render or cache hit.
@@ -281,6 +287,9 @@ func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (de
 	value, err := s.deskMailRead(key)
 	if err == nil && pos.UID != 0 {
 		value.picturesLoading = s.deskPictures(key, value.letter)
+		if !value.stale {
+			s.deskData.mail.warmNeighbors(key, s.warmDeskLetter)
+		}
 	}
 	if value.stale {
 		doc.Notice = &Notice{Text: "Нет связи с ящиком. Показаны данные на " + value.loaded.Local().Format("02.01 15:04")}

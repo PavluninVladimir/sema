@@ -110,8 +110,36 @@ func letterStyle(k, v string) string {
 			return v
 		}
 	case "display":
-		if v == "block" || v == "inline-block" {
+		if v == "block" || v == "inline-block" || v == "flex" || v == "inline-flex" || v == "inline-table" {
 			return v
+		}
+	case "flex-wrap":
+		if v == "wrap" {
+			return v
+		}
+	case "align-items":
+		if v == "center" || v == "flex-start" || v == "flex-end" || v == "baseline" || v == "stretch" {
+			return v
+		}
+	case "justify-content":
+		if v == "center" || v == "space-between" || v == "space-around" || v == "space-evenly" || v == "flex-start" || v == "flex-end" {
+			return v
+		}
+	case "flex-direction":
+		if v == "row" || v == "column" {
+			return v
+		}
+	case "float":
+		if v == "left" || v == "right" || v == "none" {
+			return v
+		}
+	case "clear":
+		if v == "left" || v == "right" || v == "both" {
+			return v
+		}
+	case "gap", "row-gap", "column-gap":
+		if length := letterLength(v, 48); !strings.HasSuffix(length, "%") {
+			return length
 		}
 	case "width", "max-width":
 		return letterLength(v, 1280)
@@ -145,6 +173,26 @@ func letterLink(raw string) string {
 	}
 	// A fragment cannot cause even speculative DNS lookups in the reader.
 	return "about:blank#desk-link-" + base64.StdEncoding.EncodeToString([]byte(u.String()))
+}
+
+// Две соседние таблицы align=left/right в письме обтекают друг друга.
+// У одиночной таблицы сохраняем поля, чтобы текст под ней не обтекал её.
+func adjacentLetterTable(n *xhtml.Node) bool {
+	for _, step := range []func(*xhtml.Node) *xhtml.Node{
+		func(t *xhtml.Node) *xhtml.Node { return t.PrevSibling },
+		func(t *xhtml.Node) *xhtml.Node { return t.NextSibling },
+	} {
+		for other := step(n); other != nil; other = step(other) {
+			if other.Type == xhtml.CommentNode || other.Type == xhtml.TextNode && strings.TrimSpace(other.Data) == "" {
+				continue
+			}
+			if other.Type == xhtml.ElementNode && other.Namespace == "" && other.Data == "table" {
+				return true
+			}
+			break
+		}
+	}
+	return false
 }
 
 func letterAttrs(n *xhtml.Node) (string, bool) {
@@ -197,12 +245,20 @@ func letterAttrs(n *xhtml.Node) (string, bool) {
 			}
 		case "align":
 			if n.Data == "table" {
-				if v == "center" {
+				if (v == "right" || v == "left") && adjacentLetterTable(n) {
+					add("float", v)
+				} else if v == "center" {
 					add("margin-left", "auto")
 					add("margin-right", "auto")
 				} else if v == "right" {
 					add("margin-left", "auto")
 				}
+				continue
+			}
+			// HTML align на ячейке выравнивает и вложенные таблицы.
+			// Один text-align этого поведения в WebKit не сохраняет.
+			if (n.Data == "td" || n.Data == "th" || n.Data == "div") && (v == "center" || v == "left" || v == "right") {
+				attrs.WriteString(` align="` + v + `"`)
 				continue
 			}
 			add("text-align", v)

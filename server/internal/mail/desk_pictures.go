@@ -143,16 +143,37 @@ func InlinePicture(raw []byte) string { return InlinePictureFit(raw, 1500<<10) }
 // Only re-encoded pixels go to WebKit. Bound dimensions before decoding and
 // resample large pictures rather than letting one photo evict all later ones.
 func InlinePictureFit(raw []byte, limit int) string {
-	if len(raw) == 0 || len(raw) > MaxPictureBytes || limit < 128 {
-		return ""
+	uri, _ := PrepareDeskPicture(raw, limit)
+	return uri
+}
+
+const (
+	PictureTooLarge = "Файл больше 2 МиБ"
+	PictureInvalid  = "Файл повреждён или формат не поддерживается"
+	PictureNoSpace  = "Не хватило места для картинок в письме (1500 КиБ)"
+)
+
+// Возвращаем только фиксированное описание причины, без данных отправителя.
+func PrepareDeskPicture(raw []byte, limit int) (string, string) {
+	if len(raw) > MaxPictureBytes {
+		return "", PictureTooLarge
+	}
+	if limit < 128 {
+		return "", PictureNoSpace
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || cfg.Width <= 1 || cfg.Height <= 1 || cfg.Width > 4096 || cfg.Height > 4096 || cfg.Width*cfg.Height > 6000000 {
-		return ""
+	if err != nil {
+		return "", PictureInvalid
+	}
+	if cfg.Width <= 1 || cfg.Height <= 1 {
+		return "", "Скрыт пиксель отслеживания"
+	}
+	if cfg.Width > 4096 || cfg.Height > 4096 || cfg.Width*cfg.Height > 6000000 {
+		return "", "Изображение больше 4096 пикселей по стороне или 6 Мп"
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return ""
+		return "", PictureInvalid
 	}
 	var out bytes.Buffer
 	fits := func() bool { return out.Len() <= 768<<10 && 23+base64.StdEncoding.EncodedLen(out.Len()) <= limit }
@@ -162,18 +183,18 @@ func InlinePictureFit(raw []byte, limit int) string {
 			out.Reset()
 			enc := png.Encoder{CompressionLevel: png.BestSpeed}
 			if enc.Encode(&out, decoded) == nil && fits() {
-				return "data:image/png;base64," + base64.StdEncoding.EncodeToString(out.Bytes())
+				return "data:image/png;base64," + base64.StdEncoding.EncodeToString(out.Bytes()), ""
 			}
 		}
 		opaque, ok := decoded.(interface{ Opaque() bool })
 		if !ok || opaque.Opaque() {
 			out.Reset()
 			if jpeg.Encode(&out, decoded, &jpeg.Options{Quality: 82}) == nil && fits() {
-				return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(out.Bytes())
+				return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(out.Bytes()), ""
 			}
 		}
 		if w <= 2 || h <= 2 {
-			return ""
+			return "", PictureNoSpace
 		}
 		w, h = w*2/3, h*2/3
 		dst := image.NewRGBA(image.Rect(0, 0, w, h))

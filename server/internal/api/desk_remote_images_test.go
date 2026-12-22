@@ -105,7 +105,7 @@ func TestDeskPictureLargeDigestRetry(t *testing.T) {
 		raw += `<img src="https://img.example/` + name + `">`
 	}
 	urls := mail.ExternalPictures(raw)
-	pics := fetchDeskImages(client, urls, nil, mail.PictureLimit(raw))
+	pics, reason := fetchDeskImages(client, urls, nil, mail.PictureLimit(raw))
 	if len(pics) != 8 || calls.Load() != 9 {
 		t.Fatal(len(pics), calls.Load())
 	}
@@ -113,7 +113,10 @@ func TestDeskPictureLargeDigestRetry(t *testing.T) {
 	if len(out) > 2<<20 || strings.Count(out, "<img") != 9 || strings.Contains(out, "https://") {
 		t.Fatal("pictures lost", len(out), strings.Count(out, "<img"))
 	}
-	again := fetchDeskImages(client, urls, pics, mail.PictureLimit(raw))
+	again, retry := fetchDeskImages(client, urls, pics, mail.PictureLimit(raw))
+	if !strings.Contains(reason, "HTTP 404") || retry != reason {
+		t.Fatal(reason, retry)
+	}
 	if len(again) != 8 || calls.Load() != 10 {
 		t.Fatal("successful downloads repeated", len(again), calls.Load())
 	}
