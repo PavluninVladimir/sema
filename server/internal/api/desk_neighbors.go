@@ -24,7 +24,7 @@ func (c *deskMailCache) warmNeighbors(key deskMailKey, load func(deskMailKey) (d
 	var newest time.Time
 	for k, page := range c.items {
 		if k.uid == 0 && k.source == key.source && k.folder == key.folder && page.value.validity == key.validity &&
-			page.value.loaded.After(newest) && !page.value.stale {
+			page.value.loaded.After(newest) && !page.value.stale && slices.ContainsFunc(page.value.entries, func(it mail.FolderEntry) bool { return it.UID == key.uid }) {
 			entries, newest = page.value.entries, page.value.loaded
 		}
 	}

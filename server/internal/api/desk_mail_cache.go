@@ -24,10 +24,12 @@ type deskMailKey struct {
 	folder        string
 	validity, uid uint32
 	limit         int
+	before        uint32
 }
 type deskMailValue struct {
 	entries         []mail.FolderEntry
 	validity        uint32
+	total, next     uint32
 	letter          mail.FolderMessage
 	loaded          time.Time
 	stale           bool
@@ -174,6 +176,9 @@ func (c *deskMailCache) fetch(k deskMailKey, row *deskCachedMail, load func() (d
 	now := time.Now()
 	if err != nil {
 		row.next = now.Add(30 * time.Second)
+		if k.before != 0 {
+			row.next = time.Time{}
+		}
 		if !row.value.loaded.IsZero() && temporaryMailError(err) {
 			row.value.stale = true
 			return
@@ -197,9 +202,9 @@ func (c *deskMailCache) fetch(k deskMailKey, row *deskCachedMail, load func() (d
 		row.changed = false
 	}
 	// При смене UIDVALIDITY старая позиция непригодна.
-	if k.uid == 0 {
+	if k.uid == 0 && k.before == 0 {
 		for other := range c.items {
-			if other.source == k.source && other.folder == k.folder && other.uid != 0 && other.validity != v.validity {
+			if other.source == k.source && other.folder == k.folder && other.validity != 0 && other.validity != v.validity {
 				c.remove(other)
 			}
 		}
@@ -240,7 +245,10 @@ func (s *Server) loadDeskPage(key deskMailKey, directory *ews.PreviewFolders) (d
 	var v deskMailValue
 	var err error
 	if key.uid == 0 {
-		v.validity, v.entries, err = s.eng.DeskFolder(pos, key.limit, directory)
+		pos.Before = key.before
+		var page mail.HeaderPage
+		page, err = s.eng.DeskFolder(pos, key.limit, directory)
+		v.validity, v.entries, v.total, v.next = page.Validity, page.Entries, page.Total, page.Next
 	} else {
 		v.letter, err = s.eng.DeskReadLetter(pos, s.deskData.mail.preview(key))
 	}
@@ -283,7 +291,7 @@ func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (de
 	if doc.deskSource.name == "" || doc.deskSource.name != pos.Account {
 		return deskMailValue{}, fmt.Errorf("Ящик недоступен")
 	}
-	key := deskMailKey{doc.deskSource, pos.Folder, pos.Validity, pos.UID, limit}
+	key := deskMailKey{source: doc.deskSource, folder: pos.Folder, validity: pos.Validity, uid: pos.UID, limit: limit, before: pos.Before}
 	value, err := s.deskMailRead(key)
 	if err == nil && pos.UID != 0 {
 		value.picturesLoading = s.deskPictures(key, value.letter)

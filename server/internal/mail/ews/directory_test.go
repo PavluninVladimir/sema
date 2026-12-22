@@ -60,3 +60,60 @@ func TestDeskDirectoryAndAvailability(t *testing.T) {
 		t.Error("bad address")
 	}
 }
+
+func TestSenderDirectoryMatchesOnlyExactSMTP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		fmt.Fprint(w, "<Envelope><Body>")
+		if strings.Contains(string(raw), "<m:GetUserPhoto>") {
+			if !strings.Contains(string(raw), "HR96x96") {
+				t.Error("wrong photo size")
+			}
+			fmt.Fprint(w, `<GetUserPhotoResponseMessage ResponseClass="Success"><ResponseCode>NoError</ResponseCode><HasChanged>true</HasChanged><PictureData>YWJj</PictureData></GetUserPhotoResponseMessage>`)
+		} else {
+			fmt.Fprint(w, `<ResolveNamesResponse><ResponseMessages><ResolveNamesResponseMessage ResponseClass="Warning"><ResponseCode>ErrorNameResolutionMultipleResults</ResponseCode><ResolutionSet><Resolution><Mailbox><EmailAddress>different@example.org</EmailAddress><Name>Someone else</Name></Mailbox></Resolution><Resolution><Mailbox><EmailAddress>/o=domain</EmailAddress><RoutingType>EX</RoutingType></Mailbox><Contact><DisplayName>Анна</DisplayName><EmailAddresses><Entry>SMTP:A@example.org</Entry></EmailAddresses><JobTitle>Архитектор</JobTitle><CompanyName>Проект</CompanyName><Department>Отдел</Department><PhoneNumbers><Entry Key="HomePhone">private</Entry><Entry Key="BusinessPhone">123</Entry></PhoneNumbers></Contact></Resolution></ResolutionSet></ResolveNamesResponseMessage></ResponseMessages></ResolveNamesResponse>`)
+		}
+		fmt.Fprint(w, "</Body></Envelope>")
+	}))
+	defer srv.Close()
+	c, err := NewClient(Config{URL: srv.URL + "/EWS/Exchange.asmx", Auth: AuthBasic, Login: "office@example.org", Password: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if p, err := c.SenderContact(ctx, "unknown@example.org"); err != nil || p != nil {
+		t.Fatalf("fuzzy match %+v %v", p, err)
+	}
+	p, err := c.SenderContact(ctx, "a@example.org")
+	if err != nil || p == nil || p.Name != "Анна" || p.Job != "Архитектор" || p.Company != "Проект" || p.Department != "Отдел" || p.Phone != "123" {
+		t.Fatal(p, err)
+	}
+	if b, err := c.UserPhoto(ctx, "a@example.org"); err != nil || string(b) != "abc" {
+		t.Fatal(b, err)
+	}
+	if _, err := c.UserPhoto(ctx, "not an address"); err == nil {
+		t.Fatal("missing validation")
+	}
+}
+
+func TestSenderDirectoryDoesNotFollowRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/EWS/Exchange.asmx" {
+			t.Error("left configured endpoint")
+			w.WriteHeader(403)
+			return
+		}
+		http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	c, err := NewClient(Config{URL: srv.URL + "/EWS/Exchange.asmx", Auth: AuthBasic, Login: "office@example.org", Password: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.UserPhoto(context.Background(), "a@example.org"); err == nil {
+		t.Fatal("redirect accepted")
+	}
+	if _, err = c.SenderContact(context.Background(), "a@example.org"); err == nil {
+		t.Fatal("redirect accepted")
+	}
+}

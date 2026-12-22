@@ -42,7 +42,7 @@ func TestDeskAdjacentExchangeLetter(t *testing.T) {
 	s.dropMenu()
 	k := deskMailboxKey(acc.Name, s.eng.DeskMailConfigs()[acc.Name])
 	cache := &s.deskData.mail
-	_, err := cache.read(deskMailKey{k, "INBOX", 0, 0, 100}, func() (deskMailValue, error) {
+	_, err := cache.read(deskMailKey{k, "INBOX", 0, 0, 100, 0}, func() (deskMailValue, error) {
 		return deskMailValue{validity: 1, entries: []mail.FolderEntry{
 			{Fetched: mail.Fetched{UID: 91, MessageID: "<one@example.test>", Subject: "Первое"}, ExchangeID: "one"},
 			{Fetched: mail.Fetched{UID: 18, MessageID: "<two@example.test>", Subject: "Второе"}, ExchangeID: "two"},
@@ -68,7 +68,7 @@ func TestDeskAdjacentExchangeLetter(t *testing.T) {
 	}
 	cold := read(91, "Письмо one")
 	cache.mu.Lock()
-	row := cache.items[deskMailKey{k, "INBOX", 1, 18, 0}]
+	row := cache.items[deskMailKey{k, "INBOX", 1, 18, 0, 0}]
 	if row == nil {
 		cache.mu.Unlock()
 		t.Fatal("no neighbor requested")

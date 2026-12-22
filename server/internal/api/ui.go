@@ -7,6 +7,7 @@ import "strings"
 // Новая задача = новый набор компонентов, без изменения клиента.
 
 type Document struct {
+	MailSender *deskSender `json:"mailSender,omitempty"`
 	// Версия словаря, на котором собран документ: клиент сверяет со своей
 	// (см. dictionary.go). Отсутствует у документов старых серверов
 	Dictionary int `json:"dictionary,omitempty"`
@@ -48,9 +49,10 @@ type Document struct {
 	Notice         *Notice  `json:"notice,omitempty"`         // плашка внизу экрана
 
 	// Панель слева от содержимого (список чатов) и закреплённое поле ввода
-	Panel       []PanelItem `json:"panel,omitempty"`
-	PanelTitle  string      `json:"panelTitle,omitempty"`
-	PanelAction *Action     `json:"panelAction,omitempty"` // кнопка «+» в шапке панели
+	Panel       []PanelItem   `json:"panel,omitempty"`
+	MailPage    *deskMailPage `json:"mailPage,omitempty"`
+	PanelTitle  string        `json:"panelTitle,omitempty"`
+	PanelAction *Action       `json:"panelAction,omitempty"` // кнопка «+» в шапке панели
 	// PanelKind — каким рисуется панель. Пусто — список чатов или скриптов.
 	// «sections» — навигация по группам настроек, слева или сверху на телефоне.
 	// Поиск идёт перед группами, счётчик (Meta) или точка (Level) справа.
@@ -166,24 +168,26 @@ type Filter struct {
 
 // PanelItem — строка боковой панели (чат в списке чатов).
 type PanelItem struct {
-	Unread   bool    `json:"unread,omitempty"`
-	Starred  bool    `json:"starred,omitempty"`
-	DayLabel string  `json:"dayLabel,omitempty"`
-	Preview  string  `json:"preview,omitempty"` // короткий текст строки списка, без разметки
-	ID       string  `json:"id"`                // экран, на который ведёт
-	Title    string  `json:"title"`
-	Icon     string  `json:"icon,omitempty"`
-	Subtitle string  `json:"subtitle,omitempty"`
-	Group    string  `json:"group,omitempty"`   // заголовок группы перед этим пунктом
-	Level    string  `json:"level,omitempty"`   // ok | info | warn | alert — состояние чата
-	Meta     string  `json:"meta,omitempty"`    // время последнего сообщения, справа
-	Delete   *Action `json:"delete,omitempty"`  // действие в контекстном меню
-	Nested   bool    `json:"nested,omitempty"`  // ветка под родителем: с отступом, без своей группы
-	Depth    int     `json:"depth,omitempty"`   // уровень вложенности: 1 — топик или ветка, 2 — ветка под топиком
-	Kind     string  `json:"kind,omitempty"`    // container — группа с топиками или канал (ленты нет); thread — ветка с Сёмой; heading — заголовок группы без адреса и без действия (колонка разделов настроек)
-	Open     bool    `json:"open,omitempty"`    // контейнер раскрыт: его разговоры идут следом
-	Under    string  `json:"under,omitempty"`   // адрес контейнера, внутри которого этот пункт
-	InGroup  string  `json:"inGroup,omitempty"` // имя группы, к которой относится пункт
+	SenderKey  string   `json:"senderKey,omitempty"`
+	ThreadKeys []string `json:"threadKeys,omitempty"`
+	Unread     bool     `json:"unread,omitempty"`
+	Starred    bool     `json:"starred,omitempty"`
+	DayLabel   string   `json:"dayLabel,omitempty"`
+	Preview    string   `json:"preview,omitempty"` // короткий текст строки списка, без разметки
+	ID         string   `json:"id"`                // экран, на который ведёт
+	Title      string   `json:"title"`
+	Icon       string   `json:"icon,omitempty"`
+	Subtitle   string   `json:"subtitle,omitempty"`
+	Group      string   `json:"group,omitempty"`   // заголовок группы перед этим пунктом
+	Level      string   `json:"level,omitempty"`   // ok | info | warn | alert — состояние чата
+	Meta       string   `json:"meta,omitempty"`    // время последнего сообщения, справа
+	Delete     *Action  `json:"delete,omitempty"`  // действие в контекстном меню
+	Nested     bool     `json:"nested,omitempty"`  // ветка под родителем: с отступом, без своей группы
+	Depth      int      `json:"depth,omitempty"`   // уровень вложенности: 1 — топик или ветка, 2 — ветка под топиком
+	Kind       string   `json:"kind,omitempty"`    // container — группа с топиками или канал (ленты нет); thread — ветка с Сёмой; heading — заголовок группы без адреса и без действия (колонка разделов настроек)
+	Open       bool     `json:"open,omitempty"`    // контейнер раскрыт: его разговоры идут следом
+	Under      string   `json:"under,omitempty"`   // адрес контейнера, внутри которого этот пункт
+	InGroup    string   `json:"inGroup,omitempty"` // имя группы, к которой относится пункт
 }
 
 // Composer — закреплённое поле ввода внизу экрана (сообщение в чат).

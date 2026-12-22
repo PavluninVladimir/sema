@@ -84,7 +84,7 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 	// ASR и векторные модели не должны подменять основной чат.
 	text := []string{}
 	for _, card := range cards {
-		if card.Gone || speechOnly(card.Model) || embeddingOnly(card.Model) {
+		if card.Gone || card.Type == "cli" && (card.BaseURL == "pi" || card.BaseURL == "codex") && card.Model == card.BaseURL || speechOnly(card.Model) || embeddingOnly(card.Model) {
 			continue
 		}
 		text = append(text, label(card.Name))

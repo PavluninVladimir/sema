@@ -23,7 +23,7 @@ func parseClientPosition(code string, letter bool) (engine.MailPosition, error) 
 	}
 	data, err := base64.RawURLEncoding.DecodeString(code)
 	if err != nil || json.Unmarshal(data, &pos) != nil || strings.ContainsAny(pos.Folder, "\x00\r\n") ||
-		(letter && (pos.Folder == "" || pos.UID == 0 || pos.Validity == 0)) {
+		(letter && (pos.Before != 0 || pos.PageKey != "" || pos.Folder == "" || pos.UID == 0 || pos.Validity == 0)) {
 		return pos, fmt.Errorf("некорректный адрес письма или папки")
 	}
 	return pos, nil
@@ -86,9 +86,23 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 	var validity uint32
 	var entries []mail.FolderEntry
 	if doc.deskLive {
+		if pos.UID != 0 || (pos.Before != 0 && (pos.Validity == 0 || pos.PageKey != deskPageKey(doc, account.Folder, pos.Validity))) {
+			return fmt.Errorf("подключение изменилось, откройте папку заново")
+		}
+		cursor := account
+		if pos.Before != 0 {
+			cursor.Before, cursor.Validity = pos.Before, pos.Validity
+		}
 		var page deskMailValue
-		page, err = s.deskPage(doc, account, limit)
+		page, err = s.deskPage(doc, cursor, min(limit, 100))
 		validity, entries = page.validity, page.entries
+		if err == nil {
+			doc.MailPage = &deskMailPage{Total: page.total, Key: deskPageKey(doc, account.Folder, validity)}
+			if page.next != 0 {
+				cursor.Before, cursor.Validity, cursor.PageKey = page.next, validity, doc.MailPage.Key
+				doc.MailPage.Next = mailClientScreen + "folder~" + clientPosition(cursor)
+			}
+		}
 	} else {
 		validity, entries, err = s.eng.ClientFolder(account, limit)
 	}
@@ -150,6 +164,9 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 			return nil
 		}
 		return err
+	}
+	if doc.deskLive {
+		doc.MailSender = newDeskSender(doc.deskSource, entry.FromName, entry.FromAddr)
 	}
 	doc.Heading = subjectOr(entry.Subject)
 	doc.Subheading = entry.FromAddr + " · " + clientMailState(entry.FolderEntry, s.now())

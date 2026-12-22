@@ -92,8 +92,11 @@ type envelope struct {
 	Body struct {
 		Fault *soapFault `xml:"Fault"`
 		Resp  struct {
-			Busy     []busyResponse `xml:"FreeBusyResponseArray>FreeBusyResponse"`
-			Messages struct {
+			Class       string         `xml:"ResponseClass,attr"`
+			PhotoCode   string         `xml:"ResponseCode"`
+			PictureData string         `xml:"PictureData"`
+			Busy        []busyResponse `xml:"FreeBusyResponseArray>FreeBusyResponse"`
+			Messages    struct {
 				List []respMsg `xml:",any"`
 			} `xml:"ResponseMessages"`
 		} `xml:",any"`

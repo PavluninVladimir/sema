@@ -16,6 +16,8 @@ import (
 type MailPosition struct {
 	Account, Folder string
 	UID, Validity   uint32
+	PageKey         string `json:"PageKey,omitempty"`
+	Before          uint32 `json:"Before,omitempty"`
 }
 
 func (e *Engine) ClientMailboxes(account string) ([]mail.Mailbox, error) {
@@ -212,25 +214,27 @@ func (e *Engine) DeskMailboxes(account string, directory *ews.PreviewFolders) ([
 
 // DeskFolder запрашивает только конверты. Внутренние адреса Exchange
 // разрешаем при открытии, чтобы не загружать MIME всей страницы.
-func (e *Engine) DeskFolder(pos MailPosition, limit int, directory *ews.PreviewFolders) (uint32, []mail.FolderEntry, error) {
+func (e *Engine) DeskFolder(pos MailPosition, limit int, directory *ews.PreviewFolders) (mail.HeaderPage, error) {
 	acct, err := e.mailClientAccount(pos.Account, false)
 	if err != nil {
-		return 0, nil, err
-	}
-	if !e.isEWS(acct) {
-		return e.ClientFolder(pos, limit)
+		return mail.HeaderPage{}, err
 	}
 	var ids sync.Map
-	sess, err := e.dialEWSPreview(pos.Account, true, func(uid uint32, id string) { ids.Store(uid, id) }, directory)
+	var sess *mail.Session
+	if e.isEWS(acct) {
+		sess, err = e.dialEWSPreview(pos.Account, true, func(uid uint32, id string) { ids.Store(uid, id) }, directory)
+	} else {
+		sess, err = e.DialMailbox(pos.Account)
+	}
 	if err != nil {
-		return 0, nil, err
+		return mail.HeaderPage{}, err
 	}
 	defer sess.Close()
-	valid, entries, err := sess.FolderEntries(pos.Folder, limit)
-	for i := range entries {
-		if id, ok := ids.Load(entries[i].UID); ok {
-			entries[i].ExchangeID = id.(string)
+	page, err := sess.FolderPage(pos.Folder, limit, pos.Validity, pos.Before)
+	for i, entry := range page.Entries {
+		if id, ok := ids.Load(entry.UID); ok {
+			page.Entries[i].ExchangeID = id.(string)
 		}
 	}
-	return valid, entries, err
+	return page, err
 }

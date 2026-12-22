@@ -63,7 +63,7 @@ func TestDeskLightExchange(t *testing.T) {
 	s.dropMenu()
 	k := deskMailboxKey(acc.Name, s.eng.DeskMailConfigs()[acc.Name])
 	pos := engine.MailPosition{Account: acc.Name, Folder: "INBOX", Validity: 1, UID: 91}
-	_, err := s.deskData.mail.read(deskMailKey{k, "INBOX", 0, 0, 100}, func() (deskMailValue, error) {
+	_, err := s.deskData.mail.read(deskMailKey{k, "INBOX", 0, 0, 100, 0}, func() (deskMailValue, error) {
 		return deskMailValue{validity: 1, entries: []mail.FolderEntry{{Fetched: mail.Fetched{UID: 91, MessageID: "<desk-light@example.test>", Subject: "Тест"}, ExchangeID: "exchange-1"}}}, nil
 	})
 	if err != nil {

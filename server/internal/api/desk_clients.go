@@ -21,7 +21,7 @@ func (s *Server) deskClients(doc *Document) error {
 			if p.Kind != "cli" || p.BaseURL != cmd {
 				continue
 			}
-			row := Component{Type: "row", Subtitle: deskClients[cmd], Caption: "Войдите в аккаунт в самой программе. После подключения назначьте её на вкладке «Роли»."}
+			row := Component{Type: "row", Subtitle: deskClients[cmd], Caption: "Войдите в аккаунт в самой программе. После подключения выберите модель на вкладке «Роли»."}
 			if _, err := llm.ClientPath(cmd); err != nil {
 				row.Caption = fmt.Sprintf("Установите %s и выполните вход. Команда %s не найдена.", row.Subtitle, cmd)
 				row.Badge = "Не найден"
@@ -29,16 +29,29 @@ func (s *Server) deskClients(doc *Document) error {
 				row.Badge = "Установлен"
 				row.Actions = []Action{{Action: "add_cli_model", Target: p.Name, Label: "Подключить", Style: "primary"}}
 			}
+			count := 0
+			legacy := false
 			for _, card := range cards {
-				if card.Type == "cli" && card.BaseURL == cmd {
-					row.Badge = "Подключён"
-					row.Caption = card.Name
-					if _, err := llm.ClientPath(cmd); err != nil {
-						row.Badge = "Не найден"
-						row.Caption = "Подключение сохранено. Установите программу на этом компьютере."
+				if card.Type != "cli" || card.BaseURL != cmd {
+					continue
+				}
+				if cmd != "claude" && card.Model == cmd {
+					legacy = true
+					continue
+				}
+				if !card.Gone {
+					count++
+				}
+			}
+			if (count > 0 || legacy) && row.Badge != "Не найден" {
+				row.Badge = "Подключён"
+				row.Caption = plural(count, "модель", "модели", "моделей")
+				row.Actions = []Action{{Action: "$goto", Target: providerAddr(p.Name, providerTabKey), Label: "Открыть"}}
+				if cmd != "claude" {
+					if count == 0 {
+						row.Caption = "Обновите список, чтобы выбрать конкретную модель для каждой роли."
 					}
-					row.Actions = []Action{{Action: "$goto", Target: modelAddr(card.Name), Label: "Открыть"}}
-					break
+					row.Actions = append(row.Actions, Action{Action: "add_cli_model", Target: p.Name, Label: "Обновить список моделей"})
 				}
 			}
 			group.Children = append(group.Children, row)

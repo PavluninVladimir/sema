@@ -286,6 +286,9 @@ func (s *Server) buildProvider(doc *Document, group, tab string, limit int) erro
 	case hasConf && conf.Kind == "typesafe":
 		primary := Action{Action: "$goto", Target: mailClassifierScreen, Label: "Настроить классификатор", Style: "plain"}
 		e.Primary = &primary
+	case hasConf && conf.Kind == "cli" && (conf.BaseURL == "pi" || conf.BaseURL == "codex"):
+		primary := Action{Action: "add_cli_model", Target: group, Label: "Обновить список моделей"}
+		e.Primary = &primary
 	case hasConf && conf.Catalog && conf.Kind != "cli" && conf.Kind != "fal":
 		primary := Action{Action: "connect_provider_models", Target: group, Label: "Обновить список моделей"}
 		e.Primary = &primary
@@ -389,7 +392,7 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 		rows = append(rows, row)
 	} else if info.HasConf && info.Conf.Kind == "cli" {
 		rows = append(rows, Component{Type: "row", Layout: "wide", ID: "provkey-" + info.Group, Subtitle: "Ключ",
-			Caption: "Оплата по подписке", Badges: []Badge{{Text: "не нужен"}}})
+			Caption: "Доступ настраивается в самом клиенте", Badges: []Badge{{Text: "не нужен"}}})
 	}
 	if len(info.Cards) > 0 && !(info.HasConf && info.Conf.Kind == "cli") {
 		search := "выключен у всех"

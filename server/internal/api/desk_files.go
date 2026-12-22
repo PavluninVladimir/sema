@@ -83,7 +83,7 @@ func (s *Server) deskExchangeAttachment(pos engine.MailPosition, index int, toke
 	if conf == nil {
 		return nil, fmt.Errorf("ящик недоступен")
 	}
-	k := deskMailKey{deskMailboxKey(pos.Account, conf), pos.Folder, pos.Validity, pos.UID, 0}
+	k := deskMailKey{deskMailboxKey(pos.Account, conf), pos.Folder, pos.Validity, pos.UID, 0, 0}
 	c := &s.deskData.mail
 	c.mu.Lock()
 	var f mail.DeskPart

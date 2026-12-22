@@ -12,6 +12,7 @@ import (
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
+	"github.com/PavluninVladimir/sema/server/internal/mail/ews"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -29,6 +30,8 @@ type deskCitation struct {
 	Email  string `json:"email,omitempty"`
 }
 type deskAnswer struct {
+	Photo    string         `json:"photo,omitempty"`
+	Contact  *ews.Contact   `json:"contact,omitempty"`
 	Text     string         `json:"text,omitempty"`
 	Status   string         `json:"status,omitempty"`
 	Sources  []deskCitation `json:"sources,omitempty"`
@@ -103,6 +106,8 @@ func (s *Server) deskAssist(ctx context.Context, q deskQuestion) (a deskAnswer) 
 	boxes := s.eng.DeskMailConfigs()
 	q.Query = strings.TrimSpace(q.Query)
 	switch q.Op {
+	case "sender_photo", "sender_contact":
+		return s.senderInfo(ctx, q, boxes)
 	case "accounts", "exchange":
 		for k, c := range boxes {
 			if c != nil && (q.Op == "accounts" || c.Auth == store.AuthEWS) {
@@ -303,7 +308,7 @@ func (s *Server) assistLetter(screen string, boxes map[string]*store.MailConf) (
 		if err != nil || cfg == nil || cfg.Skipped(pos.Folder) {
 			return nil, ""
 		}
-		key := deskMailKey{deskMailboxKey(pos.Account, cfg), pos.Folder, pos.Validity, pos.UID, 0}
+		key := deskMailKey{deskMailboxKey(pos.Account, cfg), pos.Folder, pos.Validity, pos.UID, 0, 0}
 		cache := &s.deskData.mail
 		cache.mu.Lock()
 		row := cache.items[key]

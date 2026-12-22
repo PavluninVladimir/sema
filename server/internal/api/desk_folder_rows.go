@@ -2,13 +2,42 @@ package api
 
 import (
 	"fmt"
+	"hash/maphash"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
+
+type deskMailPage struct {
+	Total uint32 `json:"total"`
+	Key   string `json:"key"`
+	Next  string `json:"next,omitempty"`
+}
+
+// Per-process opaque keys: a continuation from a previous server, mailbox
+// connection or UIDVALIDITY cannot be folded into the current list.
+var deskPageSeed = maphash.MakeSeed()
+
+func deskPageKey(doc *Document, folder string, validity uint32) string {
+	return strconv.FormatUint(maphash.Comparable(deskPageSeed, struct {
+		Source   deskSourceKey
+		Folder   string
+		Validity uint32
+	}{doc.deskSource, folder, validity}), 36)
+}
+func threadKeys(m *store.Message) []string {
+	var out []string
+	for _, raw := range append(strings.Fields(m.Refs), m.MessageID) {
+		if id := strings.Trim(raw, "<> "); id != "" && !strings.ContainsAny(id, "<> \t\r\n") {
+			out = append(out, strconv.FormatUint(maphash.String(deskPageSeed, id), 36))
+		}
+	}
+	return out
+}
 
 // Только конверты уже запрошенной страницы. Ключ просмотра включает UIDVALIDITY,
 // а для связи ответов используем заголовки Message-ID и In-Reply-To.
@@ -52,6 +81,6 @@ func (s *Server) deskFolderRows(doc *Document, box engine.MailPosition, validity
 		if groups[i] != "" {
 			group = fmt.Sprintf("%s:%d:%s", doc.Active, validity, groups[i])
 		}
-		doc.Panel = append(doc.Panel, PanelItem{DayLabel: deskMailDay(entry.Date, now), ID: mailClientScreen + "letter~" + clientPosition(box), Title: from, Subtitle: subjectOr(entry.Subject), Preview: email, Kind: "letter", Group: group, Meta: stamp, Unread: !entry.Seen, Starred: entry.Starred})
+		doc.Panel = append(doc.Panel, PanelItem{SenderKey: senderKey(doc.deskSource, entry.FromAddr), ThreadKeys: threadKeys(page[i]), DayLabel: deskMailDay(entry.Date, now), ID: mailClientScreen + "letter~" + clientPosition(box), Title: from, Subtitle: subjectOr(entry.Subject), Preview: email, Kind: "letter", Group: group, Meta: stamp, Unread: !entry.Seen, Starred: entry.Starred})
 	}
 }

@@ -2,6 +2,7 @@ package ews
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/mail"
 	"strings"
@@ -14,7 +15,21 @@ type Person struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
 }
+type Contact struct {
+	Name       string `json:"name,omitempty"`
+	Job        string `json:"job,omitempty"`
+	Department string `json:"department,omitempty"`
+	Company    string `json:"company,omitempty"`
+	Phone      string `json:"phone,omitempty"`
+}
 type resolution struct {
+	Job        string `xml:"Contact>JobTitle"`
+	Department string `xml:"Contact>Department"`
+	Company    string `xml:"Contact>CompanyName"`
+	Phones     []struct {
+		Key    string `xml:"Key,attr"`
+		Number string `xml:",chardata"`
+	} `xml:"Contact>PhoneNumbers>Entry"`
 	Name      string   `xml:"Mailbox>Name"`
 	Routing   string   `xml:"Mailbox>RoutingType"`
 	Email     string   `xml:"Mailbox>EmailAddress"`
@@ -74,6 +89,66 @@ func (c *Client) ResolveNames(ctx context.Context, query string) ([]Person, erro
 		}
 	}
 	return out, nil
+}
+
+func (c *Client) UserPhoto(ctx context.Context, email string) ([]byte, error) {
+	if !SMTPAddress(email) {
+		return nil, fmt.Errorf("нет почтового адреса")
+	}
+	var response envelope
+	err := c.call(ctx, "<m:GetUserPhoto><m:Email>"+esc(email)+"</m:Email><m:SizeRequested>HR96x96</m:SizeRequested></m:GetUserPhoto>", &response)
+	if err != nil {
+		return nil, err
+	}
+	r := response.Body.Resp
+	if r.Class != "Success" || r.PhotoCode != "NoError" || len(r.PictureData) > 512<<10 {
+		return nil, nil
+	}
+	return base64.StdEncoding.DecodeString(strings.TrimSpace(r.PictureData))
+}
+
+// ResolveNames is a fuzzy search. Never display a different person's
+// contact information, including when there was only one suggestion.
+func (c *Client) SenderContact(ctx context.Context, email string) (*Contact, error) {
+	if !SMTPAddress(email) {
+		return nil, fmt.Errorf("нет почтового адреса")
+	}
+	var response envelope
+	err := c.call(ctx, "<m:ResolveNames ReturnFullContactData=\"true\" SearchScope=\"ActiveDirectoryContacts\"><m:UnresolvedEntry>"+esc(email)+"</m:UnresolvedEntry></m:ResolveNames>", &response)
+	if err != nil {
+		return nil, err
+	}
+	for _, msg := range response.Body.Resp.Messages.List {
+		if msg.Code == "ErrorNameResolutionNoResults" {
+			continue
+		}
+		if err := msg.err(); err != nil {
+			return nil, err
+		}
+		for _, r := range msg.Resolutions {
+			for _, raw := range append(r.Addresses, r.Email) {
+				addr := strings.TrimSpace(raw)
+				if len(addr) > 5 && strings.EqualFold(addr[:5], "smtp:") {
+					addr = addr[5:]
+				}
+				if !strings.EqualFold(addr, email) {
+					continue
+				}
+				card := &Contact{Name: r.Display, Job: r.Job, Company: r.Company, Department: r.Department}
+				if card.Name == "" {
+					card.Name = r.Name
+				}
+				for _, ph := range r.Phones {
+					if ph.Key == "BusinessPhone" {
+						card.Phone = ph.Number
+						break
+					}
+				}
+				return card, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
 type busyResponse struct {

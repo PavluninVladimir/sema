@@ -21,11 +21,12 @@ import (
 const modelsKey = "models.json"
 
 type ModelConf struct {
-	Name    string `json:"name"`
-	Vision  bool   `json:"vision,omitempty"`  // видит картинки
-	Search  bool   `json:"search,omitempty"`  // умеет искать в интернете
-	Hears   bool   `json:"hears,omitempty"`   // слышит: распознаёт речь (/audio/transcriptions)
-	Context int    `json:"context,omitempty"` // размер контекста
+	ClientMissing bool   `json:"clientMissing,omitempty"`
+	Name          string `json:"name"`
+	Vision        bool   `json:"vision,omitempty"`  // видит картинки
+	Search        bool   `json:"search,omitempty"`  // умеет искать в интернете
+	Hears         bool   `json:"hears,omitempty"`   // слышит: распознаёт речь (/audio/transcriptions)
+	Context       int    `json:"context,omitempty"` // размер контекста
 	// Price — цена за миллион токенов; у моделей речи — за минуту звука:
 	// «$0.003 / мин» (см. parsePerMinute)
 	Price string `json:"price,omitempty"`

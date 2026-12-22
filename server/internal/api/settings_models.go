@@ -453,9 +453,17 @@ func (s *Server) modelsWithProvider() ([]string, func(string) string) {
 // файлом запуска подписывается голым именем, как и раньше.
 func (s *Server) modelLabels(cards []engine.ModelCard) ([]string, func(string) string) {
 	group := make(map[string]string, len(cards))
+	selectable := make(map[string]bool, len(cards))
 	for _, c := range cards {
+		selectable[c.Name] = c.Type != "cli" || (c.BaseURL != "pi" && c.BaseURL != "codex") || (!c.Gone && c.Model != c.BaseURL)
 		if !c.FromFile && c.Group != "" {
 			group[c.Name] = c.Group
+			if c.Type == "cli" && (c.BaseURL == "pi" || c.BaseURL == "codex") {
+				group[c.Name] = deskClients[c.BaseURL]
+				if c.Model == c.BaseURL {
+					group[c.Name] = "По умолчанию в клиенте"
+				}
+			}
 		}
 	}
 	label := func(name string) string {
@@ -470,7 +478,9 @@ func (s *Server) modelLabels(cards []engine.ModelCard) ([]string, func(string) s
 	names := s.eng.ProviderNames()
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		out = append(out, label(name))
+		if selectable[name] {
+			out = append(out, label(name))
+		}
 	}
 	return out, label
 }

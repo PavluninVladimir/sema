@@ -232,7 +232,9 @@ func deskFolderTarget(doc *Document, screen string) {
 	if !strings.HasPrefix(screen, mailClientScreen+"folder~") {
 		return
 	}
-	doc.ActiveTab = screen
+	if doc.MailPage == nil {
+		doc.ActiveTab = screen
+	}
 	if len(doc.Components) > 0 && doc.Components[0].Type == "crumb" {
 		doc.Components[0] = backCrumb(deskFoldersPage, "Папки", doc.Heading)
 	}

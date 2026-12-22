@@ -206,6 +206,64 @@ func TestClientFoldersIMAP(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("исходящая копия отсутствует: %v", err)
 	}
+	t.Run("продолжение папки при изменении состава", func(t *testing.T) {
+		if err := user.Create("History", nil); err != nil {
+			t.Fatal(err)
+		}
+		add := func(n int) {
+			data := fmt.Sprintf("From: a@example.test\r\nTo: b@example.test\r\nSubject: %d\r\nMessage-ID: <test%d@example.test>\r\n\r\nbody", n, n)
+			cmd := s.c.Append("History", int64(len(data)), nil)
+			if _, err := fmt.Fprint(cmd, data); err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := 1; i <= 123; i++ {
+			add(i)
+		}
+		first, err := s.FolderPage("History", 50, 0, 0)
+		if err != nil || first.Total != 123 || len(first.Entries) != 50 || first.Next != 74 {
+			t.Fatal(first, err)
+		}
+		add(124)
+		second, err := s.FolderPage("History", 50, first.Validity, first.Next)
+		if err != nil || second.Total != 124 || len(second.Entries) != 50 || second.Next != 24 || second.Entries[0].UID != 73 {
+			t.Fatal(second, err)
+		}
+		if _, err = s.FolderPage("History", 50, first.Validity+1, first.Next); err == nil {
+			t.Fatal("stale generation")
+		}
+		if err := s.MoveFolderEntry("History", first.Next, first.Validity, "Archive"); err != nil {
+			t.Fatal(err)
+		}
+		again, err := s.FolderPage("History", 50, first.Validity, first.Next)
+		if err != nil || len(again.Entries) != 50 || again.Entries[0].UID != 73 || again.Next != 24 {
+			t.Fatal(again, err)
+		}
+		last, err := s.FolderPage("History", 50, first.Validity, again.Next)
+		if err != nil || len(last.Entries) != 23 || last.Next != 0 || last.Entries[0].Seen {
+			t.Fatal(last, err)
+		}
+		expected := uint32(123)
+		for _, batch := range []HeaderPage{first, again, last} {
+			for _, msg := range batch.Entries {
+				if msg.UID != expected || msg.Seen {
+					t.Fatalf("expected unread UID %d, got %d (seen=%t)", expected, msg.UID, msg.Seen)
+				}
+				expected--
+			}
+		}
+		if expected != 0 {
+			t.Fatal("missing messages", expected)
+		}
+
+	})
+
 }
 
 type imapTestTranscript struct {

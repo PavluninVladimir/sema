@@ -227,7 +227,14 @@ func (c *Client) post(ctx context.Context, body string) (*http.Response, error) 
 	// его своим рукопожатием; для Basic это и есть вход
 	req.SetBasicAuth(c.cfg.Login, c.cfg.Password)
 
-	resp, err := c.http.Do(req)
+	transport := c.http
+	if strings.HasPrefix(body, "<m:GetUserPhoto>") || strings.HasPrefix(body, "<m:ResolveNames ") {
+		// A directory lookup is scoped to the configured mailbox endpoint.
+		scoped := *c.http
+		scoped.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		transport = &scoped
+	}
+	resp, err := transport.Do(req)
 	if err != nil {
 		return nil, transportError(c.cfg.URL, err)
 	}
@@ -242,7 +249,11 @@ func (c *Client) call(ctx context.Context, body string, out *envelope) error {
 		return err
 	}
 	defer resp.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 512<<20))
+	limit := int64(512 << 20)
+	if strings.HasPrefix(body, "<m:GetUserPhoto>") {
+		limit = 768 << 10
+	}
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return fmt.Errorf("ответ Exchange оборвался: %w", err)
 	}

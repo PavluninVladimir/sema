@@ -132,6 +132,12 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 			if _, err := llm.ClientPath(p.BaseURL); err != nil {
 				return "", fmt.Errorf("Программа %s не найдена", name)
 			}
+			if p.BaseURL == "pi" || p.BaseURL == "codex" {
+				if _, err := s.eng.RefreshClientModels(context.Background(), p.BaseURL); err != nil {
+					return "", err
+				}
+				return providerAddr(p.Name, providerTabKey), nil
+			}
 			for _, card := range s.eng.ModelCards() {
 				if card.Type == "cli" && card.BaseURL == p.BaseURL {
 					return deskClientsScreen, nil

@@ -23,10 +23,11 @@ import (
 )
 
 type cliProvider struct {
-	custom  bool
-	name    string
-	command string   // claude | codex | своя программа
-	args    []string // аргументы неинтерактивного режима
+	custom   bool
+	modelErr error
+	name     string
+	command  string   // claude | codex | своя программа
+	args     []string // аргументы неинтерактивного режима
 }
 
 // cliArgs — как позвать известные клиенты без интерактивного режима.
@@ -97,6 +98,9 @@ func newCLI(name string, p config.Provider) *cliProvider {
 		c.args = fields[1:]
 	} else {
 		c.args = cliArgs[c.command]
+		if (c.command == "pi" || c.command == "codex") && p.Model != "" && p.Model != c.command {
+			c.args, c.modelErr = withClientModel(c.command, p.Model)
+		}
 	}
 	return c
 }
@@ -104,6 +108,9 @@ func newCLI(name string, p config.Provider) *cliProvider {
 func (c *cliProvider) Name() string { return c.name }
 
 func (c *cliProvider) Complete(ctx context.Context, prompt string) (string, error) {
+	if c.modelErr != nil {
+		return "", c.modelErr
+	}
 	path, err := ClientPath(c.command)
 	if err != nil {
 		return "", fmt.Errorf("клиент %q не установлен на этой машине", c.command)

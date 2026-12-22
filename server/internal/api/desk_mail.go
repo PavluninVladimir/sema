@@ -65,6 +65,10 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		doc.Panel = append(doc.Panel, PanelItem{ID: deskLetterAddress(max(0, offset-limit), 0, account), Title: "‹ Новее", Kind: "page"})
 	}
 	groups := deskThreads(messages[:min(len(messages), limit)])
+	var accounts map[string]*store.MailConf
+	if doc.desk {
+		accounts = s.eng.DeskMailConfigs()
+	}
 	var current *store.Message
 	for i, m := range messages {
 		if i == limit {
@@ -87,6 +91,9 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 			stamp = m.Date.Local().Format("15:04")
 		}
 		row := PanelItem{DayLabel: deskMailDay(m.Date, s.calendarTime().Local()), ID: deskLetterAddress(offset, m.ID, account), Title: from, Subtitle: subject, Meta: stamp, Kind: "letter", Group: groups[i], Preview: mail.CleanSnippet(mail.DisplayText(m.Snippet))}
+		if cfg := accounts[m.Account]; cfg != nil {
+			row.SenderKey = senderKey(deskMailboxKey(m.Account, cfg), m.FromAddr)
+		}
 		doc.Panel = append(doc.Panel, row)
 		if selected == m.ID {
 			current = m
@@ -108,6 +115,9 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		return nil
 	}
 	m := current
+	if cfg := accounts[m.Account]; cfg != nil {
+		doc.MailSender = newDeskSender(deskMailboxKey(m.Account, cfg), m.FromName, m.FromAddr)
+	}
 	id := strconv.FormatInt(m.ID, 10)
 	bodies, err := s.eng.Store().Bodies([]int64{m.ID})
 	if err != nil {

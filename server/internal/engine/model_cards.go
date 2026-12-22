@@ -167,6 +167,12 @@ func (e *Engine) ModelCards() []ModelCard {
 			card.Problem = "нет ключа"
 		}
 		if c.Type == "cli" {
+			if c.ClientMissing {
+				card.Gone = true
+				if !card.InRoles() && e.ActiveProvider() != c.Name {
+					continue
+				}
+			}
 			card.Problem = ""
 			if a, ok := e.provider(c.Name).(interface{ Available() error }); ok {
 				if err := a.Available(); err != nil {
