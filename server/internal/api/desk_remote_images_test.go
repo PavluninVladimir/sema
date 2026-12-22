@@ -75,3 +75,46 @@ func TestDeskPictureConsent(t *testing.T) {
 		t.Fatal("cross-letter leak or duplicate download", calls.Load())
 	}
 }
+
+func TestDeskPictureLargeDigestRetry(t *testing.T) {
+	// A noisy photograph used to take up most of the entire message budget.
+	img := image.NewRGBA(image.Rect(0, 0, 500, 500))
+	seed := uint32(42)
+	for i := range img.Pix {
+		seed = 1664525*seed + 1013904223
+		img.Pix[i] = byte(seed >> 24)
+		if i%4 == 3 {
+			img.Pix[i] = 255
+		}
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	client := &http.Client{Transport: imageTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		code := 200
+		if r.URL.Path == "/missing" {
+			code = 404
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(bytes.NewReader(data.Bytes()))}, nil
+	})}
+	raw := `<table><tr><td>Фото</td></tr></table>`
+	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "missing", "a"} {
+		raw += `<img src="https://img.example/` + name + `">`
+	}
+	urls := mail.ExternalPictures(raw)
+	pics := fetchDeskImages(client, urls, nil, mail.PictureLimit(raw))
+	if len(pics) != 8 || calls.Load() != 9 {
+		t.Fatal(len(pics), calls.Load())
+	}
+	out := mail.DisplayPictures(raw, pics)
+	if len(out) > 2<<20 || strings.Count(out, "<img") != 9 || strings.Contains(out, "https://") {
+		t.Fatal("pictures lost", len(out), strings.Count(out, "<img"))
+	}
+	again := fetchDeskImages(client, urls, pics, mail.PictureLimit(raw))
+	if len(again) != 8 || calls.Load() != 10 {
+		t.Fatal("successful downloads repeated", len(again), calls.Load())
+	}
+}

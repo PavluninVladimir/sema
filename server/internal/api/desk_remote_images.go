@@ -25,6 +25,7 @@ type deskImageOffer struct {
 	screen             string
 	used               time.Time
 	urls               []string
+	limit              int
 	loading, attempted bool
 	images             map[string]string
 }
@@ -60,7 +61,7 @@ func (c *deskImageOffers) offer(screen, html string, local map[string]string) (C
 			}
 			delete(c.items, oldest)
 		}
-		o = &deskImageOffer{screen: screen, urls: urls}
+		o = &deskImageOffer{screen: screen, urls: urls, limit: mail.PictureLimit(html)}
 		c.items[token] = o
 	}
 	o.used = now
@@ -119,7 +120,7 @@ func (c *deskImageOffers) start(screen, token string) error {
 	row.loading = true
 	client := c.client
 	go func() {
-		images := fetchDeskImages(client, row.urls, row.images)
+		images := fetchDeskImages(client, row.urls, row.images, row.limit)
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.items[token] == row {
@@ -130,7 +131,7 @@ func (c *deskImageOffers) start(screen, token string) error {
 	}()
 	return nil
 }
-func fetchDeskImages(client *http.Client, urls []string, previous map[string]string) map[string]string {
+func fetchDeskImages(client *http.Client, urls []string, previous map[string]string, limit int) map[string]string {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	pics := map[string]string{}
@@ -158,7 +159,7 @@ func fetchDeskImages(client *http.Client, urls []string, previous map[string]str
 				if len(data) == 0 {
 					continue
 				}
-				uri := mail.InlinePicture(data)
+				uri := mail.InlinePictureFit(data, limit)
 				mu.Lock()
 				if uri != "" && len(uri) <= left {
 					pics["remote:"+addr] = uri
@@ -176,7 +177,7 @@ func deskImageGet(ctx context.Context, client *http.Client, addr string) []byte 
 	if err != nil || netguard.ValidateURL(req.URL) != nil {
 		return nil
 	}
-	req.Header.Set("Accept", "image/png,image/jpeg,image/gif")
+	req.Header.Set("Accept", "image/png,image/jpeg,image/webp,image/gif")
 	res, err := client.Do(req)
 	if err != nil {
 		return nil

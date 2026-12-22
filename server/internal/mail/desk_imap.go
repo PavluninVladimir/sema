@@ -117,6 +117,7 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 		}
 	}
 	msg.Pictures = map[string]string{}
+	limit := PictureLimit(msg.Body.HTML)
 	size := 0
 	for _, p := range picks {
 		if !refs[p.cid] || !strings.HasPrefix(p.kind, "image/") {
@@ -126,7 +127,7 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 		if err != nil {
 			continue
 		}
-		if uri := InlinePicture(raw); uri != "" && size+len(uri) < 1500<<10 {
+		if uri := InlinePictureFit(raw, limit); uri != "" && size+len(uri) <= 1500<<10 {
 			msg.Pictures[p.cid] = uri
 			size += len(uri)
 		}

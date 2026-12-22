@@ -7,6 +7,7 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"hash"
 	"sort"
+	"strconv"
 	"sync"
 )
 
@@ -85,11 +86,16 @@ func imageOfferToken(screen, raw string) string {
 
 // Hash the bytes after the file access check. Two attachments with the same
 // name or CID do not necessarily contain the same picture.
-func (c *letterRenderCache) picture(raw []byte) string {
+func (c *letterRenderCache) picture(raw []byte) string { return c.pictureFit(raw, 1500<<10) }
+func (c *letterRenderCache) pictureFit(raw []byte, limit int) string {
 	if len(raw) == 0 || len(raw) > mail.MaxPictureBytes {
 		return ""
 	}
-	key := sha256.Sum256(raw)
+	h := sha256.New()
+	hashField(h, strconv.Itoa(limit))
+	h.Write(raw)
+	var key [sha256.Size]byte
+	copy(key[:], h.Sum(nil))
 	c.mu.Lock()
 	for _, it := range c.pictures {
 		if it.key == key {
@@ -98,7 +104,7 @@ func (c *letterRenderCache) picture(raw []byte) string {
 		}
 	}
 	c.mu.Unlock()
-	uri := mail.InlinePicture(raw)
+	uri := mail.InlinePictureFit(raw, limit)
 	if uri != "" {
 		c.mu.Lock()
 		if len(c.pictures) >= 12 {

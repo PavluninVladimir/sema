@@ -231,3 +231,72 @@ func letterAttrs(n *xhtml.Node) (string, bool) {
 	}
 	return attrs.String(), true
 }
+
+// A layout row has two or three sizeable cells in a presentation table
+// or a standalone block. Never stack rows of a data grid or merged cells.
+func newsletterColumns(row *xhtml.Node) bool {
+	if row == nil || row.Data != "tr" || row.Parent == nil {
+		return false
+	}
+	table := row.Parent
+	if table.Data == "tbody" {
+		table = table.Parent
+	}
+	if table == nil || table.Data != "table" {
+		return false
+	}
+	presentation := false
+	for _, a := range table.Attr {
+		if a.Key == "role" && (a.Val == "presentation" || a.Val == "none") {
+			presentation = true
+		}
+	}
+	if !presentation {
+		for _, node := range []*xhtml.Node{row.PrevSibling, row.NextSibling} {
+			if node != nil && node.Type == xhtml.TextNode {
+				if node == row.PrevSibling {
+					node = node.PrevSibling
+				} else {
+					node = node.NextSibling
+				}
+			}
+			if node != nil {
+				return false
+			}
+		}
+	}
+	cells, wide := 0, 0
+	for cell := row.FirstChild; cell != nil; cell = cell.NextSibling {
+		if cell.Type != xhtml.ElementNode {
+			continue
+		}
+		cells++
+		if cells > 3 || cell.Data != "td" {
+			return false
+		}
+		width := ""
+		for _, a := range cell.Attr {
+			switch a.Key {
+			case "colspan", "rowspan":
+				return false
+			case "width":
+				width = a.Val
+			case "style":
+				for _, decl := range strings.Split(a.Val, ";") {
+					if k, v, ok := strings.Cut(decl, ":"); ok && strings.EqualFold(strings.TrimSpace(k), "width") {
+						width = v
+					}
+				}
+			}
+		}
+		width = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(width), "!important"))
+		threshold := 150.
+		if strings.HasSuffix(width, "%") {
+			threshold = 25
+		}
+		if x, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(width, "%"), "px"), "pt"), 64); err == nil && x >= threshold {
+			wide++
+		}
+	}
+	return cells >= 2 && (wide >= 2 || presentation && wide >= 1)
+}

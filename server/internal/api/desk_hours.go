@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+const deskWeekdaysKey = "desk.calendar.weekdays_only"
 const deskHoursKey = "desk.calendar.hours"
 const deskHoursDefault = "09:00-18:00"
 
@@ -54,11 +55,12 @@ func hourReturn(value string) string {
 }
 func (s *Server) deskHoursForm(doc *Document, value string) {
 	doc.Tabs = nil
-	doc.Heading = "Рабочие часы"
+	doc.Heading = "Рабочая неделя и часы"
 	doc.Subheading = "Остальное время выделено серым. В эти часы тоже можно создавать и открывать события."
 	back := hourReturn(value)
-	doc.Components = []Component{backCrumb(back, "Календарь", "Рабочие часы"),
-		{Type: "form", ID: "desk-hours", Fields: []Field{{Type: "timespan", Name: "hours", Label: "Рабочий день", Value: s.workHours(), Hint: "Укажите местное время в формате ЧЧ:ММ."}},
+	doc.Components = []Component{backCrumb(back, "Календарь", doc.Heading),
+		{Type: "form", ID: "desk-hours", Fields: []Field{{Type: "timespan", Name: "hours", Label: "Рабочий день", Value: s.workHours(), Hint: "Укажите местное время в формате ЧЧ:ММ."},
+			{Type: "toggle", Name: "weekdays_only", Label: "Только рабочие дни", Value: s.eng.Store().Setting(deskWeekdaysKey, "false"), Hint: "В режиме «Неделя» показывать дни с понедельника по пятницу. В повестке останутся все встречи."}},
 			Submit: &Action{Action: "desk_save_hours", Label: "Сохранить", Target: back, Style: "primary"}}}
 }
 func (s *Server) deskSaveHours(req actionRequest) (string, error) {
@@ -69,5 +71,15 @@ func (s *Server) deskSaveHours(req actionRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return hourReturn(req.Target), s.eng.Store().SetSetting(deskHoursKey, span)
+	weekdays, set := req.Params["weekdays_only"]
+	if set && weekdays != "true" && weekdays != "false" {
+		return "", fmt.Errorf("Выберите режим показа недели")
+	}
+	if err := s.eng.Store().SetSetting(deskHoursKey, span); err != nil {
+		return "", err
+	}
+	if set {
+		err = s.eng.Store().SetSetting(deskWeekdaysKey, weekdays)
+	}
+	return hourReturn(req.Target), err
 }

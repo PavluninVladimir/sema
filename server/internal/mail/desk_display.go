@@ -104,8 +104,10 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 	var out bytes.Buffer
 	count, visible := 0, 0
 	imageCount := 0
-	var write func(*xhtml.Node, int) bool
-	write = func(n *xhtml.Node, depth int) bool {
+	limit := 0
+	var write func(*xhtml.Node, int, bool) bool
+	write = func(n *xhtml.Node, depth int, inColumns bool) bool {
+		columns := false
 		count++
 		if depth > 80 || count > 16000 || out.Len() > 2<<20 {
 			return false
@@ -115,7 +117,7 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 		switch n.Type {
 		case xhtml.TextNode:
 			out.WriteString(html.EscapeString(n.Data))
-			if strings.TrimSpace(n.Data) != "" {
+			if strings.Trim(n.Data, " \r\n\t\u00a0\u200b\u200c\u200d\u2060\ufeff") != "" {
 				visible++
 			}
 		case xhtml.ElementNode:
@@ -126,6 +128,10 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 			if formatted {
 				var show bool
 				attrs, show = letterAttrs(n)
+				columns = n.Data == "tr" && newsletterColumns(n)
+				if columns {
+					attrs += ` data-desk-columns=""`
+				}
 				if !show {
 					return true
 				}
@@ -134,14 +140,15 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 			case "head", "script", "style", "iframe", "embed", "svg", "object", "canvas", "template", "noscript", "select", "button", "audio", "video", "textarea", "form":
 				return true
 			case "img":
-				for _, a := range n.Attr {
-					if formatted && (a.Key == "src" || a.Key == "data-blocked-src") && imageCount < 32 {
-						imageCount++
-						if picture := displayImage(a.Val, pictures); (strings.HasPrefix(picture, "data:image/png;base64,") || strings.HasPrefix(picture, "data:image/jpeg;base64,")) && out.Len()+len(picture) < 1800<<10 {
-							out.WriteString(`<img src="` + html.EscapeString(picture) + `"` + attrs + `>`)
-							visible++
-							return true
-						}
+				if src := pictureSource(n.Attr); formatted && src != "" && imageCount < 32 {
+					imageCount++
+					if limit == 0 && len(src) >= 5 && strings.EqualFold(src[:5], "data:") {
+						limit = PictureLimit(raw)
+					}
+					if picture := displayImage(src, pictures, limit); (strings.HasPrefix(picture, "data:image/png;base64,") || strings.HasPrefix(picture, "data:image/jpeg;base64,")) && out.Len()+len(picture) < 1800<<10 {
+						out.WriteString(`<img src="` + html.EscapeString(picture) + `"` + attrs + `>`)
+						visible++
+						return true
 					}
 				}
 				for _, a := range n.Attr {
@@ -169,13 +176,13 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 			}
 		}
 		for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
-			if !write(ch, depth+1) {
+			if !write(ch, depth+1, columns) {
 				return false
 			}
 		}
 		// Decorative image-only cells must not keep an empty column
 		// when an external image is unavailable. Rebuilt on explicit load.
-		if formatted && tag == "td" && images < imageCount && seen == visible && n.Parent != nil && n.Parent.Data == "tr" {
+		if formatted && tag == "td" && (images < imageCount || inColumns) && seen == visible && n.Parent != nil && n.Parent.Data == "tr" {
 			out.Truncate(before)
 			return true
 		}
@@ -184,7 +191,7 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 		}
 		return true
 	}
-	if !write(root, 0) || visible == 0 || out.Len() > 2<<20 {
+	if !write(root, 0, false) || visible == 0 || out.Len() > 2<<20 {
 		return ""
 	}
 	return out.String()

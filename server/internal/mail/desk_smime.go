@@ -80,9 +80,10 @@ func (msg *FolderMessage) ReadSigned(raw []byte) {
 	}
 	pics := map[string]string{}
 	left := 1500 << 10
+	limit := PictureLimit(view.body.HTML)
 	for cid := range ReferencedImages(view.body.HTML) {
 		if data := view.images[cid]; len(data) > 0 {
-			if image := InlinePicture(data); image != "" && len(image) <= left {
+			if image := InlinePictureFit(data, limit); image != "" && len(image) <= left {
 				pics[cid] = image
 				left -= len(image)
 			}

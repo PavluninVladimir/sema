@@ -194,7 +194,7 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 			if part != "calendar:year" {
 				s.deskPlanner(&navigation, part, chosen, from, to, now, visible, calendars)
 			}
-			doc.ToolbarMenu = append([]Action{calendarLink("calendar:hours~"+part+"~"+chosen, "Рабочие часы")}, doc.ToolbarMenu...)
+			doc.ToolbarMenu = append([]Action{calendarLink("calendar:hours~"+part+"~"+chosen, "Рабочая неделя и часы")}, doc.ToolbarMenu...)
 		}
 		doc.Components = append(doc.Components, navigation)
 		if part == "calendar:year" {
@@ -202,7 +202,12 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 			return nil
 		}
 		if part != "calendar:month" {
-			hours := calendarHours(from, to, now, visible, chosen)
+			// Only the time grid is shorter. Keep the agenda, data range and navigation on a full week.
+			gridEnd := to
+			if doc.deskLive && part == "calendar:week" && s.eng.Store().Setting(deskWeekdaysKey, "false") == "true" {
+				gridEnd = from.AddDate(0, 0, 5)
+			}
+			hours := calendarHours(from, gridEnd, now, visible, chosen)
 			hours.Meta = s.workHours()
 			doc.Components = append(doc.Components, hours)
 			return nil

@@ -78,8 +78,9 @@ func (s *Server) deskPictures(k deskMailKey, msg mail.FolderMessage) bool {
 		}
 		pictures := map[string]string{}
 		n := 0
+		limit := mail.PictureLimit(msg.Body.HTML)
 		for _, id := range ids {
-			if uri := mail.InlinePicture(data[id]); uri != "" && n+len(uri) < 1500<<10 {
+			if uri := mail.InlinePictureFit(data[id], limit); uri != "" && n+len(uri) <= 1500<<10 {
 				pictures[wanted[id]] = uri
 				n += len(uri)
 			}
@@ -157,6 +158,7 @@ func (s *Server) archivedDeskPictures(id int64, msg *mail.FolderMessage) {
 	}
 	msg.Pictures = map[string]string{}
 	left, budget := 1500<<10, int64(mail.PictureBudget)
+	limit := mail.PictureLimit(msg.Body.HTML)
 	for _, f := range files {
 		part := mail.DeskPart{Name: f.Filename, Type: f.MIME, Size: f.Size}
 		name := mail.ContentID(f.Filename)
@@ -177,7 +179,7 @@ func (s *Server) archivedDeskPictures(id int64, msg *mail.FolderMessage) {
 					part.Inline = true
 					budget -= f.Size
 					if raw, err := s.eng.FileBytes(f); err == nil {
-						if uri := s.deskData.rendered.picture(raw); uri != "" && len(uri) <= left {
+						if uri := s.deskData.rendered.pictureFit(raw, limit); uri != "" && len(uri) <= left {
 							msg.Pictures[cid] = uri
 							left -= len(uri)
 						}

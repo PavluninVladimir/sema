@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"github.com/PavluninVladimir/sema/server/internal/netguard"
+	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 	xhtml "golang.org/x/net/html"
 	"image"
 	_ "image/gif"
@@ -26,43 +28,125 @@ func ContentID(raw string) string {
 	}
 	return strings.ToLower(strings.Trim(id, "<>"))
 }
-func ReferencedImages(raw string) map[string]bool {
-	ids := map[string]bool{}
-	if len(raw) > 1<<20 {
-		return ids
-	}
-	z := xhtml.NewTokenizer(strings.NewReader(raw))
-	for {
-		t := z.Next()
-		if t == xhtml.ErrorToken {
-			return ids
-		}
-		if t != xhtml.StartTagToken && t != xhtml.SelfClosingTagToken {
+
+// Choose one source for both the offer and the rendered image. Some
+// newsletters put a transparent placeholder in src and the photo in data-src.
+func pictureSource(attrs []xhtml.Attribute) string {
+	var src, lazy, srcset, blocked string
+	for _, a := range attrs {
+		if a.Namespace != "" {
 			continue
 		}
-		name, more := z.TagName()
-		if !strings.EqualFold(string(name), "img") {
-			continue
-		}
-		for more {
-			key, val, again := z.TagAttr()
-			more = again
-			if strings.EqualFold(string(key), "src") && len(val) > 4 && strings.EqualFold(string(val[:4]), "cid:") {
-				if id := ContentID(string(val[4:])); id != "" {
-					ids[id] = true
+		v := strings.TrimSpace(a.Val)
+		switch a.Key {
+		case "hidden":
+			return ""
+		case "height", "width":
+			size := strings.TrimSuffix(strings.ToLower(v), "px")
+			if size == "0" || size == "1" {
+				return ""
+			}
+		case "style":
+			for _, rule := range strings.Split(strings.ToLower(v), ";") {
+				k, val, _ := strings.Cut(rule, ":")
+				k = strings.TrimSpace(k)
+				val = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(val), "!important"))
+				if k == "display" && val == "none" || k == "visibility" && val == "hidden" || k == "mso-hide" && val == "all" || (k == "width" || k == "height") && (val == "1px" || val == "0px" || val == "0") {
+					return ""
+				}
+			}
+		case "data-blocked-src":
+			blocked = v
+		case "data-src", "data-lazy-src", "data-original":
+			if lazy == "" {
+				lazy = v
+			}
+		case "src":
+			src = v
+		case "srcset", "data-srcset":
+			if first, _, _ := strings.Cut(v, ","); srcset == "" && !strings.HasPrefix(first, "data:") {
+				if fields := strings.Fields(first); len(fields) > 0 {
+					srcset = fields[0]
 				}
 			}
 		}
 	}
+	if len(src) >= 4 && strings.EqualFold(src[:4], "cid:") {
+		return src
+	}
+	if lazy != "" && (src == "" || strings.HasPrefix(src, "data:") || strings.HasPrefix(src, "about:")) {
+		return lazy
+	}
+	if blocked != "" {
+		return blocked
+	}
+	if src == "" {
+		return srcset
+	}
+	return src
 }
 
-// Decode locally and re-encode as PNG. Sender-provided URLs, SVG, metadata,
-// tracking pixels and animated frames never reach the native renderer.
-func InlinePicture(raw []byte) string {
-	if len(raw) > MaxPictureBytes {
+func pictureSources(raw string) []string {
+	if len(raw) > 1<<20 {
+		return nil
+	}
+	z := xhtml.NewTokenizer(strings.NewReader(raw))
+	var out []string
+	for len(out) < 32 {
+		t := z.Next()
+		if t == xhtml.ErrorToken {
+			break
+		}
+		if t != xhtml.StartTagToken && t != xhtml.SelfClosingTagToken {
+			continue
+		}
+		if n, _ := z.TagName(); string(n) == "img" {
+			var attrs []xhtml.Attribute
+			for {
+				k, v, more := z.TagAttr()
+				if len(k) > 0 {
+					attrs = append(attrs, xhtml.Attribute{Key: string(k), Val: string(v)})
+				}
+				if !more {
+					break
+				}
+			}
+			if src := pictureSource(attrs); src != "" {
+				out = append(out, src)
+			}
+		}
+	}
+	return out
+}
+
+func ReferencedImages(raw string) map[string]bool {
+	ids := map[string]bool{}
+	for _, src := range pictureSources(raw) {
+		if len(src) > 4 && strings.EqualFold(src[:4], "cid:") {
+			if id := ContentID(src[4:]); id != "" {
+				ids[id] = true
+			}
+		}
+	}
+	return ids
+}
+
+// Count occurrences, including repeated logos. Each copy occupies space in
+// the sanitised HTML. Reserve the same share for CID and remote pictures,
+// regardless of which request completes first.
+func PictureLimit(raw string) int {
+	return (1500 << 10) / max(1, len(pictureSources(raw)))
+}
+
+func InlinePicture(raw []byte) string { return InlinePictureFit(raw, 1500<<10) }
+
+// Only re-encoded pixels go to WebKit. Bound dimensions before decoding and
+// resample large pictures rather than letting one photo evict all later ones.
+func InlinePictureFit(raw []byte, limit int) string {
+	if len(raw) == 0 || len(raw) > MaxPictureBytes || limit < 128 {
 		return ""
 	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || cfg.Width <= 1 || cfg.Height <= 1 || cfg.Width > 4096 || cfg.Height > 4096 || cfg.Width*cfg.Height > 6000000 {
 		return ""
 	}
@@ -71,17 +155,31 @@ func InlinePicture(raw []byte) string {
 		return ""
 	}
 	var out bytes.Buffer
-	if cfg.Width*cfg.Height <= 1500000 {
-		enc := png.Encoder{CompressionLevel: png.BestSpeed}
-		if enc.Encode(&out, decoded) == nil && out.Len() <= 768<<10 {
-			return "data:image/png;base64," + base64.StdEncoding.EncodeToString(out.Bytes())
+	fits := func() bool { return out.Len() <= 768<<10 && 23+base64.StdEncoding.EncodedLen(out.Len()) <= limit }
+	w, h := cfg.Width, cfg.Height
+	for {
+		if w*h <= 1500000 && (format != "jpeg" || w*h < 16384) {
+			out.Reset()
+			enc := png.Encoder{CompressionLevel: png.BestSpeed}
+			if enc.Encode(&out, decoded) == nil && fits() {
+				return "data:image/png;base64," + base64.StdEncoding.EncodeToString(out.Bytes())
+			}
 		}
-		out.Reset()
+		opaque, ok := decoded.(interface{ Opaque() bool })
+		if !ok || opaque.Opaque() {
+			out.Reset()
+			if jpeg.Encode(&out, decoded, &jpeg.Options{Quality: 82}) == nil && fits() {
+				return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(out.Bytes())
+			}
+		}
+		if w <= 2 || h <= 2 {
+			return ""
+		}
+		w, h = w*2/3, h*2/3
+		dst := image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), decoded, decoded.Bounds(), draw.Src, nil)
+		decoded = dst
 	}
-	if jpeg.Encode(&out, decoded, &jpeg.Options{Quality: 82}) != nil || out.Len() > 768<<10 {
-		return ""
-	}
-	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(out.Bytes())
 }
 
 const MaxPictureBytes = 2 << 20
@@ -91,43 +189,14 @@ const PictureBudget = 5 << 20
 // Only collect img elements. Never pass the original URL to the renderer.
 func ExternalPictures(raw string) []string {
 	var urls []string
-	if len(raw) > 1<<20 {
-		return nil
-	}
-	z := xhtml.NewTokenizer(strings.NewReader(raw))
 	seen := map[string]bool{}
-	for len(urls) < 24 {
-		t := z.Next()
-		if t == xhtml.ErrorToken {
-			break
-		}
-		if t != xhtml.StartTagToken && t != xhtml.SelfClosingTagToken {
-			continue
-		}
-		name, more := z.TagName()
-		if string(name) != "img" {
-			continue
-		}
-		src := ""
-		hidden := false
-		for more {
-			k, v, next := z.TagAttr()
-			more = next
-			switch string(k) {
-			case "src", "data-blocked-src":
-				src = string(v)
-			case "height", "width":
-				n := strings.TrimSuffix(strings.TrimSpace(string(v)), "px")
-				if n == "1" || n == "0" {
-					hidden = true
-				}
-			case "hidden":
-				hidden = true
-			}
-		}
-		if addr := externalPicture(src); !hidden && addr != "" && !seen[addr] {
+	for _, src := range pictureSources(raw) {
+		if addr := externalPicture(src); addr != "" && !seen[addr] {
 			seen[addr] = true
 			urls = append(urls, addr)
+			if len(urls) == 24 {
+				break
+			}
 		}
 	}
 	return urls
@@ -148,7 +217,7 @@ func externalPicture(src string) string {
 	return u.String()
 }
 
-func displayImage(src string, pictures map[string]string) string {
+func displayImage(src string, pictures map[string]string, limit int) string {
 	src = strings.TrimSpace(src)
 	if len(src) < 5 {
 		return ""
@@ -162,10 +231,10 @@ func displayImage(src string, pictures map[string]string) string {
 			return ""
 		}
 		switch strings.ToLower(head) {
-		case "data:image/png;base64", "data:image/jpg;base64", "data:image/jpeg;base64", "data:image/gif;base64":
+		case "data:image/png;base64", "data:image/jpg;base64", "data:image/jpeg;base64", "data:image/gif;base64", "data:image/webp;base64":
 			raw, err := base64.StdEncoding.DecodeString(data)
 			if err == nil {
-				return InlinePicture(raw)
+				return InlinePictureFit(raw, limit)
 			}
 		}
 		return ""

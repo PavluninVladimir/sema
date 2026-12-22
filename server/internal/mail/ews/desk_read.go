@@ -63,9 +63,11 @@ func (c *Client) DeskFiles(ctx context.Context, ids []string, budget int) (map[s
 		return nil, err
 	}
 	out := map[string][]byte{}
+	var failure error
 	for _, msg := range env.Body.Resp.Messages.List {
 		if err := msg.err(); err != nil {
-			return nil, err
+			failure = err
+			continue
 		}
 		for _, f := range msg.Attachments.Files {
 			if !wanted[f.ID.ID] {
@@ -73,15 +75,21 @@ func (c *Client) DeskFiles(ctx context.Context, ids []string, budget int) (map[s
 			}
 			encoded := strings.Join(strings.Fields(f.Data), "")
 			if len(encoded) > base64.StdEncoding.EncodedLen(budget) {
-				return nil, fmt.Errorf("вложение слишком большое")
+				failure = fmt.Errorf("вложение слишком большое")
+				continue
 			}
 			data, err := base64.StdEncoding.DecodeString(encoded)
 			if err != nil || len(data) > budget {
-				return nil, fmt.Errorf("не удалось прочитать вложение")
+				failure = fmt.Errorf("не удалось прочитать вложение")
+				continue
 			}
 			budget -= len(data)
 			out[f.ID.ID] = data
 		}
+	}
+	// A broken inline attachment must not discard valid siblings.
+	if len(out) == 0 {
+		return nil, failure
 	}
 	return out, nil
 }
