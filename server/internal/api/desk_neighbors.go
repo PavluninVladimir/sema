@@ -89,5 +89,11 @@ func (s *Server) warmDeskLetter(k deskMailKey) (deskMailValue, error) {
 	if cfg == nil || cfg.Skipped(k.folder) || deskMailboxKey(k.source.name, cfg) != k.source || s.deskData.mail.preview(k).UID != k.uid {
 		return deskMailValue{}, fmt.Errorf("Папка изменилась")
 	}
-	return s.loadDeskPage(k, nil)
+	v, err := s.loadDeskPage(k, nil)
+	if err == nil && v.letter.ExchangeID != "" && len(v.letter.Parts) > 0 && v.letter.Pictures == nil {
+		if ids, wanted := inlineFiles(v.letter); len(ids) > 0 {
+			v.letter.Pictures, _ = s.inlinePictures(k, v.letter, ids, wanted)
+		}
+	}
+	return v, err
 }

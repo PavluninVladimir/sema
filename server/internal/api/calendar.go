@@ -91,8 +91,11 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 		}
 		fallthrough
 	case calendarScreen, "calendar:week", "calendar:month":
+		if part == "calendar:three" {
+			part = "calendar:day"
+		} // Закладки до 1.0.29.
 		if doc.deskLive {
-			doc.Tabs = []Filter{{ID: "calendar:day", Title: "День"}, {ID: "calendar:three", Title: "Три дня"}, {ID: "calendar:work", Title: "Рабочая неделя"}, {ID: "calendar:seven", Title: "Неделя"}, {ID: "calendar:month", Title: "Месяц"}, {ID: "calendar:year", Title: "Год"}}
+			doc.Tabs = []Filter{{ID: "calendar:day", Title: "День"}, {ID: "calendar:work", Title: "Рабочая неделя"}, {ID: "calendar:seven", Title: "Неделя"}, {ID: "calendar:month", Title: "Месяц"}, {ID: "calendar:year", Title: "Год"}}
 		} else if desk {
 			doc.Tabs = []Filter{{ID: "calendar:day", Title: "День"}, {ID: "calendar:week", Title: "Неделя"}, {ID: "calendar:month", Title: "Месяц"}, {ID: "calendar:year", Title: "Год"}}
 		}
@@ -125,8 +128,6 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 	switch part {
 	case "calendar:agenda":
 		from, to = meetingPeriod(now, from)
-	case "calendar:three":
-		previous, to = from.AddDate(0, 0, -3), from.AddDate(0, 0, 3)
 	case "calendar:day":
 		previous, to = from.AddDate(0, 0, -1), from.AddDate(0, 0, 1)
 	case "calendar:year":
@@ -177,8 +178,6 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 	switch part {
 	case "calendar:day":
 		span, doc.Subheading = "День", dayTitle(from)
-	case "calendar:three":
-		span = "Три дня"
 	case "calendar:work":
 		span = "Рабочая неделя"
 	case "calendar:month":
@@ -210,7 +209,7 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 	}
 	if desk {
 		if doc.deskLive {
-			visible = s.deskExchange(doc, from, to, visible)
+			visible = s.deskExchange(doc, from, to, visible, &navigation)
 		}
 		if part == "calendar:agenda" {
 			doc.Tabs = nil
@@ -227,7 +226,11 @@ func (s *Server) calendarRange(doc *Document, part, value string, desk bool) err
 		}
 		doc.Components = append(doc.Components, navigation)
 		if part == "calendar:year" {
-			doc.Components = append(doc.Components, calendarYear(from, now, visible))
+			year := calendarYear(from, now, visible)
+			if doc.deskLive && s.eng.Store().Setting(productionKey, "true") == "true" {
+				markProductionDays(&year, from.Year())
+			}
+			doc.Components = append(doc.Components, year)
 			return nil
 		}
 		if part != "calendar:month" {

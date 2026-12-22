@@ -29,10 +29,10 @@ func TestDailyCalendarSelection(t *testing.T) {
 		if doc.ToolbarActions[0].Target != "calendar:new~"+date {
 			t.Fatal(address, doc.ToolbarActions)
 		}
-		if len(doc.Tabs) != 6 || len(doc.Components[0].Actions) != 3 {
+		if len(doc.Tabs) != 5 || len(doc.Components[0].Actions) != 3 {
 			t.Fatal(address, doc.Tabs)
 		}
-		for i, view := range []string{"day", "three", "work", "seven", "month", "year"} {
+		for i, view := range []string{"day", "work", "seven", "month", "year"} {
 			want := "calendar:" + view
 			if strings.Contains(address, "~") {
 				want += "~" + date

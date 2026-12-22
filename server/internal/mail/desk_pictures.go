@@ -100,7 +100,8 @@ func pictureSources(raw string) []string {
 		if t != xhtml.StartTagToken && t != xhtml.SelfClosingTagToken {
 			continue
 		}
-		if n, _ := z.TagName(); string(n) == "img" {
+		if n, _ := z.TagName(); string(n) == "img" || string(n) == "td" || string(n) == "th" || string(n) == "div" {
+			tag := string(n)
 			var attrs []xhtml.Attribute
 			for {
 				k, v, more := z.TagAttr()
@@ -111,7 +112,11 @@ func pictureSources(raw string) []string {
 					break
 				}
 			}
-			if src := pictureSource(attrs); src != "" {
+			src := letterBackdrop(tag, attrs)
+			if tag == "img" {
+				src = pictureSource(attrs)
+			}
+			if src != "" {
 				out = append(out, src)
 			}
 		}

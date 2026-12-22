@@ -42,6 +42,7 @@ type Server struct {
 	// настройка — тоже запрос к базе, а нужна она после каждого экрана
 	slowSQL      slowLimit
 	slowRequests slowRequestQueue
+	deskAPI      deskTimings
 	// цвета областей памяти на время сборки экрана (areaPalette)
 	areaColorsMu  sync.Mutex
 	areaColorsMap map[string]string
@@ -131,8 +132,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/push/key", s.handlePushKey)
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
-	mux.HandleFunc("GET /api/ui", s.handleUI)
-	mux.HandleFunc("POST /api/desk/assist", s.handleDeskAssist)
+	mux.HandleFunc("GET /api/ui", s.timedAPI("/api/ui", s.handleUI))
+	mux.HandleFunc("POST /api/desk/assist", s.timedAPI("/api/desk/assist", s.handleDeskAssist))
 	mux.HandleFunc("POST "+deskDoorPath, s.handleDeskDoor)
 	mux.HandleFunc("GET "+jumpPath, s.handleJump)
 	mux.HandleFunc("POST "+releaseWebhookPath, s.handleGitHubRelease)
@@ -157,7 +158,7 @@ func (s *Server) Handler() http.Handler {
 	// (без метода в образце: у открытого пути чужой метод должен получить 405,
 	// а не оболочку интерфейса с общего маршрута «/»)
 	mux.HandleFunc(engine.MCPClientDocPath, s.handleMCPClientDoc)
-	mux.HandleFunc("POST /api/action", s.handleAction)
+	mux.HandleFunc("POST /api/action", s.timedAPI("/api/action", s.handleAction))
 	// файлы получают и загружают только через сервер: клиенту всё равно, где они лежат
 	mux.HandleFunc("GET /api/files/{id}", s.handleFileGet)
 	mux.HandleFunc("GET /api/mail-drafts/{id}/files/{index}", s.handleMailDraftFile)
@@ -766,7 +767,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	case screenName == "health":
 		err = s.buildHealth(doc, filter, limit, highlight == hlSection(slowRequestsPart))
 		if viewer.desk {
-			doc.Subheading = "Состояние сервера, почты и фоновых задач"
+			if err == nil {
+				s.deskHealth(doc, false)
+			}
 		}
 	case screenName == "digest:groups":
 		doc.Active = "inbox"
@@ -904,7 +907,17 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		// набранное уводило на «Главное», и списки раздела было не найти
 		// сам выбор экрана вынесен в buildSettingsBody (settings_body.go): его же
 		// зовёт индекс настроек, собирая экраны без оболочки
-		search, err = s.buildSettingsBody(doc, screenName, filter, search, limit)
+		if viewer.desk && screenName == deskHealthSettings {
+			err = s.buildHealth(doc, "", limit, false)
+			if err == nil {
+				s.deskHealth(doc, true)
+			}
+		} else {
+			search, err = s.buildSettingsBody(doc, screenName, filter, search, limit)
+			if viewer.desk && screenName == settingsSystem && err == nil {
+				doc.Components = append(doc.Components, Component{Type: "section", Title: "Диагностика", Children: []Component{{Type: "row", Subtitle: "Мониторинг и обслуживание", Caption: "Пороги, бюджеты, обновления и предупреждения", Actions: []Action{{Action: "$goto", Target: deskHealthSettings, Label: "Открыть"}}}}})
+			}
+		}
 		if req := strings.TrimSpace(search); req != "" && err == nil && doc.ActiveTab != "settings" {
 			s.sectionSearch(doc, req, limit)
 		}

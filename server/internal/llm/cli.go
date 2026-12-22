@@ -13,7 +13,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 )
 
 type cliProvider struct {
+	custom  bool
 	name    string
 	command string   // claude | codex | своя программа
 	args    []string // аргументы неинтерактивного режима
@@ -30,18 +33,67 @@ type cliProvider struct {
 // Это значения по умолчанию: в справочнике провайдеров их можно поменять,
 // если вендор изменит вызов.
 var cliArgs = map[string][]string{
-	"claude": {"-p"},
-	"codex":  {"exec"},
+	"claude": {"-p", "--tools", "", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "", "--no-chrome"},
+	"codex":  {"exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "apps", "--disable", "multi_agent_v2", "--color", "never", "-"},
+	"pi":     {"-p", "--no-session", "--no-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--no-prompt-templates"},
 }
 
+// ClientPath проверяет наличие программы без запуска, запроса в сеть и входа.
+func ClientPath(name string) (string, error) {
+	if path, err := exec.LookPath(name); err == nil && filepath.IsAbs(path) {
+		return path, nil
+	}
+	if _, known := cliArgs[name]; known {
+		dirs := []string{"/opt/homebrew/bin", "/usr/local/bin"}
+		if home, err := os.UserHomeDir(); err == nil {
+			dirs = append([]string{filepath.Join(home, ".local", "bin")}, dirs...)
+		}
+		for _, dir := range dirs {
+			if !filepath.IsAbs(dir) {
+				continue
+			}
+			if path, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+				return path, nil
+			}
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
+func (c *cliProvider) prepare(ctx context.Context, path, prompt string) (*exec.Cmd, func(), error) {
+	if _, ok := cliArgs[c.command]; !ok || c.custom {
+		// Действующие пользовательские адаптеры имеют собственный протокол.
+		return exec.CommandContext(ctx, path, append(append([]string{}, c.args...), prompt)...), func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", "sema-client-*")
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd := exec.CommandContext(ctx, path, c.args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(prompt)
+	cmd.Env = []string{"PATH=" + filepath.Dir(path) + string(os.PathListSeparator) + os.Getenv("PATH"), "NO_COLOR=1"}
+	// Вход выполнен самим пользователем в приложении клиента. Не наследуем
+	// переменные окружения с ключами и настройками доступа к серверу Сёмы.
+	for _, k := range []string{"HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		if value, ok := os.LookupEnv(k); ok {
+			cmd.Env = append(cmd.Env, k+"="+value)
+		}
+	}
+	return cmd, func() { _ = os.RemoveAll(dir) }, nil
+}
 func newCLI(name string, p config.Provider) *cliProvider {
 	cmd := strings.TrimSpace(p.BaseURL)
 	if cmd == "" {
 		cmd = strings.TrimSpace(p.Model)
 	}
 	fields := strings.Fields(cmd)
+	if len(fields) == 0 {
+		return &cliProvider{name: name}
+	}
 	c := &cliProvider{name: name, command: fields[0]}
 	if len(fields) > 1 {
+		c.custom = true
 		c.args = fields[1:]
 	} else {
 		c.args = cliArgs[c.command]
@@ -52,7 +104,7 @@ func newCLI(name string, p config.Provider) *cliProvider {
 func (c *cliProvider) Name() string { return c.name }
 
 func (c *cliProvider) Complete(ctx context.Context, prompt string) (string, error) {
-	path, err := exec.LookPath(c.command)
+	path, err := ClientPath(c.command)
 	if err != nil {
 		return "", fmt.Errorf("клиент %q не установлен на этой машине", c.command)
 	}
@@ -60,7 +112,11 @@ func (c *cliProvider) Complete(ctx context.Context, prompt string) (string, erro
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, path, append(append([]string{}, c.args...), prompt)...)
+	cmd, cleanup, err := c.prepare(ctx, path, prompt)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
 	var out, errBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errBuf
 	started := time.Now()
@@ -73,7 +129,11 @@ func (c *cliProvider) Complete(ctx context.Context, prompt string) (string, erro
 		if strings.Contains(strings.ToLower(msg), "login") || strings.Contains(msg, "auth") {
 			ferr = fmt.Errorf("клиент %s требует входа по подписке", c.command)
 		} else {
-			ferr = fmt.Errorf("клиент %s: %s", c.command, clipLine(msg))
+			if _, known := cliArgs[c.command]; known && !c.custom {
+				ferr = fmt.Errorf("клиент %s не ответил. Проверьте версию программы и вход в аккаунт", c.command)
+			} else {
+				ferr = fmt.Errorf("клиент %s: %s", c.command, clipLine(msg))
+			}
 		}
 		report(ctx, c.name, "text", prompt, "", Usage{}, started, ferr)
 		return "", ferr
@@ -90,7 +150,7 @@ func (c *cliProvider) Complete(ctx context.Context, prompt string) (string, erro
 
 // Available — установлен ли клиент; настройки показывают это человеку.
 func (c *cliProvider) Available() error {
-	_, err := exec.LookPath(c.command)
+	_, err := ClientPath(c.command)
 	if err != nil {
 		return fmt.Errorf("не установлен")
 	}

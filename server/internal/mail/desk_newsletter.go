@@ -17,7 +17,7 @@ import (
 var (
 	deskColor  = regexp.MustCompile(`^(?:#[0-9a-f]{3}|#[0-9a-f]{6}|black|white|navy|blue|red|green|gray|grey|orange|purple|transparent)$`)
 	deskRGB    = regexp.MustCompile(`^rgb\( *([0-9]{1,3}) *, *([0-9]{1,3}) *, *([0-9]{1,3}) *\)$`)
-	deskLength = regexp.MustCompile(`^([0-9]{1,4}(?:\.[0-9]{1,2})?)(px|pt|em|rem|%)?$`)
+	deskLength = regexp.MustCompile(`^([0-9]{1,4}(?:\.[0-9]{1,2})?)(px|pt|em|rem|cm|mm|in|%)?$`)
 )
 
 func letterColor(v string) string {
@@ -45,6 +45,12 @@ func letterLength(v string, limit float64) string {
 		x *= 16
 	case "pt":
 		x *= 4.0 / 3
+	case "in":
+		x *= 96
+	case "mm":
+		x *= 96 / 25.4
+	case "cm":
+		x *= 96 / 2.54
 	case "%":
 		if x > 100 {
 			return ""
@@ -153,6 +159,12 @@ func letterStyle(k, v string) string {
 				continue
 			}
 			values[i] = letterLength(s, 64)
+			if strings.HasPrefix(k, "padding") && strings.HasSuffix(values[i], "%") {
+				n, err := strconv.ParseFloat(strings.TrimSuffix(values[i], "%"), 64)
+				if err == nil && n <= 12 {
+					continue
+				}
+			}
 			if values[i] == "" || strings.HasSuffix(values[i], "%") {
 				return ""
 			}

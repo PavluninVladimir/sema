@@ -250,12 +250,15 @@ func (s *Server) deskLetterContent(doc *Document, screen string, msg mail.Folder
 	if bar.Type != "" {
 		doc.Components = append(doc.Components, bar)
 	}
-	body := s.deskData.rendered.body(screen, msg.Body.Text, msg.Body.HTML, snippet, empty, pictures)
+	var body Component
 	if loading {
-		body.Meta = "mail-images-loading"
-		if body.Text == empty {
-			body.Text = "Загружаю письмо…"
+		html, stable := mail.DisplayPendingPictures(msg.Body.HTML, pictures)
+		body = Component{Type: "text", Style: "mail-html", Text: html, Meta: "mail-images-loading"}
+		if !stable || html == "" {
+			body.Level = "inline-pending"
 		}
+	} else {
+		body = s.deskData.rendered.body(screen, msg.Body.Text, msg.Body.HTML, snippet, empty, pictures)
 	}
 	doc.Components = append(doc.Components, body)
 }

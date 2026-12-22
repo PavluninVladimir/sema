@@ -80,6 +80,8 @@ func (s *Server) buildModels(doc *Document, screen, filter, search string, limit
 	a := parseModelsAddr(screen)
 	doc.Layout = "wide"
 	switch {
+	case doc.desk && screen == deskClientsScreen:
+		return s.deskClients(doc)
 	case a.Entity == modelsNew:
 		return s.buildProviderNew(doc)
 	case strings.HasPrefix(a.Entity, modelsProviderPrefix):
@@ -115,6 +117,9 @@ func (s *Server) buildModelsSection(doc *Document, tab, filter, search string, l
 		{ID: modelsTabProviders, Name: "Провайдеры"},
 		{ID: modelsTabIssues, Name: "Проблемы"},
 	}
+	if doc.desk {
+		tabs[2].Count = strconv.Itoa(len(s.providerInfos(cards)))
+	}
 	if len(findings) > 0 {
 		tabs[3].Count, tabs[3].Level = strconv.Itoa(len(findings)), LevelWarn
 	}
@@ -128,6 +133,9 @@ func (s *Server) buildModelsSection(doc *Document, tab, filter, search string, l
 	case modelsTabList:
 		s.modelsListTab(doc, add, cards, filter, search, limit)
 	case modelsTabProviders:
+		if doc.desk {
+			add(Component{Type: "section", ID: "desk-client-entry", Title: "Клиенты ИИ", Children: []Component{{Type: "row", Subtitle: "Codex, Pi и Claude Code", Caption: "Подключить через установленную программу", Actions: []Action{{Action: "$goto", Target: deskClientsScreen, Label: "Открыть"}}}}})
+		}
 		s.providersTab(add, cards)
 	case modelsTabIssues:
 		s.issuesTab(add, findings)

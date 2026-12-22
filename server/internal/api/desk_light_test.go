@@ -82,7 +82,7 @@ func TestDeskLightExchange(t *testing.T) {
 	if err != nil || len(indexed) != 1 || indexed[0].Ref != "desk-light@example.test" {
 		t.Fatal("missing live body in index", indexed, err)
 	}
-	if len(first.Components) < 6 || first.Components[1].Style != "mail-images" || first.Components[2].Meta != "mail-images-loading" || first.Components[2].Style != "mail-html" || !strings.Contains(first.Components[2].Text, "<table>") || strings.Contains(first.Components[2].Text, "https:") || strings.Contains(first.Components[2].Text, "bad()") {
+	if len(first.Components) < 6 || first.Components[1].Style != "mail-images" || first.Components[2].Level != "inline-pending" || first.Components[2].Meta != "mail-images-loading" || first.Components[2].Style != "mail-html" || !strings.Contains(first.Components[2].Text, "<table>") || strings.Contains(first.Components[2].Text, "https:") || strings.Contains(first.Components[2].Text, "bad()") {
 		t.Fatal("missing or unsafe HTML", first.Components)
 	}
 	if time.Since(start) > 2*time.Second {

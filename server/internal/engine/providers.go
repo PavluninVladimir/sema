@@ -22,7 +22,7 @@ const providersKey = "providers.json"
 const providersSeedKey = "providers.seed"
 
 // providersSeedNow — что досыпано на сегодня. Растёт вместе со списком.
-const providersSeedNow = "7-typesafe"
+const providersSeedNow = "8-pi"
 
 // providersMineKey — что Сёма засеял сам. По нему видно, правил ли
 // человек пресет: совпадает с засеянным — не правил, можно обновлять.
@@ -88,6 +88,7 @@ var seedProviders = []ProviderConf{
 		Hint: "Укажите ключ, если доступ к Ollama защищён.", Catalog: true},
 	{Name: "Claude Code (подписка)", Kind: "cli", BaseURL: "claude",
 		Hint: "официальный клиент Anthropic на этой машине · оплата подпиской, лимиты подписки"},
+	{Name: "Pi", Kind: "cli", BaseURL: "pi", Hint: "Использует модель и вход, выбранные в Pi."},
 	{Name: "Codex (подписка)", Kind: "cli", BaseURL: "codex",
 		Hint: "официальный клиент OpenAI на этой машине · оплата подпиской, лимиты подписки"},
 	{Name: "Perplexity", Kind: "perplexity", BaseURL: "https://api.perplexity.ai",
@@ -221,9 +222,12 @@ func (e *Engine) topUpProviders(have []ProviderConf) []ProviderConf {
 	}
 
 	added := 0
-	if e.store.Setting(providersSeedKey, "") != providersSeedNow {
+	if seed := e.store.Setting(providersSeedKey, ""); seed != providersSeedNow {
 		var fresh []ProviderConf
 		for _, p := range seedProviders {
+			if seed == "7-typesafe" && p.BaseURL != "pi" {
+				continue
+			}
 			if !seen[p.Name] {
 				fresh = append(fresh, p)
 			}

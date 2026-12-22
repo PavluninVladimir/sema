@@ -22,7 +22,7 @@ func TestDeskPeriodMenu(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(d.Tabs) != 6 || len(d.Components[0].Children) != 3 || d.Components[0].Style != "calendar-nav" {
+		if len(d.Tabs) != 5 || len(d.Components[0].Children) != 3 || d.Components[0].Style != "calendar-nav" {
 			t.Fatalf("нет общей навигации %s", target)
 		}
 		return d
@@ -33,7 +33,6 @@ func TestDeskPeriodMenu(t *testing.T) {
 		prev, next string
 	}{
 		{"day", 1, "2026-01-03", "2026-01-05"},
-		{"three", 3, "2026-01-01", "2026-01-07"},
 		{"work", 5, "2025-12-22", "2026-01-05"},
 		{"seven", 7, "2025-12-22", "2026-01-05"},
 		{"month", 0, "2025-12-01", "2026-02-01"},
@@ -49,9 +48,14 @@ func TestDeskPeriodMenu(t *testing.T) {
 		if v.n > 0 && (len(grid.Columns) != v.n || len(grid.Children) != v.n) {
 			t.Fatal(v, grid.Columns)
 		}
-		if v.id == "three" && strings.Join(grid.Columns, " ") != "Вс Пн Вт" {
-			t.Fatal(grid.Columns)
+		for _, tab := range d.Tabs {
+			if strings.HasPrefix(tab.ID, "calendar:three") {
+				t.Fatal("устаревший вид", tab)
+			}
 		}
+	}
+	if d := read("calendar:three~2026-01-04"); d.ActiveTab != "calendar:day~2026-01-04" || len(d.Components[1].Columns) != 1 {
+		t.Fatal("не сохранилась дата", d.ActiveTab)
 	}
 	if err := st.SetSetting(deskWeekdaysKey, "true"); err != nil {
 		t.Fatal(err)

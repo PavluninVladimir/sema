@@ -78,7 +78,8 @@ func overlapsMeeting(e calendar.Event, from, to time.Time) bool {
 	return e.Start.Before(to) && e.End.After(from)
 }
 
-func (s *Server) deskExchange(doc *Document, from, to time.Time, visible []calendar.Event) []calendar.Event {
+func (s *Server) deskExchange(doc *Document, from, to time.Time, visible []calendar.Event, indicator ...*Component) []calendar.Event {
+	var loading, failed bool
 	var reports []string
 	now := s.calendarTime()
 	seen := map[string]bool{}
@@ -100,8 +101,10 @@ func (s *Server) deskExchange(doc *Document, from, to time.Time, visible []calen
 			status := ""
 			switch {
 			case result.loading:
+				loading = true
 				status = "Обновляем встречи…"
 			case result.problem != "":
+				failed = true
 				status = name + " · " + result.problem
 				if !result.loaded.IsZero() {
 					status += " Данные на " + result.loaded.Local().Format("02.01 15:04") + "."
@@ -115,6 +118,14 @@ func (s *Server) deskExchange(doc *Document, from, to time.Time, visible []calen
 		}
 	}
 	if len(reports) > 0 {
+		if len(indicator) > 0 {
+			indicator[0].Subtitle = strings.Join(reports, " · ")
+			if loading {
+				indicator[0].Level = "loading"
+			} else if failed {
+				indicator[0].Level = "error"
+			}
+		}
 		doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "desk_refresh_exchange", Label: "Обновить календарь"})
 		doc.Subheading += " · " + strings.Join(reports, " · ")
 		slices.SortStableFunc(visible, func(a, b calendar.Event) int {

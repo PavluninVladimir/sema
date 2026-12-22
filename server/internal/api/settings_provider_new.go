@@ -79,8 +79,15 @@ func (s *Server) buildProviderNew(doc *Document) error {
 	if known && p.Hint != "" {
 		hint = p.Hint
 	}
+	if doc.desk {
+		doc.Subheading = "Подключите сервис по API или выберите установленный клиент."
+		add(Component{Type: "row", Subtitle: "Клиенты ИИ", Caption: "Codex, Pi и Claude Code", Actions: []Action{{Action: "$goto", Target: deskClientsScreen, Label: "Открыть"}}})
+	}
 	var ids, labels []string
 	for _, entry := range s.eng.Providers() {
+		if doc.desk && entry.Kind == "cli" && deskClients[entry.BaseURL] != "" {
+			continue
+		}
 		ids = append(ids, entry.Name)
 		label := entry.Label
 		if label == "" {

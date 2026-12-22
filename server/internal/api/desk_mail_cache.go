@@ -287,6 +287,16 @@ func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (de
 	value, err := s.deskMailRead(key)
 	if err == nil && pos.UID != 0 {
 		value.picturesLoading = s.deskPictures(key, value.letter)
+		// The attachment may have arrived between the cache read and the
+		// check above. Don't return a stale body with the loading flag cleared.
+		if !value.picturesLoading && value.letter.Pictures == nil && len(value.letter.Parts) > 0 {
+			cache := &s.deskData.mail
+			cache.mu.Lock()
+			if row := cache.items[key]; row != nil && row.value.loaded == value.loaded && row.value.letter.ExchangeID == value.letter.ExchangeID {
+				value.letter.Pictures = row.value.letter.Pictures
+			}
+			cache.mu.Unlock()
+		}
 		if !value.stale {
 			s.deskData.mail.warmNeighbors(key, s.warmDeskLetter)
 		}

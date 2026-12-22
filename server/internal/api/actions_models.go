@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"log"
 	"strings"
 	"time"
@@ -122,11 +123,27 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 			Name: name, Type: "openai", BaseURL: url, Model: pick.ID, Trusted: true,
 		})
 	case "add_cli_model":
+		if req.Target != "" {
+			p, ok := s.eng.Provider(req.Target)
+			name, allowed := deskClients[p.BaseURL]
+			if !ok || !allowed || p.Kind != "cli" {
+				return "", fmt.Errorf("Выберите установленный клиент из списка")
+			}
+			if _, err := llm.ClientPath(p.BaseURL); err != nil {
+				return "", fmt.Errorf("Программа %s не найдена", name)
+			}
+			for _, card := range s.eng.ModelCards() {
+				if card.Type == "cli" && card.BaseURL == p.BaseURL {
+					return deskClientsScreen, nil
+				}
+			}
+			return deskClientsScreen, s.eng.AddModel(engine.ModelConf{Name: name, Type: "cli", BaseURL: p.BaseURL, Model: p.BaseURL})
+		}
 		s.mu.Lock()
 		provider := s.catalog.Provider
 		s.mu.Unlock()
 		p, ok := s.eng.Provider(provider)
-		if !ok {
+		if !ok || p.Kind != "cli" {
 			return "", fmt.Errorf("сначала выберите провайдера")
 		}
 		name := strings.TrimSpace(req.Params["name"])

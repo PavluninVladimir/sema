@@ -75,7 +75,12 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 		if r.Name == engine.RoleFilter {
 			row.Subtitle = mailClassifierTitle
 			row.Caption = "Определяет, спам ли входящее письмо"
-			row.Cells[0] = Cell{Action: Action{Action: "$goto", Target: mailClassifierScreen, Label: "Выбрать модель"}}
+			if !doc.desk {
+				row.Cells[0] = Cell{Action: Action{Action: "$goto", Target: mailClassifierScreen, Label: "Выбрать модель"}}
+			} else {
+				row.Cells[0].Select.OptionsRef = "запасные"
+				row.Children = []Component{{Type: "row", Subtitle: "Параметры классификации", Actions: []Action{{Action: "$goto", Target: mailClassifierScreen, Label: "Настроить"}}}}
+			}
 		}
 		rows = append(rows, row)
 		if r.LastErr != "" {
@@ -83,6 +88,17 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 				Subtitle: r.Name + " · " + r.Model + " не ответил",
 				Caption:  r.LastErr, Meta: "ответила запасная " + r.Spare})
 		}
+	}
+	if doc.desk {
+		rows = s.deskAssignments(doc, rows, label, cards)
+		add(Component{Type: "table", ID: "roles-table", Columns: []string{"Роль", "Основная", "Запасная", "Ожидание", "Последний ответ"}, Children: rows})
+		if len(fails) > 0 {
+			add(Component{Type: "section", ID: "role-fails", Title: "Ошибки моделей", Children: fails})
+		}
+		if doc.offline {
+			doc.partial = true
+		}
+		return
 	}
 	add(Component{Type: "table", ID: "roles-table",
 		Title:    "Кто отвечает, когда Сёме нужна модель · основная · запасная · сколько секунд ждём",

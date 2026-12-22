@@ -37,7 +37,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 		day.Actions = []Action{calendarLink(part+"~"+day.ID, day.Title)}
 		if day.ID == chosen {
 			day.Level = "selected"
-		} else if (weekView || part == "calendar:three") && day.ID >= from.Format(time.DateOnly) && day.ID < to.Format(time.DateOnly) {
+		} else if weekView && day.ID >= from.Format(time.DateOnly) && day.ID < to.Format(time.DateOnly) {
 			day.Level = "period"
 		}
 	}
@@ -45,7 +45,8 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 	for _, col := range calendars {
 		sources.Children = append(sources.Children, Component{Type: "row", ID: col.Key(), Title: col.Title, Caption: col.Account})
 	}
-	for name, conf := range s.eng.DeskMailConfigs() {
+	accounts := s.eng.DeskMailConfigs()
+	for name, conf := range accounts {
 		if conf != nil && conf.Auth == store.AuthEWS {
 			sources.Children = append(sources.Children, Component{Type: "row", ID: "ews:" + name, Title: name})
 		}
@@ -57,6 +58,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 		index["calendar:event~"+event.ID] = event
 	}
 	themes := s.meetingThemes()
+	readOnly := func(name string) bool { c := accounts[name]; return c == nil || c.ReadOnly() }
 	for i := range schedule.Children {
 		day := &schedule.Children[i]
 		date, _ := time.ParseInLocation(time.DateOnly, day.ID, from.Location())
@@ -79,7 +81,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 				item.Subtitle = "series"
 			}
 			if !event.AllDay && event.Start.In(from.Location()).Format(time.DateOnly) == day.ID && event.End.In(from.Location()).Format(time.DateOnly) == day.ID {
-				item.Level = s.deskMoveKind(event)
+				item.Level = moveKind(event, readOnly)
 				if event.ExchangeMeeting || strings.HasPrefix(event.Calendar, "google:") && len(event.Attendees) > 0 {
 					item.Meta = "notify"
 				}

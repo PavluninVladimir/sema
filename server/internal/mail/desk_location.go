@@ -69,6 +69,7 @@ func BindLetterImages(raw, document string, parts []DeskPart) string {
 	if raw == "" || len(raw) > 1<<20 || len(parts) == 0 {
 		return raw
 	}
+	bindInlineNames(raw, parts)
 	hasLocation := false
 	for _, p := range parts {
 		if p.Location != "" {

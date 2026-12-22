@@ -67,11 +67,14 @@ func (s *Server) meetingThemes() map[string]string {
 	return themes
 }
 func (s *Server) deskMoveKind(e calendar.Event) string {
+	return moveKind(e, s.eng.MailboxReadOnly)
+}
+func moveKind(e calendar.Event, readOnly func(string) bool) string {
 	if e.AllDay || e.Start.IsZero() || !e.Start.Before(e.End) || e.Start.Second() != 0 || e.End.Second() != 0 {
 		return ""
 	}
 	if name, ok := strings.CutPrefix(e.Calendar, "ews:"); ok {
-		if !e.ExchangeOrganizer || e.RemoteID == "" || e.RemoteVersion == "" || s.eng.MailboxReadOnly(name) {
+		if !e.ExchangeOrganizer || e.RemoteID == "" || e.RemoteVersion == "" || readOnly(name) {
 			return ""
 		}
 		if e.RecurringID == "Occurrence" && e.InviteUID != "" {
@@ -140,11 +143,18 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 		return "", fmt.Errorf("подтвердите уведомление участников")
 	}
 	if account, ok := strings.CutPrefix(e.Calendar, "ews:"); ok {
+		conf := s.eng.DeskMailConfig(account)
+		if conf == nil || conf.Auth != store.AuthEWS {
+			return "", fmt.Errorf("Подключение изменилось. Обновите календарь")
+		}
+		scope := deskMailboxKey(account, conf)
 		err := s.eng.MoveExchange(req.ctx, e, start, end, series, notify)
-		s.deskData.meetings.expireAccount(account)
 		if err != nil {
+			s.deskData.meetings.expireAccount(account)
 			return "", err
 		}
+		// Keep the accepted time visible while the next CalendarView obtains fresh change keys.
+		s.deskData.projectAcceptedMove(scope, e, start, end, series)
 		return "", nil
 	}
 	e.Start, e.End = start, end
@@ -169,4 +179,49 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 		s.saveCalendarReminder(e)
 	}
 	return "", nil
+}
+
+// Readers hold shallow snapshots. Replace backing arrays rather than modifying published items.
+// A recurring master changes ordinary occurrences only, never individual exceptions.
+func (s *deskSources) projectAcceptedMove(scope deskSourceKey, original calendar.Event, start, end time.Time, series bool) {
+	m := &s.meetings
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, r := range m.entries {
+		from, to := k.from, k.to
+		k.from, k.to = time.Time{}, time.Time{}
+		if k != scope {
+			continue
+		}
+		r.attempt = time.Time{}
+		r.invalidated = r.loading
+		next := make([]calendar.Event, 0, len(r.items)+1)
+		matched := false
+		for _, e := range r.items {
+			if e.ID == original.ID {
+				matched = true
+				if meetingStamp(e) != meetingStamp(original) {
+					next = append(next, e)
+					continue
+				}
+				e.Start, e.End = start, end
+			} else if series && original.InviteUID != "" && e.Calendar == original.Calendar && e.InviteUID == original.InviteUID && e.RecurringID == "Occurrence" {
+				e.Start = e.Start.Add(start.Sub(original.Start))
+				e.End = e.End.Add(end.Sub(original.End))
+			} else {
+				next = append(next, e)
+				continue
+			}
+			e.RemoteVersion = ""
+			if overlapsMeeting(e, from, to) {
+				next = append(next, e)
+			}
+		}
+		moved := original
+		moved.Start, moved.End, moved.RemoteVersion = start, end, ""
+		if !matched && !overlapsMeeting(original, from, to) && overlapsMeeting(moved, from, to) {
+			next = append(next, moved)
+		}
+		r.items = next
+	}
 }

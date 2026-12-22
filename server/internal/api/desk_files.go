@@ -29,7 +29,7 @@ func (c *deskMailCache) preview(k deskMailKey) mail.FolderEntry {
 	return best
 }
 func (s *Server) deskPictures(k deskMailKey, msg mail.FolderMessage) bool {
-	if msg.ExchangeID == "" || len(msg.Parts) == 0 {
+	if msg.ExchangeID == "" || len(msg.Parts) == 0 || msg.Pictures != nil {
 		return false
 	}
 	cache := &s.deskData.mail
@@ -55,35 +55,16 @@ func (s *Server) deskPictures(k deskMailKey, msg mail.FolderMessage) bool {
 			row.value.picturesLoading = false
 		}
 	}
-	refs := mail.ReferencedImages(msg.Body.HTML)
-	wanted := map[string]string{}
-	var ids []string
-	var total int64
-	for _, f := range msg.Parts {
-		if refs[f.CID] && f.ID != "" && f.Size >= 0 && f.Size <= mail.MaxPictureBytes && total+f.Size <= mail.PictureBudget && len(ids) < 16 && (f.Type == "" || strings.HasPrefix(strings.ToLower(f.Type), "image/") || strings.EqualFold(f.Type, "application/octet-stream")) {
-			wanted[f.ID] = f.CID
-			ids = append(ids, f.ID)
-			total += f.Size
-		}
-	}
+	ids, wanted := inlineFiles(msg)
 	if len(ids) == 0 {
 		done()
 		return false
 	}
 	go func() {
 		defer done()
-		data, err := s.eng.DeskExchangeFiles(k.source.name, ids, mail.PictureBudget)
-		if err != nil {
+		pictures, n := s.inlinePictures(k, msg, ids, wanted)
+		if pictures == nil {
 			return
-		}
-		pictures := map[string]string{}
-		n := 0
-		limit := mail.PictureLimit(msg.Body.HTML)
-		for _, id := range ids {
-			if uri := mail.InlinePictureFit(data[id], limit); uri != "" && n+len(uri) <= 1500<<10 {
-				pictures[wanted[id]] = uri
-				n += len(uri)
-			}
 		}
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
@@ -190,4 +171,37 @@ func (s *Server) archivedDeskPictures(id int64, msg *mail.FolderMessage) {
 		}
 		msg.Parts = append(msg.Parts, part)
 	}
+}
+
+func inlineFiles(msg mail.FolderMessage) ([]string, map[string]string) {
+	refs := mail.ReferencedImages(msg.Body.HTML)
+	wanted := map[string]string{}
+	var ids []string
+	var total int64
+	for _, f := range msg.Parts {
+		if refs[f.CID] && f.ID != "" && f.Size >= 0 && f.Size <= mail.MaxPictureBytes && total+f.Size <= mail.PictureBudget && len(ids) < 16 && (f.Type == "" || strings.HasPrefix(strings.ToLower(f.Type), "image/") || strings.EqualFold(f.Type, "application/octet-stream")) {
+			wanted[f.ID] = f.CID
+			ids = append(ids, f.ID)
+			total += f.Size
+		}
+	}
+
+	return ids, wanted
+}
+func (s *Server) inlinePictures(k deskMailKey, msg mail.FolderMessage, ids []string, wanted map[string]string) (map[string]string, int) {
+	data, err := s.eng.DeskExchangeFiles(k.source.name, ids, mail.PictureBudget)
+	if err != nil {
+		return nil, 0
+	}
+	pictures := map[string]string{}
+	n := 0
+	limit := mail.PictureLimit(msg.Body.HTML)
+	for _, id := range ids {
+		if uri := mail.InlinePictureFit(data[id], limit); uri != "" && n+len(uri) <= 1500<<10 {
+			pictures[wanted[id]] = uri
+			n += len(uri)
+		}
+	}
+
+	return pictures, n
 }

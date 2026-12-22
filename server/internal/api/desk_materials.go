@@ -155,7 +155,7 @@ func (s *Server) meetingMaterials(doc *Document, event calendar.Event) {
 	if result.problem != "" {
 		doc.Components = append(doc.Components, Component{Type: "row", Caption: result.problem})
 	} else if result.loading && len(result.items) == 0 {
-		doc.Components = append(doc.Components, Component{Type: "row", Caption: "Загружаем описание и вложения…"})
+		doc.Components = append(doc.Components, Component{Type: "row", Style: "meeting-loading", Caption: "Загружаем описание и вложения…"})
 	}
 	if len(m.files) > 0 {
 		section := Component{Type: "section", ID: "mail-parts-meeting-" + event.ID, Style: "mail-parts", Title: "Файлы встречи", Expanded: true}

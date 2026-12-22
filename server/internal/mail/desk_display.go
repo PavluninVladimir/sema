@@ -89,11 +89,11 @@ func readable(s string) bool {
 
 // Reconstruct the document from text and a small set of structural tags.
 // Plain structural consumers receive no presentation attributes.
-func DisplayHTML(raw string) string { return displayLetter(raw, nil, false) }
+func DisplayHTML(raw string) string { return displayLetter(raw, nil, false, nil) }
 func DisplayPictures(raw string, pictures map[string]string) string {
-	return displayLetter(raw, pictures, true)
+	return displayLetter(raw, pictures, true, nil)
 }
-func displayLetter(raw string, pictures map[string]string, formatted bool) string {
+func displayLetter(raw string, pictures map[string]string, formatted bool, ready *bool) string {
 	if strings.TrimSpace(raw) == "" || len(raw) > 1<<20 {
 		return ""
 	}
@@ -121,6 +121,7 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 		}
 		tag := ""
 		before, seen, images := out.Len(), visible, imageCount
+		var backdrop string
 		switch n.Type {
 		case xhtml.TextNode:
 			out.WriteString(html.EscapeString(n.Data))
@@ -136,6 +137,24 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 				var show bool
 				attrs, show = letterAttrs(n)
 				attrs += sheet.attribute(n)
+				if src := letterBackdrop(n.Data, n.Attr); src != "" && imageCount < 32 {
+					imageCount++
+					if uri := displayImage(src, pictures, limit); strings.HasPrefix(uri, "data:image/png;base64,") || strings.HasPrefix(uri, "data:image/jpeg;base64,") {
+						if out.Len()+len(uri) < 1800<<10 {
+							backdrop = `<img style="display:block;max-width:100%;" src="` + html.EscapeString(uri) + `">`
+							// Keep text legible when the sender placed it over a photo.
+							// Only image-only containers can turn into an inline banner.
+							for child := n.FirstChild; child != nil; child = child.NextSibling {
+								if (child.Type == xhtml.ElementNode && child.Data != "br") || (child.Type == xhtml.TextNode && strings.TrimSpace(child.Data) != "") {
+									backdrop = ""
+									break
+								}
+							}
+						}
+					} else if ready != nil {
+						*ready = false
+					}
+				}
 				columns = n.Data == "tr" && newsletterColumns(n)
 				if columns {
 					attrs += ` data-desk-columns=""`
@@ -157,6 +176,14 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 						out.WriteString(`<img src="` + html.EscapeString(picture) + `"` + attrs + `>`)
 						visible++
 						return true
+					}
+					if ready != nil && strings.HasPrefix(strings.ToLower(src), "cid:") {
+						if placeholder := pendingPicture(src, n.Attr); placeholder != "" {
+							visible++
+							out.WriteString(placeholder)
+							return true
+						}
+						*ready = false
 					}
 				}
 				for _, a := range n.Attr {
@@ -181,6 +208,10 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 			}
 			if tag != "" {
 				out.WriteString("<" + tag + attrs + ">")
+				if backdrop != "" {
+					out.WriteString(backdrop)
+					visible++
+				}
 			}
 		}
 		for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
