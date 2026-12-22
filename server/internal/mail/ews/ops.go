@@ -92,6 +92,7 @@ type envelope struct {
 	Body struct {
 		Fault *soapFault `xml:"Fault"`
 		Resp  struct {
+			Busy     []busyResponse `xml:"FreeBusyResponseArray>FreeBusyResponse"`
 			Messages struct {
 				List []respMsg `xml:",any"`
 			} `xml:"ResponseMessages"`
@@ -108,6 +109,7 @@ type soapFault struct {
 }
 
 type respMsg struct {
+	Resolutions    []resolution    `xml:"ResolutionSet>Resolution"`
 	Attachments    deskAttachments `xml:"Attachments"`
 	SubscriptionID string          `xml:"SubscriptionId"`
 	XMLName        xml.Name
@@ -174,27 +176,34 @@ type rawChange struct {
 }
 
 type rawItem struct {
-	Body        DeskBody        `xml:"Body"`
-	Attachments deskAttachments `xml:"Attachments"`
-	XMLName     xml.Name
-	ID          idAttr      `xml:"ItemId"`
-	MIME        string      `xml:"MimeContent"`
-	Subject     string      `xml:"Subject"`
-	Received    string      `xml:"DateTimeReceived"`
-	Sent        string      `xml:"DateTimeSent"`
-	Size        int64       `xml:"Size"`
-	IsDraft     string      `xml:"IsDraft"`
-	IsRead      string      `xml:"IsRead"`
-	MessageID   string      `xml:"InternetMessageId"`
-	InReplyTo   string      `xml:"InReplyTo"`
-	References  string      `xml:"References"`
-	From        mailboxList `xml:"From"`
-	Sender      mailboxList `xml:"Sender"`
-	To          mailboxList `xml:"ToRecipients"`
-	Cc          mailboxList `xml:"CcRecipients"`
-	Bcc         mailboxList `xml:"BccRecipients"`
-	ReplyTo     mailboxList `xml:"ReplyTo"`
-	Extended    []struct {
+	CalendarStart     time.Time       `xml:"Start"`
+	CalendarEnd       time.Time       `xml:"End"`
+	CalendarKind      string          `xml:"CalendarItemType"`
+	CalendarResponse  string          `xml:"MyResponseType"`
+	CalendarMeeting   bool            `xml:"IsMeeting"`
+	CalendarCancelled bool            `xml:"IsCancelled"`
+	CalendarUID       string          `xml:"UID"`
+	Body              DeskBody        `xml:"Body"`
+	Attachments       deskAttachments `xml:"Attachments"`
+	XMLName           xml.Name
+	ID                idAttr      `xml:"ItemId"`
+	MIME              string      `xml:"MimeContent"`
+	Subject           string      `xml:"Subject"`
+	Received          string      `xml:"DateTimeReceived"`
+	Sent              string      `xml:"DateTimeSent"`
+	Size              int64       `xml:"Size"`
+	IsDraft           string      `xml:"IsDraft"`
+	IsRead            string      `xml:"IsRead"`
+	MessageID         string      `xml:"InternetMessageId"`
+	InReplyTo         string      `xml:"InReplyTo"`
+	References        string      `xml:"References"`
+	From              mailboxList `xml:"From"`
+	Sender            mailboxList `xml:"Sender"`
+	To                mailboxList `xml:"ToRecipients"`
+	Cc                mailboxList `xml:"CcRecipients"`
+	Bcc               mailboxList `xml:"BccRecipients"`
+	ReplyTo           mailboxList `xml:"ReplyTo"`
+	Extended          []struct {
 		Field struct {
 			Tag string `xml:"PropertyTag,attr"`
 		} `xml:"ExtendedFieldURI"`

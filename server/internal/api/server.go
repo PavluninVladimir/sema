@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
 	mux.HandleFunc("GET /api/ui", s.handleUI)
+	mux.HandleFunc("POST /api/desk/assist", s.handleDeskAssist)
 	mux.HandleFunc("POST "+deskDoorPath, s.handleDeskDoor)
 	mux.HandleFunc("GET "+jumpPath, s.handleJump)
 	mux.HandleFunc("POST "+releaseWebhookPath, s.handleGitHubRelease)

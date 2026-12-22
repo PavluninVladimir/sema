@@ -38,6 +38,13 @@ func (e *Engine) ExchangeEvents(ctx context.Context, name string, from, to time.
 	for _, r := range rows {
 		id := sha256.Sum256([]byte(name + "\x00" + r.ID.ID + "\x00" + r.Start.UTC().Format(time.RFC3339Nano)))
 		ev := calendar.Event{ID: fmt.Sprintf("ews-%x", id[:16]), Calendar: "ews:" + name, Title: strings.TrimSpace(r.Subject), Place: r.Location, AllDay: r.AllDay}
+		ev.RemoteID, ev.RemoteVersion = r.ID.ID, r.ID.ChangeKey
+		ev.InviteUID = r.UID
+		ev.ExchangeOrganizer = r.Response == "Organizer"
+		ev.ExchangeMeeting = r.Meeting
+		if r.Kind == "Occurrence" || r.Kind == "Exception" {
+			ev.RecurringID = r.Kind
+		}
 		if ev.Title == "" {
 			ev.Title = "Без названия"
 		}
@@ -56,4 +63,17 @@ func (e *Engine) ExchangeEvents(ctx context.Context, name string, from, to time.
 		out = append(out, ev)
 	}
 	return out, nil
+}
+
+func (e *Engine) MoveExchange(ctx context.Context, event calendar.Event, start, end time.Time, series, notify bool) error {
+	name, ok := strings.CutPrefix(event.Calendar, "ews:")
+	if !ok || !event.ExchangeOrganizer || event.RemoteVersion == "" || event.RemoteID == "" || event.ExchangeMeeting != notify {
+		return fmt.Errorf("эту встречу нельзя изменить")
+	}
+	if _, err := e.mailClientAccount(name, true); err != nil {
+		return err
+	}
+	return e.deskExchange(name, func(_ context.Context, c *ews.Client) error {
+		return c.Reschedule(ctx, ews.RescheduleRequest{ID: event.RemoteID, Version: event.RemoteVersion, UID: event.InviteUID, OldStart: event.Start, OldEnd: event.End, Start: start, End: end, Series: series, Notify: notify})
+	})
 }

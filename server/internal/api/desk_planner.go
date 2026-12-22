@@ -55,6 +55,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 	for _, event := range events {
 		index["calendar:event~"+event.ID] = event
 	}
+	themes := s.meetingThemes()
 	for i := range schedule.Children {
 		day := &schedule.Children[i]
 		date, _ := time.ParseInLocation(time.DateOnly, day.ID, from.Location())
@@ -71,6 +72,17 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 			event := index[item.Actions[0].Target]
 			item.Role = event.Calendar
 			item.Caption = event.Place
+			item.ID = meetingStamp(event)
+			item.Badge = themes[meetingTheme(event)]
+			if event.RecurringID != "" {
+				item.Subtitle = "series"
+			}
+			if !event.AllDay && event.Start.In(from.Location()).Format(time.DateOnly) == day.ID && event.End.In(from.Location()).Format(time.DateOnly) == day.ID {
+				item.Level = s.deskMoveKind(event)
+				if event.ExchangeMeeting || strings.HasPrefix(event.Calendar, "google:") && len(event.Attendees) > 0 {
+					item.Meta = "notify"
+				}
+			}
 		}
 	}
 	slices.SortFunc(schedule.Children, func(a, b Component) int { return strings.Compare(a.ID, b.ID) })

@@ -15,11 +15,16 @@ type Appointment struct {
 	End       time.Time `xml:"End"`
 	AllDay    bool      `xml:"IsAllDayEvent"`
 	Cancelled bool      `xml:"IsCancelled"`
+	Kind      string    `xml:"CalendarItemType"`
+	Response  string    `xml:"MyResponseType"`
+	UID       string    `xml:"UID"`
+	Meeting   bool      `xml:"IsMeeting"`
 }
 
 const appointmentShape = `<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>` +
 	`<t:FieldURI FieldURI="item:Subject"/><t:FieldURI FieldURI="calendar:Start"/><t:FieldURI FieldURI="calendar:End"/>` +
 	`<t:FieldURI FieldURI="calendar:Location"/><t:FieldURI FieldURI="calendar:IsAllDayEvent"/><t:FieldURI FieldURI="calendar:IsCancelled"/>` +
+	`<t:FieldURI FieldURI="calendar:CalendarItemType"/><t:FieldURI FieldURI="calendar:MyResponseType"/><t:FieldURI FieldURI="calendar:IsMeeting"/><t:FieldURI FieldURI="calendar:UID"/>` +
 	`</t:AdditionalProperties></m:ItemShape>`
 
 func (c *Client) Appointments(ctx context.Context, from, to time.Time) ([]Appointment, error) {

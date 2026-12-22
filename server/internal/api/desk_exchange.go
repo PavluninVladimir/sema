@@ -134,35 +134,18 @@ func (s *Server) deskAppointment(doc *Document, id string) {
 	doc.Heading = "Встреча Exchange"
 	doc.Tabs = nil
 	doc.Components = []Component{backCrumb(calendarScreen, "Календарь", "Встреча")}
-	cache := &s.deskData.meetings
-	var found calendar.Event
-	var updated time.Time
-	for name, c := range s.eng.DeskMailConfigs() {
-		if c == nil || c.Auth != store.AuthEWS {
-			continue
-		}
-		scope := deskMailboxKey(name, c)
-		cache.mu.Lock()
-		for k, r := range cache.entries {
-			k.from, k.to = time.Time{}, time.Time{}
-			if k != scope || !r.loaded.After(updated) {
-				continue
-			}
-			for _, e := range r.items {
-				if e.ID == id {
-					found, updated = e, r.loaded
-					break
-				}
-			}
-		}
-		cache.mu.Unlock()
-	}
+	found, updated := s.cachedAppointment(id)
 	if updated.IsZero() {
 		doc.Components = append(doc.Components, emptyState("Встреча недоступна", "Вернитесь в календарь и обновите встречи Exchange.", "calendar"))
 		return
 	}
 	doc.Heading = found.Title
-	doc.Subheading = strings.TrimPrefix(found.Calendar, "ews:") + " · Exchange · только чтение"
+	doc.Subheading = strings.TrimPrefix(found.Calendar, "ews:") + " · Exchange"
+	if s.deskMoveKind(found) == "" {
+		doc.Subheading += " · только чтение"
+	} else {
+		doc.Subheading += " · время можно изменить в сетке календаря"
+	}
 	doc.Components[0] = backCrumb("calendar:day~"+eventDay(found).Format(time.DateOnly), "Календарь", "Встреча")
 	doc.Components = append(doc.Components, Component{Type: "row", Subtitle: dayTitle(eventDay(found)), Caption: eventSpan(found), Meta: found.Place})
 }

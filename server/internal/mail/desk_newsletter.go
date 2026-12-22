@@ -66,6 +66,20 @@ func letterStyle(k, v string) string {
 		if v == "normal" || v == "bold" || len(v) == 3 && v[0] >= '1' && v[0] <= '9' && v[1:] == "00" {
 			return v
 		}
+	case "line-height":
+		if number, err := strconv.ParseFloat(v, 64); err == nil && number >= 1 && number <= 3 && deskLength.MatchString(v) {
+			return v
+		}
+		if n := letterLength(v, 80); n != "" && n != "0px" {
+			return n
+		}
+	case "border", "border-top", "border-right", "border-bottom", "border-left":
+		fields := strings.Fields(v)
+		if len(fields) == 3 && (fields[1] == "solid" || fields[1] == "dotted" || fields[1] == "dashed") {
+			if w, col := letterLength(fields[0], 8), letterColor(fields[2]); w != "" && !strings.HasSuffix(w, "%") && col != "" {
+				return w + " " + fields[1] + " " + col
+			}
+		}
 	case "font-style":
 		if v == "italic" || v == "normal" {
 			return v
@@ -75,7 +89,7 @@ func letterStyle(k, v string) string {
 	case "font-family":
 		for _, font := range strings.Split(v, ",") {
 			switch f := strings.Trim(strings.TrimSpace(font), "'\""); f {
-			case "arial", "helvetica", "verdana", "georgia", "tahoma", "times new roman", "courier new", "serif", "sans-serif", "monospace":
+			case "arial", "calibri", "aptos", "segoe ui", "helvetica", "verdana", "georgia", "tahoma", "times new roman", "courier new", "serif", "sans-serif", "monospace":
 				return f
 			}
 		}
@@ -141,6 +155,11 @@ func letterAttrs(n *xhtml.Node) (string, bool) {
 		}
 		v = letterStyle(k, v)
 		if v != "" {
+			// WebKit can ignore max-width on fixed HTML tables. Constrain
+			// the table itself, leaving narrow columns and buttons intact.
+			if n.Data == "table" && k == "width" && !strings.HasSuffix(v, "%") {
+				v = "min(" + v + ",100%)"
+			}
 			css.WriteString(k + ":" + v + ";")
 		}
 	}
@@ -172,7 +191,20 @@ func letterAttrs(n *xhtml.Node) (string, bool) {
 			add("background-color", v)
 		case "color", "width":
 			add(a.Key, v)
+		case "dir":
+			if v == "rtl" || v == "ltr" || v == "auto" {
+				attrs.WriteString(" dir=\"" + v + "\"")
+			}
 		case "align":
+			if n.Data == "table" {
+				if v == "center" {
+					add("margin-left", "auto")
+					add("margin-right", "auto")
+				} else if v == "right" {
+					add("margin-left", "auto")
+				}
+				continue
+			}
 			add("text-align", v)
 		case "valign":
 			add("vertical-align", v)

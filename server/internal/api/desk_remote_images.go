@@ -30,11 +30,10 @@ type deskImageOffer struct {
 }
 
 func (c *deskImageOffers) offer(screen, html string, local map[string]string) (Component, map[string]string) {
-	urls := mail.ExternalPictures(html)
-	if len(urls) == 0 {
+	if html == "" || len(html) > 1<<20 {
 		return Component{}, local
 	}
-	token := fileToken(screen + "\x00" + html)
+	token := imageOfferToken(screen, html)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.items == nil {
@@ -48,6 +47,7 @@ func (c *deskImageOffers) offer(screen, html string, local map[string]string) (C
 	}
 	o := c.items[token]
 	if o == nil {
+		urls := mail.ExternalPictures(html)
 		if len(c.items) >= 12 {
 			var oldest string
 			for id, row := range c.items {
@@ -64,6 +64,9 @@ func (c *deskImageOffers) offer(screen, html string, local map[string]string) (C
 		c.items[token] = o
 	}
 	o.used = now
+	if len(o.urls) == 0 {
+		return Component{}, local
+	}
 	pics := local
 	if len(o.images) > 0 {
 		pics = make(map[string]string, len(local)+len(o.images))
@@ -80,7 +83,8 @@ func (c *deskImageOffers) offer(screen, html string, local map[string]string) (C
 	default:
 		bar.Actions = []Action{{Action: "desk_load_images", Target: token, Label: "Загрузить изображения"}}
 		if o.attempted {
-			bar.Text = "Не все изображения удалось загрузить."
+			bar.Text = fmt.Sprintf("Загружено %d из %d. Остальные недоступны или превышают лимит.", len(o.images), len(o.urls))
+			bar.Actions[0].Label = "Повторить"
 		}
 	}
 	return bar, pics
@@ -196,7 +200,7 @@ func (s *Server) deskLetterContent(doc *Document, screen string, msg mail.Folder
 	if bar.Type != "" {
 		doc.Components = append(doc.Components, bar)
 	}
-	body := deskPictureBody(msg.Body.Text, msg.Body.HTML, snippet, empty, pictures)
+	body := s.deskData.rendered.body(screen, msg.Body.Text, msg.Body.HTML, snippet, empty, pictures)
 	if loading {
 		body.Meta = "mail-images-loading"
 		if body.Text == empty {

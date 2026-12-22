@@ -177,7 +177,7 @@ func (s *Server) archivedDeskPictures(id int64, msg *mail.FolderMessage) {
 					part.Inline = true
 					budget -= f.Size
 					if raw, err := s.eng.FileBytes(f); err == nil {
-						if uri := mail.InlinePicture(raw); uri != "" && len(uri) <= left {
+						if uri := s.deskData.rendered.picture(raw); uri != "" && len(uri) <= left {
 							msg.Pictures[cid] = uri
 							left -= len(uri)
 						}

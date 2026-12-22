@@ -28,6 +28,9 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 			return "", fmt.Errorf("выберите провайдера")
 		}
 		key := strings.TrimSpace(req.Params["key"])
+		if p.Kind == "openai" && p.BaseURL == "" {
+			return s.connectAddress(req, key)
+		}
 		if key == "" && s.eng.ProviderDisconnected(p.Name) {
 			key = s.eng.ProviderKey(p.Name)
 		}

@@ -1,0 +1,62 @@
+package ews
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDeskDirectoryAndAvailability(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		q := string(b)
+		fmt.Fprint(w, "<Envelope><Body>")
+		if strings.Contains(q, "ResolveNames") {
+			if !strings.Contains(q, "Ив &amp; Ко") || !strings.Contains(q, "ActiveDirectoryContacts") {
+				t.Error("name wasn't escaped")
+			}
+			fmt.Fprint(w, `<ResolveNamesResponse><ResponseMessages><ResolveNamesResponseMessage ResponseClass="Warning"><ResponseCode>ErrorNameResolutionMultipleResults</ResponseCode><ResolutionSet><Resolution><Mailbox><Name>Иванов</Name><EmailAddress>a@example.com</EmailAddress></Mailbox></Resolution><Resolution><Mailbox><Name>Иванова</Name><RoutingType>EX</RoutingType><EmailAddress>/o=corp/ou=abc</EmailAddress></Mailbox><Contact><EmailAddresses><Entry>SMTP:b@example.com</Entry><Entry>smtp:A@example.com</Entry></EmailAddresses></Contact></Resolution></ResolutionSet></ResolveNamesResponseMessage></ResponseMessages></ResolveNamesResponse>`)
+		} else {
+			if !strings.Contains(q, "2026-12-24T05:30:00") || !strings.Contains(q, "MergedOnly") || strings.Contains(q, "Detailed") {
+				t.Error("time or privacy")
+			}
+			fmt.Fprint(w, `<GetUserAvailabilityResponse><FreeBusyResponseArray>`)
+			for _, s := range []string{"0000", "0010", "0020", "0030", "0040", "00", "000x", "denied"} {
+				cls := "Success"
+				if s == "denied" {
+					cls = "Error"
+					s = "0000"
+				}
+				fmt.Fprintf(w, `<FreeBusyResponse><ResponseMessage ResponseClass="%s"><ResponseCode>NoError</ResponseCode></ResponseMessage><FreeBusyView><MergedFreeBusy>%s</MergedFreeBusy></FreeBusyView></FreeBusyResponse>`, cls, s)
+			}
+			fmt.Fprint(w, `</FreeBusyResponseArray></GetUserAvailabilityResponse>`)
+		}
+		fmt.Fprint(w, "</Body></Envelope>")
+	}))
+	defer srv.Close()
+	c, err := NewClient(Config{URL: srv.URL + "/EWS/Exchange.asmx", Auth: AuthBasic, Login: "office@example.org", Password: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.ResolveNames(context.Background(), "Ив & Ко")
+	if err != nil || len(p) != 2 || p[1].Email != "b@example.com" {
+		t.Fatal(p, err)
+	}
+	from := time.Date(2026, 12, 24, 9, 30, 0, 0, time.FixedZone("local", 14400))
+	var addresses []string
+	for i := range 8 {
+		addresses = append(addresses, fmt.Sprintf("person%d@example.com", i))
+	}
+	out, err := c.Availability(context.Background(), addresses, from, from.Add(time.Hour))
+	if err != nil || strings.Join(out, ",") != "Свободен,Под вопросом,Занят,Вне офиса,Нет данных,Нет данных,Нет данных,Нет данных" {
+		t.Fatal(out, err)
+	}
+	if _, err = c.Availability(context.Background(), []string{"x<z"}, from, from.Add(time.Hour)); err == nil {
+		t.Error("bad address")
+	}
+}

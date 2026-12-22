@@ -1,0 +1,172 @@
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/calendar"
+	"github.com/PavluninVladimir/sema/server/internal/store"
+	"slices"
+	"strings"
+	"time"
+)
+
+func (s *Server) cachedAppointment(id string) (calendar.Event, time.Time) {
+	cache := &s.deskData.meetings
+	var found calendar.Event
+	var updated time.Time
+	for name, c := range s.eng.DeskMailConfigs() {
+		if c == nil || c.Auth != store.AuthEWS {
+			continue
+		}
+		scope := deskMailboxKey(name, c)
+		cache.mu.Lock()
+		for k, r := range cache.entries {
+			k.from, k.to = time.Time{}, time.Time{}
+			if k != scope || !r.loaded.After(updated) {
+				continue
+			}
+			for _, e := range r.items {
+				if e.ID == id && e.Calendar == "ews:"+name {
+					found, updated = e, r.loaded
+					break
+				}
+			}
+		}
+		cache.mu.Unlock()
+	}
+	return found, updated
+}
+
+func meetingStamp(e calendar.Event) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%s\x00%d\x00%d", e.Calendar, e.ID, e.Revision, e.RemoteVersion, e.Start.Unix(), e.End.Unix()))))
+}
+func meetingTheme(e calendar.Event) string {
+	key := e.ID
+	if strings.HasPrefix(e.Calendar, "ews:") {
+		key = e.RemoteID
+		if e.InviteUID != "" {
+			key = e.InviteUID
+		}
+		if key == "" {
+			key = e.ID
+		}
+	} else if e.RecurringID != "" {
+		key = e.RecurringID
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Calendar+"\x00"+key)))
+}
+
+const meetingThemesKey = "desk.calendar.themes"
+
+func (s *Server) meetingThemes() map[string]string {
+	themes := map[string]string{}
+	if err := json.Unmarshal([]byte(s.eng.Store().Setting(meetingThemesKey, "{}")), &themes); err != nil || themes == nil {
+		return map[string]string{}
+	}
+	return themes
+}
+func (s *Server) deskMoveKind(e calendar.Event) string {
+	if e.AllDay || e.Start.IsZero() || !e.Start.Before(e.End) || e.Start.Second() != 0 || e.End.Second() != 0 {
+		return ""
+	}
+	if name, ok := strings.CutPrefix(e.Calendar, "ews:"); ok {
+		if !e.ExchangeOrganizer || e.RemoteID == "" || e.RemoteVersion == "" || s.eng.MailboxReadOnly(name) {
+			return ""
+		}
+		if e.RecurringID == "Occurrence" && e.InviteUID != "" {
+			return "series"
+		}
+	} else if e.RecurringID != "" || len(e.Recurrence) > 0 || e.Calendar != "local" && !strings.HasPrefix(e.Calendar, "google:") {
+		return ""
+	}
+	return "single"
+}
+
+func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
+	if !req.desk {
+		return "", errUnhandled
+	}
+	s.calendarMu.Lock()
+	defer s.calendarMu.Unlock()
+	var e calendar.Event
+	if strings.HasPrefix(req.Target, "ews-") {
+		e, _ = s.cachedAppointment(req.Target)
+	} else {
+		var err error
+		e, err = s.eng.Store().CalendarEvent(req.Target)
+		if err != nil {
+			return "", err
+		}
+	}
+	p := req.Params
+	if e.ID == "" || p["version"] != meetingStamp(e) {
+		return "", fmt.Errorf("встреча изменилась. Обновите календарь")
+	}
+	if req.Action == "desk_calendar_color" {
+		color := p["color"]
+		if !slices.Contains([]string{"", "red", "gold", "green", "blue", "purple", "pink"}, color) {
+			return "", fmt.Errorf("выберите цвет темы")
+		}
+		themes := s.meetingThemes()
+		if color == "" {
+			delete(themes, meetingTheme(e))
+		} else {
+			themes[meetingTheme(e)] = color
+		}
+		data, err := json.Marshal(themes)
+		if err != nil {
+			return "", err
+		}
+		return "", s.eng.Store().SetSetting(meetingThemesKey, string(data))
+	}
+	kind := s.deskMoveKind(e)
+	series := p["scope"] == "series"
+	if req.Action != "desk_calendar_move" || p["confirmed"] != "true" || kind == "" || (series && kind != "series") || (!series && p["scope"] != "single") {
+		return "", fmt.Errorf("перенос недоступен или не подтверждён")
+	}
+	const layout = "2006-01-02T15:04"
+	start, er1 := time.ParseInLocation(layout, p["start"], time.Local)
+	end, er2 := time.ParseInLocation(layout, p["end"], time.Local)
+	day := func(t time.Time) string { return t.In(time.Local).Format(time.DateOnly) }
+	if er1 != nil || er2 != nil || start.Format(layout) != p["start"] || end.Format(layout) != p["end"] || !end.After(start) || day(start) != day(end) || day(e.Start) != day(e.End) || series && day(start) != day(e.Start) {
+		return "", fmt.Errorf("проверьте день и время встречи")
+	}
+	if start.Equal(e.Start) && end.Equal(e.End) {
+		return "", nil
+	}
+	notify := p["notify"] == "true"
+	if notify != (e.ExchangeMeeting || strings.HasPrefix(e.Calendar, "google:") && len(e.Attendees) > 0) {
+		return "", fmt.Errorf("подтвердите уведомление участников")
+	}
+	if account, ok := strings.CutPrefix(e.Calendar, "ews:"); ok {
+		err := s.eng.MoveExchange(req.ctx, e, start, end, series, notify)
+		s.deskData.meetings.expireAccount(account)
+		if err != nil {
+			return "", err
+		}
+		return "", nil
+	}
+	e.Start, e.End = start, end
+	if strings.HasPrefix(e.Calendar, "google:") {
+		col, err := s.googleCalendarCollection(e.Calendar)
+		if err != nil {
+			return "", err
+		}
+		provider, err := s.googleCalendar(col.Account)
+		if err != nil {
+			return "", err
+		}
+		e, err = provider.Write(req.ctx, col, e, notify)
+		if err != nil {
+			return "", err
+		}
+	}
+	if err := s.eng.Store().SaveCalendarEvent(e); err != nil {
+		return "", err
+	}
+	if e.RemoteID == "" {
+		s.saveCalendarReminder(e)
+	}
+	return "", nil
+}

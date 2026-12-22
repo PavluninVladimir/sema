@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"bytes"
 	"encoding/base64"
 	xhtml "golang.org/x/net/html"
 	"html"
@@ -100,8 +101,8 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 	if err != nil {
 		return ""
 	}
-	var out strings.Builder
-	count, visible := 0, false
+	var out bytes.Buffer
+	count, visible := 0, 0
 	imageCount := 0
 	var write func(*xhtml.Node, int) bool
 	write = func(n *xhtml.Node, depth int) bool {
@@ -110,10 +111,13 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 			return false
 		}
 		tag := ""
+		before, seen, images := out.Len(), visible, imageCount
 		switch n.Type {
 		case xhtml.TextNode:
 			out.WriteString(html.EscapeString(n.Data))
-			visible = visible || strings.TrimSpace(n.Data) != ""
+			if strings.TrimSpace(n.Data) != "" {
+				visible++
+			}
 		case xhtml.ElementNode:
 			if n.Namespace != "" {
 				return true
@@ -135,7 +139,7 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 						imageCount++
 						if picture := displayImage(a.Val, pictures); (strings.HasPrefix(picture, "data:image/png;base64,") || strings.HasPrefix(picture, "data:image/jpeg;base64,")) && out.Len()+len(picture) < 1800<<10 {
 							out.WriteString(`<img src="` + html.EscapeString(picture) + `"` + attrs + `>`)
-							visible = true
+							visible++
 							return true
 						}
 					}
@@ -143,7 +147,7 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 				for _, a := range n.Attr {
 					if a.Key == "alt" && strings.TrimSpace(a.Val) != "" {
 						out.WriteString(html.EscapeString(a.Val))
-						visible = true
+						visible++
 					}
 				}
 				return true
@@ -169,12 +173,18 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 				return false
 			}
 		}
+		// Decorative image-only cells must not keep an empty column
+		// when an external image is unavailable. Rebuilt on explicit load.
+		if formatted && tag == "td" && images < imageCount && seen == visible && n.Parent != nil && n.Parent.Data == "tr" {
+			out.Truncate(before)
+			return true
+		}
 		if tag != "" {
 			out.WriteString("</" + tag + ">")
 		}
 		return true
 	}
-	if !write(root, 0) || !visible || out.Len() > 2<<20 {
+	if !write(root, 0) || visible == 0 || out.Len() > 2<<20 {
 		return ""
 	}
 	return out.String()
