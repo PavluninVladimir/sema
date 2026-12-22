@@ -15,6 +15,7 @@ type deskSources struct {
 	meetings             deskCache[calendar.Event]
 	folders              deskCache[deskFolder]
 	mail                 deskMailCache
+	images               deskImageOffers
 	initSlots            sync.Once
 	listSlots, warmSlots chan struct{}
 }
@@ -120,6 +121,8 @@ func (s *Server) deskRefresh(req actionRequest) (string, error) {
 	switch req.Action {
 	case "desk_mail_signature", "desk_mail_sync":
 		return s.saveDeskMailPreferences(req)
+	case "desk_load_images":
+		return req.Screen, s.deskData.images.start(req.Screen, req.Target)
 	case "desk_refresh_mail":
 		return s.deskReloadFolder(req.Screen)
 	case "desk_refresh_exchange":

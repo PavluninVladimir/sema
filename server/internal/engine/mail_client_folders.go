@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/PavluninVladimir/sema/server/internal/mail"
+	"github.com/PavluninVladimir/sema/server/internal/mail/ews"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 	"github.com/emersion/go-imap/v2"
 )
@@ -191,11 +192,17 @@ func (e *Engine) preserveClientMail(ctx context.Context, pos MailPosition, entry
 	return nil
 }
 
-func (e *Engine) DeskMailboxes(account string) ([]mail.CountedMailbox, error) {
-	if _, err := e.mailClientAccount(account, false); err != nil {
+func (e *Engine) DeskMailboxes(account string, directory *ews.PreviewFolders) ([]mail.CountedMailbox, error) {
+	acct, err := e.mailClientAccount(account, false)
+	if err != nil {
 		return nil, err
 	}
-	sess, err := e.DialMailbox(account)
+	var sess *mail.Session
+	if e.isEWS(acct) {
+		sess, err = e.dialEWSPreview(account, true, nil, directory)
+	} else {
+		sess, err = e.DialMailbox(account)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +212,7 @@ func (e *Engine) DeskMailboxes(account string) ([]mail.CountedMailbox, error) {
 
 // DeskFolder запрашивает только конверты. Внутренние адреса Exchange
 // разрешаем при открытии, чтобы не загружать MIME всей страницы.
-func (e *Engine) DeskFolder(pos MailPosition, limit int) (uint32, []mail.FolderEntry, error) {
+func (e *Engine) DeskFolder(pos MailPosition, limit int, directory *ews.PreviewFolders) (uint32, []mail.FolderEntry, error) {
 	acct, err := e.mailClientAccount(pos.Account, false)
 	if err != nil {
 		return 0, nil, err
@@ -214,7 +221,7 @@ func (e *Engine) DeskFolder(pos MailPosition, limit int) (uint32, []mail.FolderE
 		return e.ClientFolder(pos, limit)
 	}
 	var ids sync.Map
-	sess, err := e.dialEWSPreview(pos.Account, true, func(uid uint32, id string) { ids.Store(uid, id) })
+	sess, err := e.dialEWSPreview(pos.Account, true, func(uid uint32, id string) { ids.Store(uid, id) }, directory)
 	if err != nil {
 		return 0, nil, err
 	}

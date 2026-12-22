@@ -114,7 +114,8 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		return err
 	}
 	body := bodies[m.ID]
-	content := deskBody(body.Text, body.HTML, m.Snippet, "Текст не загружен. Откройте письмо в папке на сервере.")
+	entry := mail.FolderMessage{Body: mail.RichBody{Text: body.Text, HTML: body.HTML}}
+	s.archivedDeskPictures(m.ID, &entry)
 	subject := strings.TrimSpace(m.Subject)
 	if subject == "" {
 		subject = "Без темы"
@@ -126,9 +127,10 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		actions = []Action{mailClientLink("reply~"+id, "Ответить"), mailClientLink("all~"+id, "Ответить всем"), mailClientLink("forward~"+id, "Переслать")}
 	}
 	actions = append(actions, calendarLink("calendar:from-mail~"+id, "В календарь"))
-	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions}, content)
+	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions})
+	s.deskLetterContent(doc, screen, entry, m.Snippet, "Текст не загружен. Откройте письмо в папке на сервере.", false)
 	if files := s.messageAttachments(m.ID); len(files) > 0 {
-		addDeskFiles(doc, files, nil)
+		addDeskFiles(doc, files, entry.Parts)
 	}
 	return nil
 }

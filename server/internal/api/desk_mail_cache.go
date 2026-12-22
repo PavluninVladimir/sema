@@ -26,11 +26,12 @@ type deskMailKey struct {
 	limit         int
 }
 type deskMailValue struct {
-	entries  []mail.FolderEntry
-	validity uint32
-	letter   mail.FolderMessage
-	loaded   time.Time
-	stale    bool
+	entries         []mail.FolderEntry
+	validity        uint32
+	letter          mail.FolderMessage
+	loaded          time.Time
+	stale           bool
+	picturesLoading bool
 }
 type deskCachedMail struct {
 	value           deskMailValue
@@ -217,12 +218,22 @@ func (c *deskMailCache) fetch(k deskMailKey, row *deskCachedMail, load func() (d
 }
 
 func (s *Server) deskMailRead(key deskMailKey) (deskMailValue, error) {
+	var directory *ews.PreviewFolders
+	if key.uid == 0 {
+		if result := s.deskData.folders.get(key.source, nil); result.problem == "" && len(result.items) > 0 {
+			directory = result.items[0].directory
+		}
+	}
+	return s.readDeskPage(key, directory)
+}
+
+func (s *Server) readDeskPage(key deskMailKey, directory *ews.PreviewFolders) (deskMailValue, error) {
 	return s.deskData.mail.read(key, func() (deskMailValue, error) {
 		pos := engine.MailPosition{Account: key.source.name, Folder: key.folder, Validity: key.validity, UID: key.uid}
 		var v deskMailValue
 		var err error
 		if key.uid == 0 {
-			v.validity, v.entries, err = s.eng.DeskFolder(pos, key.limit)
+			v.validity, v.entries, err = s.eng.DeskFolder(pos, key.limit, directory)
 		} else {
 			v.letter, err = s.eng.DeskReadLetter(pos, s.deskData.mail.preview(key))
 		}
@@ -269,7 +280,7 @@ func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (de
 	key := deskMailKey{doc.deskSource, pos.Folder, pos.Validity, pos.UID, limit}
 	value, err := s.deskMailRead(key)
 	if err == nil && pos.UID != 0 {
-		s.deskPictures(key, value.letter)
+		value.picturesLoading = s.deskPictures(key, value.letter)
 	}
 	if value.stale {
 		doc.Notice = &Notice{Text: "Нет связи с ящиком. Показаны данные на " + value.loaded.Local().Format("02.01 15:04")}

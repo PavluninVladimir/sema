@@ -133,10 +133,12 @@ func clientMailState(entry mail.FolderEntry, now time.Time) string {
 func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition, code, parent string) error {
 	var entry mail.FolderMessage
 	var err error
+	var loading bool
 	if doc.deskLive {
 		var page deskMailValue
 		page, err = s.deskPage(doc, pos, 0)
 		entry = page.letter
+		loading = page.picturesLoading
 	} else {
 		entry, err = s.eng.ClientFolderMessage(pos, true, false)
 	}
@@ -159,11 +161,10 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	}
 	if doc.deskLive {
 		doc.ActiveTab = mailClientScreen + "folder~" + parent
-		body := deskPictureBody(entry.Body.Text, entry.Body.HTML, "", "В письме нет текста.", entry.Pictures)
 		if entry.FromName != "" && !strings.EqualFold(entry.FromName, entry.FromAddr) {
 			doc.Subheading = entry.FromName + " · " + doc.Subheading
 		}
-		doc.Components = append(doc.Components, body)
+		s.deskLetterContent(doc, mailClientScreen+"letter~"+code, entry, "", "В письме нет текста.", loading)
 	} else {
 		doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
 			Detail: entry.Body.Text, Expanded: true, Expandable: true})

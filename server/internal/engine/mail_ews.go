@@ -84,16 +84,16 @@ func (e *Engine) dialEWS(name string) (*mail.Session, error) {
 }
 
 func (e *Engine) dialEWSMode(name string, preview bool) (*mail.Session, error) {
-	return e.dialEWSPreview(name, preview, nil)
+	return e.dialEWSPreview(name, preview, nil, nil)
 }
-func (e *Engine) dialEWSPreview(name string, preview bool, remember func(uint32, string)) (*mail.Session, error) {
+func (e *Engine) dialEWSPreview(name string, preview bool, remember func(uint32, string), directory *ews.PreviewFolders) (*mail.Session, error) {
 	acct, err := e.ewsUse(name)
 	if err != nil {
 		return nil, err
 	}
 	sess, err := mail.DialEWS(acct, ews.Options{
 		Account:       acct.Name,
-		HeaderPreview: preview, PreviewID: remember,
+		HeaderPreview: preview, PreviewID: remember, PreviewFolders: directory,
 		Cache:          ewsStoreCache{e.store},
 		MIMECacheBytes: int64(e.EWSCacheMB()) << 20,
 	})

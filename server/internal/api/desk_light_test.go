@@ -82,19 +82,19 @@ func TestDeskLightExchange(t *testing.T) {
 	if err != nil || len(indexed) != 1 || indexed[0].Ref != "desk-light@example.test" {
 		t.Fatal("missing live body in index", indexed, err)
 	}
-	if len(first.Components) < 5 || first.Components[1].Style != "mail-html" || !strings.Contains(first.Components[1].Text, "<table>") || strings.Contains(first.Components[1].Text, "https:") || strings.Contains(first.Components[1].Text, "bad()") {
+	if len(first.Components) < 6 || first.Components[1].Style != "mail-images" || first.Components[2].Meta != "mail-images-loading" || first.Components[2].Style != "mail-html" || !strings.Contains(first.Components[2].Text, "<table>") || strings.Contains(first.Components[2].Text, "https:") || strings.Contains(first.Components[2].Text, "bad()") {
 		t.Fatal("missing or unsafe HTML", first.Components)
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("blocked on inline attachments")
 	}
 	t.Logf("HTML before inline download: %v", time.Since(start))
-	if !first.Components[2].Expanded || first.Components[2].Children[0].Subtitle != "Схема проезда.pdf" || first.Components[3].Expanded || first.Components[4].Expanded {
+	if !first.Components[3].Expanded || first.Components[3].Children[0].Subtitle != "Схема проезда.pdf" || first.Components[4].Expanded || first.Components[5].Expanded {
 		t.Fatal("incorrect groups")
 	}
 	close(gate)
 	deadline := time.Now().Add(2 * time.Second)
-	for !strings.Contains(read().Components[1].Text, "data:image/png;base64,") {
+	for !strings.Contains(read().Components[2].Text, "data:image/png;base64,") {
 		if time.Now().After(deadline) {
 			t.Fatal("missing picture", requests.Load(), other.Load())
 		}

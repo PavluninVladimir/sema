@@ -17,11 +17,12 @@ type FolderEntry struct {
 
 type FolderMessage struct {
 	FolderEntry
-	Body      RichBody
-	Files     []*Attachment
-	FileNames []string
-	Parts     []DeskPart        `json:"-"`
-	Pictures  map[string]string `json:"-"`
+	Body         RichBody
+	Files        []*Attachment
+	FileNames    []string
+	Parts        []DeskPart        `json:"-"`
+	Pictures     map[string]string `json:"-"`
+	SecurityNote string            `json:"-"`
 }
 
 func (s *Session) FolderEntries(folder string, limit int) (uint32, []FolderEntry, error) {

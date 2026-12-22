@@ -261,8 +261,10 @@ func TestDeskInboxWarmup(t *testing.T) {
 	end := time.Now().Add(5 * time.Second)
 	for {
 		c.mu.Lock()
-		row := c.items[key]
-		done := row != nil && row.ready == nil
+		extra := key
+		extra.folder = "Проекты/Договоры"
+		row, project := c.items[key], c.items[extra]
+		done := row != nil && row.ready == nil && project != nil && project.ready == nil
 		c.mu.Unlock()
 		if done {
 			break
@@ -273,8 +275,19 @@ func TestDeskInboxWarmup(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	before := calls.Load()
+	start := time.Now()
+	for range 20 {
+		for _, name := range []string{"INBOX", "Проекты/Договоры"} {
+			next := key
+			next.folder = name
+			if page, err := s.deskMailRead(next); err != nil || len(page.entries) != 1 || (name != "INBOX" && page.entries[0].Subject != "Документы по проекту") {
+				t.Fatal("missing prefetched page", name, err)
+			}
+		}
+	}
+	t.Logf("40 cached folder switches in %v, additional GetItem requests: %d", time.Since(start), calls.Load()-before)
 	v, err := s.deskMailRead(key)
-	if err != nil || len(v.entries) != 1 || v.entries[0].FromName != "Irina" || v.entries[0].FromAddr != "" || v.entries[0].Seen || before != 1 || calls.Load() != before || bodies.Load() != 0 {
+	if err != nil || len(v.entries) != 1 || v.entries[0].FromName != "Irina" || v.entries[0].FromAddr != "" || v.entries[0].Seen || before != 2 || calls.Load() != before || bodies.Load() != 0 {
 		t.Fatalf("background load %v, headers %+v, calls %d, bodies %d", err, v.entries, calls.Load(), bodies.Load())
 	}
 }

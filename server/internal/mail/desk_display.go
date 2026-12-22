@@ -102,6 +102,7 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 	}
 	var out strings.Builder
 	count, visible := 0, false
+	imageCount := 0
 	var write func(*xhtml.Node, int) bool
 	write = func(n *xhtml.Node, depth int) bool {
 		count++
@@ -130,8 +131,9 @@ func displayLetter(raw string, pictures map[string]string, formatted bool) strin
 				return true
 			case "img":
 				for _, a := range n.Attr {
-					if a.Key == "src" && len(a.Val) > 4 && strings.EqualFold(a.Val[:4], "cid:") {
-						if picture := pictures[ContentID(a.Val[4:])]; strings.HasPrefix(picture, "data:image/png;base64,") && out.Len()+len(picture) < 1800<<10 {
+					if formatted && (a.Key == "src" || a.Key == "data-blocked-src") && imageCount < 32 {
+						imageCount++
+						if picture := displayImage(a.Val, pictures); (strings.HasPrefix(picture, "data:image/png;base64,") || strings.HasPrefix(picture, "data:image/jpeg;base64,")) && out.Len()+len(picture) < 1800<<10 {
 							out.WriteString(`<img src="` + html.EscapeString(picture) + `"` + attrs + `>`)
 							visible = true
 							return true

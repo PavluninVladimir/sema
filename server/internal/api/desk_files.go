@@ -28,35 +28,51 @@ func (c *deskMailCache) preview(k deskMailKey) mail.FolderEntry {
 	}
 	return best
 }
-func (s *Server) deskPictures(k deskMailKey, msg mail.FolderMessage) {
+func (s *Server) deskPictures(k deskMailKey, msg mail.FolderMessage) bool {
 	if msg.ExchangeID == "" || len(msg.Parts) == 0 {
-		return
+		return false
 	}
 	cache := &s.deskData.mail
 	cache.mu.Lock()
 	row := cache.items[k]
-	if row == nil || row.picturesStarted || row.value.letter.ExchangeID != msg.ExchangeID {
+	if row == nil || row.value.letter.ExchangeID != msg.ExchangeID {
 		cache.mu.Unlock()
-		return
+		return false
+	}
+	if row.picturesStarted {
+		loading := row.value.picturesLoading
+		cache.mu.Unlock()
+		return loading
 	}
 	row.picturesStarted = true
+	loaded := row.value.loaded
+	row.value.picturesLoading = true
 	cache.mu.Unlock()
+	done := func() {
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+		if cache.items[k] == row && row.value.loaded == loaded {
+			row.value.picturesLoading = false
+		}
+	}
 	refs := mail.ReferencedImages(msg.Body.HTML)
 	wanted := map[string]string{}
 	var ids []string
 	var total int64
 	for _, f := range msg.Parts {
-		if refs[f.CID] && f.ID != "" && f.Size > 0 && f.Size <= 512<<10 && total+f.Size <= 2<<20 && len(ids) < 16 && strings.HasPrefix(strings.ToLower(f.Type), "image/") {
+		if refs[f.CID] && f.ID != "" && f.Size >= 0 && f.Size <= mail.MaxPictureBytes && total+f.Size <= mail.PictureBudget && len(ids) < 16 && (f.Type == "" || strings.HasPrefix(strings.ToLower(f.Type), "image/") || strings.EqualFold(f.Type, "application/octet-stream")) {
 			wanted[f.ID] = f.CID
 			ids = append(ids, f.ID)
 			total += f.Size
 		}
 	}
 	if len(ids) == 0 {
-		return
+		done()
+		return false
 	}
 	go func() {
-		data, err := s.eng.DeskExchangeFiles(k.source.name, ids, 2<<20)
+		defer done()
+		data, err := s.eng.DeskExchangeFiles(k.source.name, ids, mail.PictureBudget)
 		if err != nil {
 			return
 		}
@@ -70,13 +86,14 @@ func (s *Server) deskPictures(k deskMailKey, msg mail.FolderMessage) {
 		}
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
-		if cache.items[k] != row || row.value.letter.ExchangeID != msg.ExchangeID || cache.bytes+n > deskMailBytes || row.value.letter.Pictures != nil {
+		if cache.items[k] != row || row.value.loaded != loaded || row.value.letter.ExchangeID != msg.ExchangeID || cache.bytes+n > deskMailBytes || row.value.letter.Pictures != nil {
 			return
 		}
 		row.value.letter.Pictures = pictures
 		row.size += n
 		cache.bytes += n
 	}()
+	return true
 }
 func fileToken(id string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(id))) }
 func (s *Server) deskExchangeAttachment(pos engine.MailPosition, index int, token string) (*mail.Attachment, error) {
@@ -102,7 +119,7 @@ func (s *Server) deskExchangeAttachment(pos engine.MailPosition, index int, toke
 	return &mail.Attachment{Filename: f.Name, MIME: f.Type, Data: data[f.ID]}, nil
 }
 func addDeskFiles(doc *Document, files []Component, parts []mail.DeskPart) {
-	groups := [3][]Component{}
+	groups := [4][]Component{}
 	for i, row := range files {
 		kind := 0
 		ext := strings.ToLower(filepath.Ext(row.Subtitle))
@@ -112,12 +129,63 @@ func addDeskFiles(doc *Document, files []Component, parts []mail.DeskPart) {
 		if ext == ".p7s" || ext == ".sig" || i < len(parts) && strings.Contains(strings.ToLower(parts[i].Type), "pkcs7-signature") {
 			kind = 2
 		}
+		if ext == ".p7m" {
+			kind = 3
+		}
 		groups[kind] = append(groups[kind], row)
 	}
-	for i, title := range []string{"Вложения", "Изображения в письме", "Файлы подписи"} {
+	for i, title := range []string{"Вложения", "Изображения в письме", "Файлы подписи", "Оригинал S/MIME"} {
 		if len(groups[i]) == 0 {
 			continue
 		}
 		doc.Components = append(doc.Components, Component{Type: "section", ID: fmt.Sprintf("mail-parts-%d", i), Style: "mail-parts", Title: title, Children: groups[i], Expanded: i == 0 && len(groups[i]) <= 3})
+	}
+}
+
+// Older archives keep filenames, but not every server's original Content-ID.
+// Only match unambiguous exact names (including Outlook's name@domain form),
+// and only within this message. Do not fetch a remote storage backend on open.
+func (s *Server) archivedDeskPictures(id int64, msg *mail.FolderMessage) {
+	files, err := s.eng.Store().AttachmentsOfMessage(id)
+	if err != nil || len(files) == 0 {
+		return
+	}
+	refs := mail.ReferencedImages(msg.Body.HTML)
+	counts := map[string]int{}
+	for _, f := range files {
+		counts[mail.ContentID(f.Filename)]++
+	}
+	msg.Pictures = map[string]string{}
+	left, budget := 1500<<10, int64(mail.PictureBudget)
+	for _, f := range files {
+		part := mail.DeskPart{Name: f.Filename, Type: f.MIME, Size: f.Size}
+		name := mail.ContentID(f.Filename)
+		if (f.Storage == "" && f.Path != "" || f.Storage == "local" && f.Key != "") && f.Size > 0 {
+			copy := *f
+			copy.Mirror = ""
+			f = &copy
+			if len(files) == 1 && mail.SignedPart(f.Filename, f.MIME) && strings.TrimSpace(msg.Body.Text) == "" && f.Size <= mail.MaxSignedBytes {
+				if raw, err := s.eng.FileBytes(f); err == nil {
+					msg.ReadSigned(raw)
+				}
+			} else if len(refs) > 0 && counts[name] == 1 && f.Size <= mail.MaxPictureBytes && f.Size <= budget && strings.HasPrefix(strings.ToLower(f.MIME), "image/") {
+				for cid := range refs {
+					prefix, _, _ := strings.Cut(cid, "@")
+					if cid != name && prefix != name {
+						continue
+					}
+					part.Inline = true
+					budget -= f.Size
+					if raw, err := s.eng.FileBytes(f); err == nil {
+						if uri := mail.InlinePicture(raw); uri != "" && len(uri) <= left {
+							msg.Pictures[cid] = uri
+							left -= len(uri)
+						}
+					}
+					break
+				}
+			}
+		}
+		msg.Parts = append(msg.Parts, part)
 	}
 }

@@ -38,7 +38,7 @@ func (e *Engine) DeskReadLetter(pos MailPosition, entry mail.FolderEntry) (mail.
 			if err != nil {
 				return err
 			}
-			if b.Type == "" && b.Text == "" {
+			if b.Type == "" && b.Text == "" && len(files) == 0 {
 				return nil
 			}
 			if len(b.Text) > 1<<20 {
@@ -54,11 +54,23 @@ func (e *Engine) DeskReadLetter(pos MailPosition, entry mail.FolderEntry) (mail.
 			for _, f := range files {
 				name := f.Name
 				if name == "" {
-					name = "Вложение"
+					if mail.SignedPart(name, f.Type) {
+						name = "smime.p7m"
+					} else {
+						name = "Вложение"
+					}
 				}
 				cid := mail.ContentID(f.CID)
 				msg.Parts = append(msg.Parts, mail.DeskPart{ID: f.ID.ID, Name: name, Type: f.Type, CID: cid, Size: f.Size, Inline: f.Inline || refs[cid]})
 				msg.FileNames = append(msg.FileNames, name)
+			}
+			if len(msg.Parts) == 1 && mail.SignedPart(msg.Parts[0].Name, msg.Parts[0].Type) && strings.TrimSpace(msg.Body.Text) == "" {
+				part := msg.Parts[0]
+				var data map[string][]byte
+				if part.Size <= mail.MaxSignedBytes && part.ID != "" {
+					data, _ = c.DeskFiles(ctx, []string{part.ID}, mail.MaxSignedBytes)
+				}
+				msg.ReadSigned(data[part.ID])
 			}
 			return nil
 		})

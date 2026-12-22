@@ -16,6 +16,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -30,8 +31,15 @@ type Options struct {
 	// разбор тела и вложений не качал письмо дважды. 0 — 32 МБ.
 	MIMECacheBytes int64
 	// Для списка Desk достаточно имени из свойств. Полный адрес читаем при открытии.
-	HeaderPreview bool
-	PreviewID     func(uid uint32, id string)
+	HeaderPreview  bool
+	PreviewID      func(uid uint32, id string)
+	PreviewFolders *PreviewFolders
+}
+
+// PreviewFolders is scoped to one mailbox configuration and one successful
+// LIST. Its immutable directory is only reused for read-only Desk previews.
+type PreviewFolders struct {
+	snapshot atomic.Pointer[map[string]*gwFolder]
 }
 
 type gwFolder struct {
@@ -68,6 +76,7 @@ type gateway struct {
 	noMessageIDInSync bool
 	headerPreview     bool
 	previewID         func(uint32, string)
+	previewFolders    *PreviewFolders
 }
 
 var _ imapserver.SessionMove = (*gateway)(nil)
@@ -81,7 +90,7 @@ func newGateway(ctx context.Context, c *Client, opts Options) *gateway {
 	if max <= 0 {
 		max = 32 << 20
 	}
-	return &gateway{ctx: ctx, c: c, cache: cache, account: opts.Account, headerPreview: opts.HeaderPreview, previewID: opts.PreviewID, mime: map[string][]byte{}, mimeMax: max}
+	return &gateway{ctx: ctx, c: c, cache: cache, account: opts.Account, headerPreview: opts.HeaderPreview, previewID: opts.PreviewID, previewFolders: opts.PreviewFolders, mime: map[string][]byte{}, mimeMax: max}
 }
 
 // noErr — ответ NO с текстом: так ошибка доходит до клиента словами.
@@ -134,6 +143,12 @@ var specialAttr = map[string]imap.MailboxAttr{
 func (g *gateway) loadFolders() error {
 	if g.folders != nil {
 		return nil
+	}
+	if g.headerPreview && g.previewFolders != nil {
+		if saved := g.previewFolders.snapshot.Load(); saved != nil {
+			g.folders = *saved
+			return nil
+		}
 	}
 	special, err := g.c.GetFolders(g.ctx, FolderRoot, FolderInbox, FolderJunk, FolderTrash, FolderSent,
 		FolderDrafts, FolderOutbox, FolderSync, FolderConflic, FolderLocal, FolderServer)
@@ -192,6 +207,9 @@ func (g *gateway) loadFolders() error {
 		}
 	}
 	g.folders = folders
+	if g.headerPreview && g.previewFolders != nil {
+		g.previewFolders.snapshot.CompareAndSwap(nil, &folders)
+	}
 	return nil
 }
 

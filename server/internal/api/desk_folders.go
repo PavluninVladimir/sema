@@ -32,6 +32,7 @@ const deskFoldersPage = mailClientScreen + "folders"
 type deskFolder struct {
 	name, icon, title, badge string
 	rank                     int
+	directory                *ews.PreviewFolders
 }
 
 func folderLabel(name string, attrs []imap.MailboxAttr) deskFolder {
@@ -85,7 +86,9 @@ func (s *Server) readDeskFolders(key deskSourceKey, warm bool) ([]deskFolder, st
 	data := &s.deskData
 	data.initSlots.Do(func() { data.listSlots = make(chan struct{}, 4); data.warmSlots = make(chan struct{}, 2) })
 	data.listSlots <- struct{}{}
-	boxes, err := s.eng.DeskMailboxes(key.name)
+	directory := new(ews.PreviewFolders)
+	boxes, err := s.eng.DeskMailboxes(key.name, directory)
+	var candidates []deskFolder
 	<-data.listSlots
 	if err != nil {
 		return nil, deskReadProblem(err)
@@ -103,14 +106,27 @@ func (s *Server) readDeskFolders(key deskSourceKey, warm bool) ([]deskFolder, st
 		if n != nil && *n > 0 {
 			f.badge = strconv.FormatUint(uint64(*n), 10)
 		}
+		f.directory = directory
 		result = append(result, f)
-		if warm && f.icon == "inbox" {
-			go func() {
-				data.warmSlots <- struct{}{}
-				defer func() { <-data.warmSlots }()
-				_, _ = s.deskMailRead(deskMailKey{source: key, folder: f.name, limit: defaultRows})
-			}()
+		if warm && (f.icon == "inbox" || b.Total == nil || *b.Total > 0) {
+			candidates = append(candidates, f)
 		}
+	}
+	if len(candidates) > 0 {
+		// Сначала входящие, затем папки с непрочитанными и основные разделы.
+		slices.SortStableFunc(candidates, func(a, b deskFolder) int {
+			if a.rank == 0 || b.rank == 0 {
+				return cmp.Compare(a.rank, b.rank)
+			}
+			if (a.badge != "") != (b.badge != "") {
+				if a.badge != "" {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(a.rank, b.rank)
+		})
+		go s.warmDeskPages(key, candidates)
 	}
 	return result, ""
 }
@@ -234,4 +250,33 @@ func deskFolderFailure(doc *Document, page, title string, err error) {
 	retry := mailClientLink(page, "Повторить")
 	retry.Action, retry.Style = "desk_refresh_mail", "primary"
 	doc.Components = append(doc.Components, Component{Type: "row", Level: LevelWarn, Title: title, Caption: detail, Actions: []Action{retry}})
+}
+
+func (s *Server) warmDeskPages(key deskSourceKey, candidates []deskFolder) {
+	data := &s.deskData
+	accounts := len(s.eng.DeskMailConfigs())
+	// Не вытесняем открытые пользователем письма фоновым обходом всех ящиков.
+	limit := min(8, max(1, 24/max(1, accounts)))
+	for _, f := range candidates[:min(len(candidates), limit)] {
+		data.warmSlots <- struct{}{}
+		cfg := s.eng.DeskMailConfigs()[key.name]
+		if cfg == nil || deskMailboxKey(key.name, cfg) != key {
+			<-data.warmSlots
+			return
+		}
+		k := deskMailKey{source: key, folder: f.name, limit: defaultRows}
+		data.mail.mu.Lock()
+		row := data.mail.items[k]
+		skip := row != nil && (row.ready != nil || time.Now().Before(row.next)) ||
+			row == nil && (len(data.mail.items) >= deskMailSlots-8 || data.mail.bytes > deskMailBytes*3/4)
+		data.mail.mu.Unlock()
+		var err error
+		if !skip && !cfg.Skipped(f.name) {
+			_, err = s.readDeskPage(k, f.directory)
+		}
+		<-data.warmSlots
+		if err != nil {
+			return
+		}
+	}
 }

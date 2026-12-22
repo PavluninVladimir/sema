@@ -45,15 +45,22 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 		if sp.Extended != nil && sp.Extended.Disposition != nil {
 			disp = strings.ToLower(sp.Extended.Disposition.Value)
 		}
-		isPicture := strings.HasPrefix(kind, "image/") && cid != "" && disp != "attachment"
+		isPicture := strings.HasPrefix(kind, "image/") && cid != ""
 		if name != "" {
 			msg.FileNames = append(msg.FileNames, name)
 			msg.Parts = append(msg.Parts, DeskPart{Name: name, Type: kind, CID: cid, Size: int64(sp.Size), Inline: isPicture && disp == "inline"})
 		}
 		size := int64(1 << 20)
-		if isPicture {
+		if SignedPart(name, kind) && !found["signed"] {
+			if sp.Size == 0 || sp.Size > MaxSignedBytes*4/3+512<<10 {
+				return true
+			}
+			found["signed"] = true
 			size = int64(sp.Size)
-			if size <= 0 || size > 512<<10 || imageBytes+size > 2<<20 || len(picks) >= 16 {
+			kind = "signed"
+		} else if isPicture {
+			size = int64(sp.Size)
+			if size <= 0 || size > MaxPictureBytes*4/3+65536 || imageBytes+size > PictureBudget || len(picks) >= 16 {
 				return true
 			}
 			imageBytes += size
@@ -122,6 +129,14 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 		if uri := InlinePicture(raw); uri != "" && size+len(uri) < 1500<<10 {
 			msg.Pictures[p.cid] = uri
 			size += len(uri)
+		}
+	}
+	if found["signed"] && len(msg.Parts) <= 1 && strings.TrimSpace(msg.Body.Text) == "" {
+		for _, p := range picks {
+			if p.kind == "signed" {
+				raw, _ := decodeBody(data[0].FindBodySection(p.part), p.encoding)
+				msg.ReadSigned(raw)
+			}
 		}
 	}
 	return msg, nil
