@@ -82,3 +82,23 @@ func (e *Engine) DeskSearch(ctx context.Context, account, query string) ([]store
 	hits, err := e.store.SearchCore(ctx, store.CoreFilter{Sources: []string{"mail"}, Scope: account}, query, model, vec, 10)
 	return hits, len(vec) > 0, err
 }
+
+func (e *Engine) DeskMeetingPeople(ctx context.Context, account, id, version string) ([]ews.Person, error) {
+	var people []ews.Person
+	err := e.deskExchange(account, func(_ context.Context, c *ews.Client) error {
+		var err error
+		people, err = c.MeetingPeople(ctx, id, version)
+		return err
+	})
+	return people, err
+}
+
+func (e *Engine) DeskDaySlots(ctx context.Context, account string, emails []string, day time.Time) ([]string, error) {
+	var slots []string
+	err := e.deskExchange(account, func(_ context.Context, c *ews.Client) error {
+		var err error
+		slots, err = c.DaySlots(ctx, emails, day)
+		return err
+	})
+	return slots, err
+}

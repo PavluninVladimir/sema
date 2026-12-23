@@ -179,6 +179,9 @@ type rawChange struct {
 }
 
 type rawItem struct {
+	Organizer         mailboxList     `xml:"Organizer"`
+	Required          []mailboxList   `xml:"RequiredAttendees>Attendee"`
+	Optional          []mailboxList   `xml:"OptionalAttendees>Attendee"`
 	ProposeNewTime    *struct{}       `xml:"ResponseObjects>ProposeNewTime"`
 	CalendarStart     time.Time       `xml:"Start"`
 	CalendarEnd       time.Time       `xml:"End"`

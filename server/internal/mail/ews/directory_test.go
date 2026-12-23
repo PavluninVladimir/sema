@@ -117,3 +117,55 @@ func TestSenderDirectoryDoesNotFollowRedirect(t *testing.T) {
 		t.Fatal("redirect accepted")
 	}
 }
+
+func TestMergedLocalDay(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, day := range []time.Time{time.Date(2026, 3, 29, 0, 0, 0, 0, loc), time.Date(2026, 10, 25, 0, 0, 0, 0, loc)} {
+		end := day.AddDate(0, 0, 1)
+		var r busyResponse
+		r.Class.Status = "Success"
+		r.Class.Code = "NoError"
+		r.Slots = strings.Repeat("0", int(end.Sub(day)/(15*time.Minute)))
+		got := r.daySlots(day, end)
+		if len(got) != 96 || got[7:13] != "044440" || got[95] != '0' {
+			t.Fatal(day, got)
+		}
+		r.Class.Status = "Error"
+		if r.daySlots(day, end) != strings.Repeat("4", 96) {
+			t.Fatal("unavailable day shown as free")
+		}
+	}
+}
+
+func TestAvailabilityPartialBatch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		n := strings.Count(string(data), "<t:MailboxData>")
+		if n == 8 {
+			http.Error(w, "service unavailable", 503)
+			return
+		}
+		fmt.Fprint(w, "<Envelope><Body><GetUserAvailabilityResponse><FreeBusyResponseArray>")
+		for range n {
+			fmt.Fprint(w, `<FreeBusyResponse><ResponseMessage ResponseClass="Success"><ResponseCode>NoError</ResponseCode></ResponseMessage><FreeBusyView><MergedFreeBusy>0000</MergedFreeBusy></FreeBusyView></FreeBusyResponse>`)
+		}
+		fmt.Fprint(w, "</FreeBusyResponseArray></GetUserAvailabilityResponse></Body></Envelope>")
+	}))
+	defer srv.Close()
+	c, err := NewClient(Config{URL: srv.URL + "/EWS/Exchange.asmx", Auth: AuthBasic, Login: "office@example.org", Password: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var emails []string
+	for i := range 40 {
+		emails = append(emails, fmt.Sprintf("test%d@example.org", i))
+	}
+	t0 := time.Now()
+	out, err := c.Availability(t.Context(), emails, t0, t0.Add(time.Hour))
+	if err != nil || len(out) != 40 || out[31] != "Свободен" || out[32] != unknownBusy || out[39] != unknownBusy {
+		t.Fatal(err, out)
+	}
+}

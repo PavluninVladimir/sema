@@ -24,6 +24,7 @@ type deskQuestion struct {
 	Events                          []deskCitation
 }
 type deskCitation struct {
+	Slots  string `json:"slots,omitempty"`
 	Title  string `json:"title"`
 	Detail string `json:"detail,omitempty"`
 	Target string `json:"target,omitempty"`
@@ -133,7 +134,19 @@ func (s *Server) deskAssist(ctx context.Context, q deskQuestion) (a deskAnswer) 
 			}
 		}
 		return
+	case "schedule":
+		return s.deskSchedule(ctx, q, boxes)
 	case "people", "availability":
+		if q.Op == "people" && q.Account == "" && q.Screen == "calendar-event" {
+			a = s.deskAssist(ctx, deskQuestion{Op: "exchange"})
+			if len(a.Accounts) != 1 {
+				if len(a.Accounts) > 1 {
+					a.Status = "Выберите справочник Exchange"
+				}
+				return
+			}
+			q.Account = a.Accounts[0]
+		}
 		if c := boxes[q.Account]; c == nil || c.Auth != store.AuthEWS {
 			a.Status = "Выберите подключение Exchange."
 			return
@@ -143,6 +156,8 @@ func (s *Server) deskAssist(ctx context.Context, q deskQuestion) (a deskAnswer) 
 				a.Status = "Введите хотя бы две буквы фамилии или адреса."
 				return
 			}
+			ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
+			defer cancel()
 			people, err := s.eng.DeskPeople(ctx, q.Account, q.Query)
 			if err != nil {
 				a.Status = "Справочник Exchange недоступен. Повторите поиск позже."
@@ -162,8 +177,8 @@ func (s *Server) deskAssist(ctx context.Context, q deskQuestion) (a deskAnswer) 
 			return
 		}
 		addrs, err := mail.ParseRecipients(q.Fields["attendees"])
-		if err != nil || len(addrs) == 0 || len(addrs) > 32 {
-			a.Status = "Укажите от 1 до 32 адресов участников."
+		if err != nil || len(addrs) == 0 || len(addrs) > ews.MaxCalendars {
+			a.Status = "Укажите от 1 до 100 адресов участников."
 			return
 		}
 		states, err := s.eng.DeskAvailability(ctx, q.Account, addrs, from, to)
