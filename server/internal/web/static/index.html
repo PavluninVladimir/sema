@@ -73,6 +73,33 @@ html, body { background: #FBFAF7; }
   <div aria-hidden="true"><!--SEMA_SPLASH--></div>
   <div id="splash-status"><span class="wait">Подключаюсь к Сёме…</span><span class="slow">Связь медленная, жду ответа</span><span class="said"></span></div>
 </div>
+  <template id="centre-template">
+    <dialog class="centre" aria-labelledby="centre-title">
+      <header>
+        <h2 id="centre-title">Настройки</h2>
+        <button type="button" class="action" data-centre-close>Закрыть</button>
+      </header>
+      <div class="centre-scroll">
+        <p class="centre-server"><strong data-centre-host></strong><span data-centre-owner-label></span></p>
+        <details class="centre-profile">
+          <summary>Пространства и профили</summary>
+          <p>Параметры ниже относятся к этому экземпляру Сёмы. В другое окно пропуск не передаётся.</p>
+          <form data-centre-address>
+            <label>Адрес другого сервера<input type="url" required autocomplete="off" placeholder="https://sema.example.org" dir="ltr"></label>
+            <button type="submit" class="action">Проверить адрес</button>
+            <div role="status" data-centre-address-result></div>
+          </form>
+          <a data-centre-connect target="_blank" rel="noopener noreferrer">Проверить мой доступ на этом сервере ↗</a>
+        </details>
+        <label class="centre-search">Поиск по настройкам
+          <input type="search" placeholder="Например, уведомления" autocomplete="off" autofocus>
+        </label>
+        <p role="status" data-centre-state></p>
+        <button type="button" hidden class="action" data-centre-retry>Повторить</button>
+        <nav aria-label="Разделы настроек" data-centre-list></nav>
+      </div>
+    </dialog>
+  </template>
 <div id="window"></div>
 </body>
 </html>

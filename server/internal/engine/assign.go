@@ -765,6 +765,12 @@ func (e *Engine) AssignmentAction(ctx context.Context, id int64, act string) (st
 	if !ok {
 		return "", fmt.Errorf("поручения %d нет", id)
 	}
+	if strings.HasPrefix(a.State, "executor_") {
+		if err := e.store.ControlExecutor(ctx, id, a.State, act); err != nil {
+			return "", err
+		}
+		return "Состояние поручения обновлено.", nil
+	}
 	if act == "reopen" {
 		return e.reopenAssignment(ctx, a)
 	}

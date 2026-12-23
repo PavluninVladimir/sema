@@ -130,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/push/key", s.handlePushKey)
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
+	s.registerWorkspace(mux)
 	mux.HandleFunc("GET /api/ui", s.handleUI)
 	mux.HandleFunc("POST "+deskDoorPath, s.handleDeskDoor)
 	mux.HandleFunc("GET "+jumpPath, s.handleJump)
@@ -278,6 +279,13 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect, err := s.executeSigned(r, req)
+	if err != nil && draftReply(w, err) {
+		return
+	}
+	if errors.Is(err, store.ErrExecutorRevision) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if err != nil {
 		log.Printf("action %s(%s): %v", req.Action, req.Target, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -646,11 +654,28 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		viewer.timing.menuSQL = viewer.timing.sql.Stats().N - menuSQLStart
 	}
 	var err error
+	chatBack, chatNeedsModel := "ask", false
 	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) {
+		// Вход через «ask» по-прежнему ведёт в знакомство. Явный переход
+		// после «Новый чат» должен открыть уже созданную беседу.
+		local := false
+		if chatScreen && screenName != "ask" && !viewer.guest && !snapshot && !viewer.prefetch && chatsErr == nil {
+			chats := localSetupChats(allChats)
+			switch {
+			case screenName == allChatsScreen:
+				allChats, local = chats, true
+			case strings.HasPrefix(screenName, "chat:"):
+				id, err := strconv.ParseInt(strings.TrimPrefix(screenName, "chat:"), 10, 64)
+				local = err == nil && slices.ContainsFunc(chats, func(chat *store.Chat) bool { return chat.ID == id })
+				if local {
+					chatBack, chatNeedsModel = allChatsScreen, !model
+				}
+			}
+		}
 		manualMail := mail && (screenName == "inbox" || screenName == "senders" || screenName == purgedScreen ||
 			strings.HasPrefix(screenName, "senders~") || strings.HasPrefix(screenName, "msg:") ||
 			strings.HasPrefix(screenName, mailClientScreen) || strings.HasPrefix(screenName, "account-sync:"))
-		if !manualMail && screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
+		if !manualMail && !local && screenName != "settings" && !strings.HasPrefix(screenName, "settings:") {
 			doc.Active = "setup"
 			return doc, s.buildSetup(doc)
 		}
@@ -789,7 +814,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			// панели: две колонки в 390 точек не помещаются
 			err = s.buildChat(doc, id, limit)
 			s.markChatRead(id)
-			shrinkConversationHeader(doc)
+			shrinkConversationHeader(doc, chatBack)
 		default:
 			err = s.buildChats(doc, allChats, id, limit)
 		}
@@ -819,6 +844,16 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		newMail := mailClientLink("new", "Написать")
 		newMail.Style = "primary"
 		doc.ToolbarActions = append([]Action{newMail}, doc.ToolbarActions...)
+	}
+	if chatNeedsModel && err == nil {
+		doc.Subheading = "Можно просматривать переписку. Для ответов Сёмы подключите модель."
+		if !slices.ContainsFunc(doc.Components, func(c Component) bool { return c.Type != "crumb" }) {
+			doc.Subheading = ""
+			doc.Components = append(doc.Components, emptyState("Чат сохранён",
+				"Чтобы написать Сёме, подключите модель на своём компьютере или у провайдера.", "bubble.left.and.bubble.right"))
+		}
+		doc.Composer, doc.HeaderSelects = nil, nil
+		doc.ToolbarActions = append(doc.ToolbarActions, Action{Action: "$goto", Target: "settings:models@new", Label: "Подключить модель", Style: "primary"})
 	}
 	tidyRows(doc.Components)
 	// редкое — в «Тонкую настройку» внизу: проход общий, экраны ничего о нём не знают,
@@ -1177,9 +1212,20 @@ var avatarPalette = []string{"#B5482A", "#8A6A00", "#7952B3", "#2569B8", "#3D7D4
 // Обычный порт при этом не выключается: клиент на маке ходит по нему, и
 // ломать работающее ради нового нельзя.
 func ServeTLS(ctx context.Context, addr, cert, key string, eng *engine.Engine) error {
+	return ServeWorkspaceTLS(ctx, addr, cert, key, "", eng)
+}
+
+// ServeWorkspaceTLS применяет дополнительную проверку устройств только при
+// явно заданном корпоративном УЦ. Права по-прежнему проверяет сам обработчик.
+func ServeWorkspaceTLS(ctx context.Context, addr, cert, key, deviceCA string, eng *engine.Engine) error {
+	cfg, err := workspaceDeviceTLS(deviceCA)
+	if err != nil {
+		return err
+	}
 	// адрес входа по умолчанию — от адреса прослушивания и на этом порту
 	srv := &http.Server{
 		Addr:              addr,
+		TLSConfig:         cfg,
 		Handler:           liveServer(eng).Handler(),
 		ReadTimeout:       30 * time.Second,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -1412,14 +1458,14 @@ func barTabs(меню []Screen, names []string, screen string) []Screen {
 // подпись, две выпадашки и две кнопки занимали полэкрана до первой
 // реплики. Выпадашки остаются — модель и усилие меняют прямо в
 // разговоре, — но идут второй строкой, которая прокручивается вбок.
-func shrinkConversationHeader(doc *Document) {
+func shrinkConversationHeader(doc *Document, back string) {
 	// «назад» — обратный путь над заголовком, а не кнопка в ряду
 	// управления: в ряду она уезжала в конец полосы прокрутки, за край
 	// экрана, и вернуться было нечем
 	// имя разговора в пути не повторяем — оно и так стоит заголовком
 	// строкой ниже; в пути нужен только ход назад
 	doc.Components = append([]Component{{Type: "crumb",
-		Actions: []Action{{Action: "$goto", Target: "ask", Label: "Чаты"}}}}, doc.Components...)
+		Actions: []Action{{Action: "$goto", Target: back, Label: "Чаты"}}}}, doc.Components...)
 	doc.ToolbarMenu = append(doc.ToolbarActions, doc.ToolbarMenu...)
 	doc.ToolbarActions = nil
 	// подпись говорит то же, что и первая реплика: на широком экране она

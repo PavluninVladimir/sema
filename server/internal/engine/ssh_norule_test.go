@@ -114,6 +114,19 @@ func TestNoRuleAllowRunsCommand(t *testing.T) {
 	if err := e.DecideNoRule(context.Background(), cards[0].SSH.NoRuleID, store.NoRuleAllow, "тест"); err != nil {
 		t.Fatal(err)
 	}
+	// Решение уже принято, но ответ по карточке пишется в фоне.
+	// Дожидаемся его до закрытия временной базы в newTestEngine.
+	waitFor(t, "завершение ответа по выполненной команде", func() bool {
+		busy, _ := e.Thinking(chatID)
+		return !busy
+	})
+	msgs, err := st.ChatMsgs(chatID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 1 || msgs[0].Role != "assistant" || strings.TrimSpace(msgs[0].Content) == "" {
+		t.Fatal("после выполнения команды в чате нет ответа")
+	}
 	if !hasPattern(st.HostRuleSet("проба").Allow, "docker restart web") {
 		t.Fatal("правило «Разрешить» не заведено")
 	}

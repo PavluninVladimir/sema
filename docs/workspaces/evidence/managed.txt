@@ -1,0 +1,105 @@
+Сёма · SD-24.1 · 20.12.2026
+Локальные ветки test/workspace-inventory и feat/workspace-executors. Без выпуска.
+
+Проверка в Chrome через GPT Chrome, тестовые данные Docker, раздел «Задачи»
+1. До исправления форма создавала задание без отдельного согласия. После добавления проверки пустое согласие вызвало отказ и очистку введённого текста.
+2. После повторной правки в DOM подтверждены отказ, сохранённый профиль Cursor, цель recheck и оба критерия (320 px и ПК). Согласие осталось снятым.
+3. С согласием создано задание №8. «Обновить статус» показало «выполнено 2 из 2» и «3 хода». Клиент Cursor эмулирован отдельным процессом.
+4. В задании №9 нажаты «Ещё действия» и «Остановить». В DOM подтверждены «Остановлено владельцем», поле уточнения и «Продолжить в том же сеансе». После уточнения и продолжения получено «выполнено 1 из 1» за 2 хода.
+5. Снимки этого запуска не получены. GPT Chrome вернул image readback failed. Наблюдения относятся к DOM и результатам действий. Результат на физическом телефоне и в окне GPUI не проверен.
+
+Изолированный Docker без внешней сети. Сервер, SQLite, станция, защищённое соединение и CLI Pi 1.10.0 настоящие. Ответы провайдера Pi, события Stop и процессы семи контрактных профилей синтетические.
+executor_station_test.go:210: pi · Pi · №1
+executor_station_test.go:184: Stop · одно продолжение Claude Code
+executor_station_test.go:195: Stop · пауза имеет приоритет Claude Code
+executor_station_test.go:210: claude-code · Claude Code · №2
+executor_station_test.go:210: qwen-code · Qwen Code · №3
+executor_station_test.go:184: Stop · одно продолжение Codex
+executor_station_test.go:195: Stop · пауза имеет приоритет Codex
+executor_station_test.go:210: codex-mcp-client · Codex · №4
+executor_station_test.go:210: cursor · Cursor · №5
+executor_station_test.go:210: gemini-cli · Gemini CLI · №6
+executor_station_test.go:210: opencode · OpenCode · №7
+executor_station_test.go:218: managed Pi 3 хода, один сеанс
+executor_station_test.go:218: managed Claude Code 3 хода, один сеанс
+executor_station_test.go:218: managed Qwen Code 3 хода, один сеанс
+executor_station_test.go:218: managed Codex 3 хода, один сеанс
+executor_station_test.go:218: managed Cursor 3 хода, один сеанс
+executor_station_test.go:218: managed Gemini CLI 3 хода, один сеанс
+executor_station_test.go:218: managed OpenCode 3 хода, один сеанс
+executor_station_test.go:218: Pi CLI и локальный провайдер: контекст первого хода сохранён
+executor_station_test.go:218: проверены вопрос, лимит, остановка процесса и отзыв
+--- PASS: TestExecutorStation (18.32s)
+PASS
+
+macOS arm64 · CGO_ENABLED=0 · go test -count=1 ./... и go vet ./...
+ok  	github.com/PavluninVladimir/sema/server/cmd/sema	0.516s
+ok  	github.com/PavluninVladimir/sema/server/cmd/semacheck	0.346s
+ok  	github.com/PavluninVladimir/sema/server/internal/api	132.113s
+ok  	github.com/PavluninVladimir/sema/server/internal/auth	2.194s
+ok  	github.com/PavluninVladimir/sema/server/internal/backup	3.181s
+ok  	github.com/PavluninVladimir/sema/server/internal/botapi	0.105s
+ok  	github.com/PavluninVladimir/sema/server/internal/ca	0.106s
+ok  	github.com/PavluninVladimir/sema/server/internal/calendar	0.113s
+ok  	github.com/PavluninVladimir/sema/server/internal/config	0.082s
+ok  	github.com/PavluninVladimir/sema/server/internal/decision	0.079s
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	114.619s
+ok  	github.com/PavluninVladimir/sema/server/internal/google	0.109s
+ok  	github.com/PavluninVladimir/sema/server/internal/host	0.095s
+ok  	github.com/PavluninVladimir/sema/server/internal/htmlsafe	0.089s
+ok  	github.com/PavluninVladimir/sema/server/internal/journal	0.370s
+ok  	github.com/PavluninVladimir/sema/server/internal/llm	0.128s
+ok  	github.com/PavluninVladimir/sema/server/internal/mail	0.114s
+ok  	github.com/PavluninVladimir/sema/server/internal/max	0.118s
+ok  	github.com/PavluninVladimir/sema/server/internal/mcp	0.187s
+ok  	github.com/PavluninVladimir/sema/server/internal/netguard	0.101s
+ok  	github.com/PavluninVladimir/sema/server/internal/phone	0.431s
+ok  	github.com/PavluninVladimir/sema/server/internal/script	0.118s
+ok  	github.com/PavluninVladimir/sema/server/internal/secret	0.074s
+ok  	github.com/PavluninVladimir/sema/server/internal/selfcheck	0.222s
+ok  	github.com/PavluninVladimir/sema/server/internal/sshx	0.290s
+ok  	github.com/PavluninVladimir/sema/server/internal/store	19.024s
+ok  	github.com/PavluninVladimir/sema/server/internal/tg	0.120s
+ok  	github.com/PavluninVladimir/sema/server/internal/version	0.081s
+ok  	github.com/PavluninVladimir/sema/server/internal/web	0.391s
+ok  	github.com/PavluninVladimir/sema/server/internal/wechat	0.134s
+ok  	github.com/PavluninVladimir/sema/server/internal/workspace	0.072s
+ok  	github.com/PavluninVladimir/sema/server/internal/yadisk	0.106s
+ok  	github.com/PavluninVladimir/sema/server/tools/pixelcheck	0.290s
+ok  	github.com/PavluninVladimir/sema-agent/cmd/semaagent	5.013s
+ok  	github.com/PavluninVladimir/sema-agent/internal/desk	0.461s
+ok  	github.com/PavluninVladimir/sema-agent/internal/gate	1.748s
+ok  	github.com/PavluninVladimir/sema-agent/internal/link	0.616s
+ok  	github.com/PavluninVladimir/sema-agent/internal/lsp	0.383s
+ok  	github.com/PavluninVladimir/sema-agent/internal/semas	0.360s
+ok  	github.com/PavluninVladimir/sema-agent/internal/update	2.367s
+
+Повторные проверки авторизации, потери связи и восстановления · go test -count=3
+--- PASS: TestExecutorTurn (0.10s)
+--- PASS: TestManagedRestartKeepsEvidenceAndRequiresOwner (0.10s)
+--- PASS: TestExecutorTurn (0.10s)
+--- PASS: TestManagedRestartKeepsEvidenceAndRequiresOwner (0.10s)
+--- PASS: TestExecutorTurn (0.10s)
+--- PASS: TestManagedRestartKeepsEvidenceAndRequiresOwner (0.10s)
+--- PASS: TestExecutorAgentAccess (0.12s)
+--- PASS: TestManagedAccessAndLostAcknowledgement (0.12s)
+--- PASS: TestExecutorAgentAccess (0.12s)
+--- PASS: TestManagedAccessAndLostAcknowledgement (0.12s)
+--- PASS: TestExecutorAgentAccess (0.11s)
+--- PASS: TestManagedAccessAndLostAcknowledgement (0.11s)
+--- PASS: TestWorkspaceManagedFormConsent (0.13s)
+--- PASS: TestWorkspaceManagedFormRetry (0.00s)
+--- PASS: TestWorkspaceManagedFormConsent (0.12s)
+--- PASS: TestWorkspaceManagedFormRetry (0.00s)
+--- PASS: TestWorkspaceManagedFormConsent (0.13s)
+--- PASS: TestWorkspaceManagedFormRetry (0.00s)
+
+Стенды Docker без внешней сети · TestSD01 и TestWorkspace
+Linux arm64 · 28 · PASS
+Linux amd64 · 28 · PASS
+sema-agent · сборка linux-amd64 · PASS
+sema-agent · сборка linux-arm64 · PASS
+sema-agent · сборка darwin-arm64 · PASS
+Windows amd64 · тестовый бинарник API сервера собран. Запуск не проверялся.
+Windows amd64 · sema-agent не собран. Существующий пакет internal/update/apply.go вызывает недоступный syscall.Flock. Штатные платформы агента — macOS и Linux.
+Платные запросы и рабочие профили не использовались. Проверка реальных Claude Code, Codex и Qwen Code с авторизацией и исполнением команд не выполнена. Для Cursor, Gemini CLI и OpenCode нужен совместимый адаптер stdio-v1.

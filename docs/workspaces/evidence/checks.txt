@@ -1,0 +1,229 @@
+macOS arm64 · CGO_ENABLED=0 · go test -count=1 ./...
+ok  	github.com/PavluninVladimir/sema/server/cmd/sema	0.736s
+ok  	github.com/PavluninVladimir/sema/server/cmd/semacheck	0.365s
+ok  	github.com/PavluninVladimir/sema/server/internal/api	123.959s
+ok  	github.com/PavluninVladimir/sema/server/internal/auth	1.945s
+ok  	github.com/PavluninVladimir/sema/server/internal/backup	2.945s
+ok  	github.com/PavluninVladimir/sema/server/internal/botapi	0.141s
+ok  	github.com/PavluninVladimir/sema/server/internal/ca	0.132s
+ok  	github.com/PavluninVladimir/sema/server/internal/calendar	0.149s
+ok  	github.com/PavluninVladimir/sema/server/internal/config	0.121s
+ok  	github.com/PavluninVladimir/sema/server/internal/decision	0.120s
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	106.654s
+ok  	github.com/PavluninVladimir/sema/server/internal/google	0.147s
+ok  	github.com/PavluninVladimir/sema/server/internal/host	0.134s
+ok  	github.com/PavluninVladimir/sema/server/internal/htmlsafe	0.120s
+ok  	github.com/PavluninVladimir/sema/server/internal/journal	0.409s
+ok  	github.com/PavluninVladimir/sema/server/internal/llm	0.167s
+ok  	github.com/PavluninVladimir/sema/server/internal/mail	0.155s
+ok  	github.com/PavluninVladimir/sema/server/internal/max	0.149s
+ok  	github.com/PavluninVladimir/sema/server/internal/mcp	0.188s
+ok  	github.com/PavluninVladimir/sema/server/internal/netguard	0.095s
+ok  	github.com/PavluninVladimir/sema/server/internal/phone	0.336s
+ok  	github.com/PavluninVladimir/sema/server/internal/script	0.122s
+ok  	github.com/PavluninVladimir/sema/server/internal/secret	0.075s
+ok  	github.com/PavluninVladimir/sema/server/internal/selfcheck	0.120s
+ok  	github.com/PavluninVladimir/sema/server/internal/sshx	0.292s
+ok  	github.com/PavluninVladimir/sema/server/internal/store	17.840s
+ok  	github.com/PavluninVladimir/sema/server/internal/tg	0.119s
+ok  	github.com/PavluninVladimir/sema/server/internal/version	0.073s
+ok  	github.com/PavluninVladimir/sema/server/internal/web	0.250s
+ok  	github.com/PavluninVladimir/sema/server/internal/wechat	0.133s
+ok  	github.com/PavluninVladimir/sema/server/internal/workspace	0.072s
+ok  	github.com/PavluninVladimir/sema/server/internal/yadisk	0.104s
+ok  	github.com/PavluninVladimir/sema/server/tools/pixelcheck	0.149s
+go vet ./...
+Код выхода 0, диагностик нет
+Изоляция ключей и поиск в документах прежних клиентов
+ok  	github.com/PavluninVladimir/sema/server/internal/backup	1.689s
+ok  	github.com/PavluninVladimir/sema/server/internal/api	1.014s
+ok  	github.com/PavluninVladimir/sema/server/internal/backup	2.348s
+ok  	github.com/PavluninVladimir/sema/server/cmd/sema	0.580s
+ok  	github.com/PavluninVladimir/sema/server/internal/store	2.297s
+ok  	github.com/PavluninVladimir/sema/server/internal/api	11.595s
+ok  	github.com/PavluninVladimir/sema/server/internal/workspace	0.125s
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	0.967s
+Такты планировщика · -count=3
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	1.078s
+SD-07.3 · до добавления условного чтения
+--- FAIL: TestWorkspaceSettingsTwoClients (0.13s)
+--- FAIL: TestWorkspaceSettingsWaitAccess (0.12s)
+SD-07.3 · после изменения, 10 повторов
+--- PASS: TestWorkspaceSettingsTwoClients (0.13s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.12s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.13s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.13s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.13s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.13s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.12s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.12s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.13s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.13s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.12s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.12s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.12s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.12s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.12s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.12s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.12s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.15s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.13s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.13s)
+Перенос и откат · check-workspace-upgrade.py
+origin OK · SQLite, связи, файл, запрет облачного резерва, неизвестный ключ
+source OK · SQLite, связи, файл, запрет облачного резерва, неизвестный ключ
+restore OK · SQLite, связи, файл, запрет облачного резерва, неизвестный ключ
+Linux Docker · arm64
+--- PASS: TestWorkspaceBearerDoesNotFallBackToCookie (0.10s)
+--- PASS: TestWorkspaceAcrossServers (0.33s)
+--- PASS: TestWorkspaceLocalOpenIsNotMembership (0.09s)
+--- PASS: TestWorkspaceAuditIsScoped (0.09s)
+--- PASS: TestWorkspaceDraftConflicts (0.10s)
+--- PASS: TestWorkspaceExecutorControls (0.09s)
+--- PASS: TestWorkspaceLegacyCloudQueue (0.10s)
+--- PASS: TestWorkspaceSearchLegacyDocuments (0.13s)
+--- PASS: TestWorkspaceLocalFirstRun (0.09s)
+--- PASS: TestWorkspaceNodeOutage (0.32s)
+--- PASS: TestSD01T01Fixture (0.00s)
+--- PASS: TestSD01T01StoredIntervals (0.31s)
+--- PASS: TestSD01T06ReadBoundaries (0.32s)
+--- PASS: TestSD01T33CatalogViews (0.39s)
+--- PASS: TestSD01T34T35Boundaries (0.09s)
+--- PASS: TestWorkspaceSearchColdAndWarm (0.32s)
+--- PASS: TestWorkspaceSearchVectorsGraphAndRevocation (0.10s)
+--- PASS: TestWorkspaceSettingsRoundTrip (0.09s)
+--- PASS: TestWorkspaceSettingsConcurrentAndRestart (0.08s)
+--- PASS: TestWorkspaceSettingsRollbackOnLogFailure (0.08s)
+--- PASS: TestWorkspaceSourcesAndVersions (0.09s)
+--- PASS: TestSD01Isolation (0.32s)
+--- PASS: TestSD01SettingsInventory (0.00s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.10s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.10s)
+--- PASS: TestWorkspaceSettingsWaitUnchanged (2.10s)
+PASS
+Linux Docker · amd64
+--- PASS: TestWorkspaceBearerDoesNotFallBackToCookie (0.36s)
+--- PASS: TestWorkspaceAcrossServers (1.15s)
+--- PASS: TestWorkspaceLocalOpenIsNotMembership (0.12s)
+--- PASS: TestWorkspaceAuditIsScoped (0.13s)
+--- PASS: TestWorkspaceDraftConflicts (0.22s)
+--- PASS: TestWorkspaceExecutorControls (0.14s)
+--- PASS: TestWorkspaceLegacyCloudQueue (0.14s)
+--- PASS: TestWorkspaceSearchLegacyDocuments (0.21s)
+--- PASS: TestWorkspaceLocalFirstRun (0.15s)
+--- PASS: TestWorkspaceNodeOutage (1.08s)
+--- PASS: TestSD01T01Fixture (0.00s)
+--- PASS: TestSD01T01StoredIntervals (1.03s)
+--- PASS: TestSD01T06ReadBoundaries (1.08s)
+--- PASS: TestSD01T33CatalogViews (1.20s)
+--- PASS: TestSD01T34T35Boundaries (0.13s)
+--- PASS: TestWorkspaceSearchColdAndWarm (1.07s)
+--- PASS: TestWorkspaceSearchVectorsGraphAndRevocation (0.15s)
+--- PASS: TestWorkspaceSettingsRoundTrip (0.14s)
+--- PASS: TestWorkspaceSettingsConcurrentAndRestart (0.12s)
+--- PASS: TestWorkspaceSettingsRollbackOnLogFailure (0.11s)
+--- PASS: TestWorkspaceSourcesAndVersions (0.13s)
+--- PASS: TestSD01Isolation (1.09s)
+--- PASS: TestSD01SettingsInventory (0.00s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.15s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.14s)
+--- PASS: TestWorkspaceSettingsWaitUnchanged (2.13s)
+PASS
+Windows · перекрёстная сборка тестов API
+windows-amd64.test: PE32+ executable (console) x86-64, for MS Windows
+Rust · cargo test --offline --locked
+test server::workspace_launch::isolated_restart ... ignored, требуются отдельная сборка сервера и временный профиль
+test update::tests::archive_is_not_the_menubar_release ... ok
+test phrase::tests::checksum_matches_server ... ok
+test link::tests::long_socket_path_falls_back ... ok
+test draft::post_does_not_rebase_another_draft ... ok
+test draft::tests::sends_only_changed_versioned_numbers ... ok
+test api::tests::timeout_on_closed_peer_keeps_answer ... ok
+test dsl::tests::field_option_labels_keep_their_name ... ok
+test update::tests::newer_compares_numbers_not_text ... ok
+test dsl::tests::null_components_and_unknown_fields_do_not_break ... ok
+test phrase::tests::phrase_has_server_shape_and_valid_checksum ... ok
+test draft::tests::retry_preserves_draft_and_checks_scope ... ok
+test link::tests::save_keeps_other_keys_and_reads_back ... ok
+test api::tests::client_over_socket ... ok
+test server::profile::tests::exclusive_profile ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+test server::profile::tests::exclusive_profile ... ok
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Проверка транспорта socket
+test server::workspace_launch::isolated_restart ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 1.73s
+Проверка транспорта port
+test server::workspace_launch::isolated_restart ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 2.91s
+Станция · go test -count=1 ./...
+ok  	github.com/PavluninVladimir/sema-agent/cmd/semaagent	4.933s
+ok  	github.com/PavluninVladimir/sema-agent/internal/desk	0.282s
+ok  	github.com/PavluninVladimir/sema-agent/internal/gate	1.597s
+ok  	github.com/PavluninVladimir/sema-agent/internal/link	0.442s
+ok  	github.com/PavluninVladimir/sema-agent/internal/lsp	0.210s
+ok  	github.com/PavluninVladimir/sema-agent/internal/semas	0.187s
+ok  	github.com/PavluninVladimir/sema-agent/internal/update	2.195s
+Станция · go vet ./... · код выхода 0
+Повторные проверки 5
+--- PASS: TestExecutorTurn (0.10s)
+--- PASS: TestExecutorConfirmAndAttemptLimit (0.09s)
+--- PASS: TestExecutorTurn (0.10s)
+--- PASS: TestExecutorConfirmAndAttemptLimit (0.10s)
+--- PASS: TestExecutorTurn (0.11s)
+--- PASS: TestExecutorConfirmAndAttemptLimit (0.09s)
+--- PASS: TestExecutorTurn (0.10s)
+--- PASS: TestExecutorConfirmAndAttemptLimit (0.09s)
+--- PASS: TestExecutorTurn (0.10s)
+--- PASS: TestExecutorConfirmAndAttemptLimit (0.10s)
+--- PASS: TestExecutorAgentAccess (0.12s)
+--- PASS: TestExecutorAgentAccess (0.12s)
+--- PASS: TestExecutorAgentAccess (0.12s)
+--- PASS: TestExecutorAgentAccess (0.12s)
+--- PASS: TestExecutorAgentAccess (0.12s)
+--- PASS: TestWorkspaceDraftConflicts (0.15s)
+--- PASS: TestWorkspaceExecutorControls (0.13s)
+--- PASS: TestWorkspaceDraftConflicts (0.13s)
+--- PASS: TestWorkspaceExecutorControls (0.13s)
+--- PASS: TestWorkspaceDraftConflicts (0.13s)
+--- PASS: TestWorkspaceExecutorControls (0.12s)
+--- PASS: TestWorkspaceDraftConflicts (0.12s)
+--- PASS: TestWorkspaceExecutorControls (0.12s)
+--- PASS: TestWorkspaceDraftConflicts (0.13s)
+--- PASS: TestWorkspaceExecutorControls (0.12s)
+Повторные проверки 5-agent
+--- PASS: TestExecutorSession (0.00s)
+--- PASS: TestExecutorExistingMemoryIdentity (0.03s)
+--- PASS: TestExecutorUnknownDenied (0.00s)
+--- PASS: TestExecutorCatalog (0.00s)
+--- PASS: TestExecutorHookIsolation (0.00s)
+--- PASS: TestExecutorSession (0.00s)
+--- PASS: TestExecutorExistingMemoryIdentity (0.03s)
+--- PASS: TestExecutorUnknownDenied (0.00s)
+--- PASS: TestExecutorCatalog (0.00s)
+--- PASS: TestExecutorHookIsolation (0.00s)
+--- PASS: TestExecutorSession (0.00s)
+--- PASS: TestExecutorExistingMemoryIdentity (0.03s)
+--- PASS: TestExecutorUnknownDenied (0.00s)
+--- PASS: TestExecutorCatalog (0.00s)
+--- PASS: TestExecutorHookIsolation (0.00s)
+--- PASS: TestExecutorSession (0.00s)
+--- PASS: TestExecutorExistingMemoryIdentity (0.03s)
+--- PASS: TestExecutorUnknownDenied (0.00s)
+--- PASS: TestExecutorCatalog (0.00s)
+--- PASS: TestExecutorHookIsolation (0.00s)
+--- PASS: TestExecutorSession (0.00s)
+--- PASS: TestExecutorExistingMemoryIdentity (0.03s)
+--- PASS: TestExecutorUnknownDenied (0.00s)
+--- PASS: TestExecutorCatalog (0.00s)
+--- PASS: TestExecutorHookIsolation (0.00s)
+Docker · sh server/tools/check-executor-station.sh ../sema-agent-sd01
+executor_station_test.go:161: pi · Pi · №1
+executor_station_test.go:161: claude-code · Claude Code · №2
+executor_station_test.go:161: qwen-code · Qwen Code · №3
+executor_station_test.go:161: codex-mcp-client · Codex · №4
+executor_station_test.go:161: cursor · Cursor · №5
+executor_station_test.go:161: gemini-cli · Gemini CLI · №6
+executor_station_test.go:161: opencode · OpenCode · №7
+--- PASS: TestExecutorStation (0.21s)
+PASS

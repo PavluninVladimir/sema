@@ -1,0 +1,8 @@
+ok  	github.com/PavluninVladimir/sema-agent/cmd/semaagent	5.754s
+?   	github.com/PavluninVladimir/sema-agent/integrations/codex-bridge	[no test files]
+ok  	github.com/PavluninVladimir/sema-agent/internal/desk	0.442s
+ok  	github.com/PavluninVladimir/sema-agent/internal/gate	1.739s
+ok  	github.com/PavluninVladimir/sema-agent/internal/link	0.531s
+ok  	github.com/PavluninVladimir/sema-agent/internal/lsp	0.381s
+ok  	github.com/PavluninVladimir/sema-agent/internal/semas	0.281s
+ok  	github.com/PavluninVladimir/sema-agent/internal/update	2.299s

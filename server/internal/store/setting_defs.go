@@ -154,8 +154,11 @@ func (d SettingDef) DefaultFlag() bool { return d.Default == "1" }
 func (s *Store) SettingInt(d SettingDef) int {
 	// Sscanf, а не Atoi: прежние читатели разбирали так, и «12 штук» у них
 	// давало 12 — поведение не должно сместиться вместе с местом умолчания
+	return d.readNumber(s.Setting(d.Key, ""))
+}
+func (d SettingDef) readNumber(raw string) int {
 	var v int
-	_, err := fmt.Sscanf(s.Setting(d.Key, ""), "%d", &v)
+	_, err := fmt.Sscanf(raw, "%d", &v)
 	switch d.Kind {
 	case SettingCount:
 		if err == nil && v >= 0 {
@@ -173,7 +176,10 @@ func (s *Store) SettingInt(d SettingDef) int {
 // прежние читатели: «1» и «true» — да, «0» и «false» — нет, остальное —
 // умолчание.
 func (s *Store) SettingFlag(d SettingDef) bool {
-	switch strings.ToLower(strings.TrimSpace(s.Setting(d.Key, ""))) {
+	return d.readFlag(s.Setting(d.Key, ""))
+}
+func (d SettingDef) readFlag(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "1", "true", "on", "да":
 		return true
 	case "0", "false", "off", "нет":

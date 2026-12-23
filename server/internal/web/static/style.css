@@ -843,6 +843,8 @@ button.action:disabled { opacity: 0.5; cursor: default; }
    без переноса оно вытягивало ленту вбок (1 октября 2026) */
 .field label { font-size: var(--fs-row); color: var(--text); margin: 0; overflow-wrap: anywhere; }
 .field .hint { grid-column: 1; overflow-wrap: anywhere; }
+.field select:has(+ .selection-note) { text-overflow: ellipsis; min-width: 0; }
+.field .selection-note { display: block; min-width: 0; }
 .field.wide-field { grid-template-columns: minmax(0, 1fr); }
 .field.wide-field .hint, .field.wide-field label { grid-column: 1; }
 .field input, .field select, .field textarea {
@@ -1224,7 +1226,7 @@ button.action:disabled { opacity: 0.5; cursor: default; }
   #panel.open-sheet { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   /* бургер меню в шапке экрана лишний: его место заняла полоса. Второй
      бургер (панель экрана) остаётся — он про содержимое, а не про меню */
-  .header .burger:first-child { display: none; }
+  .header .burger[data-panel="menu"] { display: none; }
 }
 
 /* ---- добавлено после ревью ---- */
@@ -1539,6 +1541,7 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
 
 /* строка чисел-сводки в шапке: счётчики уезжают из подписи экрана */
 .figures { display: flex; align-items: stretch; margin: 4px 0 6px; }
+.column > .figures + :is(.caption, .paragraph) { margin-top: 0; }
 .figure { flex: 1 1 0; padding: 0 18px; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid var(--border-subtle); }
 .figure:first-child { padding-left: 0; border-left: 0; }
 .figure b { font: 600 var(--fs-title)/1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
@@ -1650,7 +1653,12 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
   display: flex; flex-direction: column; gap: 2px;
 }
 #panel.sections .panel-header { padding: 2px 10px 6px; }
-#panel.sections .panel-search { display: flex; margin: 0 0 8px; }
+#panel.sections .section-tools {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 2px 4px; margin-bottom: 8px;
+}
+#panel.sections .centre-launch { grid-area: 1 / 2; flex: none; }
+#panel.sections .panel-search { display: flex; grid-column: 1 / -1; min-width: 0; margin: 0; }
 #panel.sections .panel-search .search {
   width: 100%; min-width: 0; height: 32px; border-radius: 8px;
   background: var(--card); border-color: var(--border); padding-left: 30px;
@@ -1693,8 +1701,8 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
     overflow: visible;
   }
   #panel.sections .panel-header { display: none; }
-  #panel.sections .panel-search { flex: 0 0 100%; margin-bottom: 3px; }
-  #panel.sections .panel-search:has(+ .phone-bell) { flex-basis: calc(100% - 48px); min-width: 0; }
+  #panel.sections .section-tools { display: flex; flex: 0 0 100%; min-width: 0; margin-bottom: 3px; }
+  #panel.sections .panel-search { flex: 1 1 0; }
   #panel.sections .phone-bell { flex: 0 0 44px; margin: 0; }
   #panel.sections .panel-search .search { height: 44px; }
   #panel.sections .panel-search .search::placeholder { color: var(--text); opacity: 1; }
@@ -1943,6 +1951,12 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
   /* поиск в 44 точки (под палец) съел прежний зазор над ним: до первой
      строки снова не больше 150 точек */
   .filters-bar { flex-wrap: nowrap; padding-top: 2px; }
+  /* В «Файлах» длинная группа фильтров оставляла для поиска только значок. */
+  #screen[data-screen="files"] .filters-bar {
+    flex-wrap: wrap;
+    .search-box { flex-basis: 100%; }
+    .segments { min-width: 0; max-width: 100%; }
+  }
   .search { min-width: 0; width: 100%; }
   /* Шапка на телефоне. Разбор 10 сентября 2026: до первого письма было
      195 точек, и половину съедала сама шапка — заголовок кеглем в 28,
@@ -2052,6 +2066,13 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
      каждого. Правило бьёт только по строкам с метой рядом — это письма
      и отправители, а не карточки серверов, где факты и есть содержание */
   .row:has(.main) .facts { display: none; }
+}
+
+@media (max-width: 389px) {
+  #screen[data-screen^="senders"] .filters-bar {
+    flex-wrap: wrap;
+    .search-box { flex-basis: 100%; }
+  }
 }
 
 /* самый узкий из живых экранов — 320: колонка сжимается, отступы тоже */
@@ -2802,6 +2823,10 @@ button.segment { border: 0; background: none; font-family: inherit; cursor: poin
 .not-saved .text { min-width: 0; flex: 1 1 auto; font-size: var(--fs-meta); line-height: 1.45; color: var(--text); }
 .not-saved .text b { display: block; font-size: var(--fs-meta); color: var(--alert); }
 .not-saved .action { flex: 0 0 auto; }
+.not-saved:has(.draft-choices) { flex-wrap: wrap; }
+.not-saved:has(.draft-choices) .text { flex-basis: 100%; overflow-wrap: anywhere; }
+.not-saved .draft-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.not-saved .draft-choices .action { max-width: 100%; white-space: normal; }
 
 /* панель ухода: местная, над содержимым, а не окно поверх всего. Видно
    и вкладку, куда собрались, и то, что останется несохранённым */
@@ -2901,10 +2926,11 @@ body.waiting::after {
 .field.setting .hint.setting-hint {
   grid-column: 1; grid-row: 2; margin: 0; max-width: 64ch; min-height: 24px;
   font-size: var(--fs-meta); line-height: 1.4; color: var(--text-muted);
-  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
   cursor: pointer;
 }
-.field.setting .hint.setting-hint.open { display: block; }
+.field.setting .hint.setting-hint.open { white-space: normal; }
+.field.setting [data-draft-update] { grid-column: 1 / -1; color: var(--text); }
 .field.setting .hint.setting-hint:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 @media (max-width: 720px) {
   .field.setting .hint.setting-hint { min-height: 24px; }
@@ -3386,6 +3412,8 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
   #screen[data-screen^="inbox"] .header:has(.tabs-bar):not(:has(.heading nav)) {
     display: grid; grid-template-columns: max-content minmax(0, 1fr);
     gap: 0 6px; padding-block: 0; align-items: center;
+    /* В этой сетке заголовок и кнопки делят один ряд со значком настроек. */
+    &:has(> .centre-launch) { padding-inline-end: calc(var(--centre-side) + var(--centre-space)); }
     .heading { display: contents; }
     &:has(.phone-bell) { grid-template-columns: max-content minmax(0, 1fr) 44px; }
     .phone-bell { grid-area: 1 / 3; margin: 0; }
@@ -3495,3 +3523,77 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 @media (hover: hover) {
   .mail-divider:hover { --divider-highlight: var(--accent); }
 }
+
+/* Каталог расположен за пределами прокручиваемого ряда действий. */
+#screen > .header:has(> .centre-launch) {
+  position: relative;
+  --centre-side: 18px;
+  --centre-space: calc(var(--control-h) + 8px);
+  padding-inline-end: calc(var(--centre-side) + var(--centre-space));
+  min-block-size: calc(var(--control-h) + 12px);
+}
+#screen .centre-launch {
+  position: absolute; inset-block-start: 10px; inset-inline-end: var(--centre-side);
+}
+.centre-launch {
+  display: grid; place-items: center; padding: 0;
+  inline-size: var(--control-h); block-size: var(--control-h);
+  color: var(--text-secondary); background: transparent; border: 0;
+  border-radius: var(--control-radius); cursor: pointer;
+}
+.centre-launch .icon-18 { width: 18px; height: 18px; }
+@media (hover: hover) {
+  .centre-launch:hover, .centre a:hover { background: var(--accent-bg); color: var(--accent); }
+}
+dialog.centre {
+  box-sizing: border-box; padding: 0; border: 0; border-inline-start: 1px solid var(--border);
+  inset: 0; margin: 0 0 0 auto; width: min(100%, 30rem); max-width: none;
+  height: 100%; height: 100dvh; max-height: 100%; overflow: hidden;
+  color: var(--text); background: var(--card); overflow-wrap: anywhere;
+}
+dialog.centre[open] { display: flex; flex-direction: column; }
+dialog.centre::backdrop { background: rgba(0,0,0,.35); }
+.centre header {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; padding: max(12px, env(safe-area-inset-top)) 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.centre h2, .centre h3, .centre p { margin: 0; }
+.centre h2 { font-size: var(--fs-title); }
+.centre h3 { font-size: var(--fs-body); margin-block: 18px 4px; }
+.centre-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 16px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.centre p, .centre [role="status"] { font-size: var(--fs-compact); color: var(--text-secondary); line-height: 1.5; }
+.centre a, .centre summary { cursor: pointer; color: var(--accent); padding-block: 10px; line-height: 1.45; }
+.centre a { display: block; text-decoration: none; }
+.centre nav a { border-bottom: 1px solid var(--border); }
+.centre-profile { border-block: 1px solid var(--border); margin-block: 12px 16px; }
+.centre form { display: grid; justify-items: start; gap: 8px; margin-block: 12px; }
+.centre label { display: block; font-size: var(--fs-body); font-weight: 600; width: 100%; min-width: 0; }
+.centre input { display: block; width: 100%; min-width: 0; min-height: 44px; margin-block: 6px 10px;
+  border: 1px solid var(--text-muted); border-radius: var(--control-radius);
+  background: var(--bg); color: var(--text); font-size: var(--fs-lead); padding: 8px 10px; box-sizing: border-box; }
+.centre [hidden] { display: none; }
+@media (max-width: 720px) {
+  #screen > .header:has(> .centre-launch) {
+    --centre-side: var(--side-phone);
+  }
+  /* Кнопка настроек занимает место только в ряду заголовка.
+     Действия под ним используют всю ширину, в том числе в открытом письме. */
+  #screen > .header:has(> .centre-launch):has(> .tabs-bar),
+  #screen:is([data-screen^="msg:"], [data-screen="files"]) > .header:has(> .centre-launch) {
+    padding-inline-end: var(--centre-side);
+    .heading { padding-inline-end: var(--centre-space); }
+  }
+  #screen .centre-launch { inset-block-start: 4px; }
+  .centre-launch .icon-18 { width: 24px; height: 24px; }
+  dialog.centre { width: 100%; border: 0; }
+}
+body.workspace-window { display: block; overflow: auto; height: 100%; background: var(--bg); color: var(--text); }
+.workspace-window main { box-sizing: border-box; margin: auto; max-width: 32rem; padding: 32px 16px; overflow-wrap: anywhere; }
+.workspace-window h1 { font-size: var(--fs-title); line-height: 1.3; }
+.workspace-window dt { color: var(--text-secondary); font-size: var(--fs-compact); }
+.workspace-window dd { margin: 4px 0 12px; }
+.workspace-window section { margin-block: 16px; }
+.workspace-window .action { margin-block: 8px; }
+.workspace-window .centre form { grid-template-columns: minmax(0, 1fr); }

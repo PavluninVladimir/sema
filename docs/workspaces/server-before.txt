@@ -1,0 +1,38 @@
+?   	github.com/PavluninVladimir/sema/server/cmd/codexbridge	[no test files]
+?   	github.com/PavluninVladimir/sema/server/cmd/maxprobe	[no test files]
+?   	github.com/PavluninVladimir/sema/server/cmd/sema	[no test files]
+ok  	github.com/PavluninVladimir/sema/server/cmd/semacheck	0.366s
+ok  	github.com/PavluninVladimir/sema/server/internal/api	132.809s
+ok  	github.com/PavluninVladimir/sema/server/internal/auth	2.212s
+ok  	github.com/PavluninVladimir/sema/server/internal/backup	1.675s
+ok  	github.com/PavluninVladimir/sema/server/internal/botapi	0.250s
+ok  	github.com/PavluninVladimir/sema/server/internal/ca	0.239s
+ok  	github.com/PavluninVladimir/sema/server/internal/calendar	0.256s
+ok  	github.com/PavluninVladimir/sema/server/internal/config	0.227s
+ok  	github.com/PavluninVladimir/sema/server/internal/decision	0.227s
+?   	github.com/PavluninVladimir/sema/server/internal/embed	[no test files]
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	106.248s
+?   	github.com/PavluninVladimir/sema/server/internal/engine/builtin	[no test files]
+ok  	github.com/PavluninVladimir/sema/server/internal/google	0.261s
+ok  	github.com/PavluninVladimir/sema/server/internal/host	0.451s
+ok  	github.com/PavluninVladimir/sema/server/internal/htmlsafe	0.437s
+ok  	github.com/PavluninVladimir/sema/server/internal/journal	0.505s
+ok  	github.com/PavluninVladimir/sema/server/internal/llm	0.273s
+ok  	github.com/PavluninVladimir/sema/server/internal/mail	0.259s
+ok  	github.com/PavluninVladimir/sema/server/internal/max	0.280s
+ok  	github.com/PavluninVladimir/sema/server/internal/mcp	0.293s
+?   	github.com/PavluninVladimir/sema/server/internal/mcp/mcptest	[no test files]
+ok  	github.com/PavluninVladimir/sema/server/internal/netguard	0.191s
+ok  	github.com/PavluninVladimir/sema/server/internal/phone	0.407s
+ok  	github.com/PavluninVladimir/sema/server/internal/script	0.222s
+ok  	github.com/PavluninVladimir/sema/server/internal/secret	0.178s
+ok  	github.com/PavluninVladimir/sema/server/internal/selfcheck	0.223s
+ok  	github.com/PavluninVladimir/sema/server/internal/sshx	0.397s
+?   	github.com/PavluninVladimir/sema/server/internal/storage	[no test files]
+ok  	github.com/PavluninVladimir/sema/server/internal/store	17.433s
+ok  	github.com/PavluninVladimir/sema/server/internal/tg	0.230s
+ok  	github.com/PavluninVladimir/sema/server/internal/version	0.181s
+ok  	github.com/PavluninVladimir/sema/server/internal/web	0.364s
+ok  	github.com/PavluninVladimir/sema/server/internal/wechat	0.244s
+ok  	github.com/PavluninVladimir/sema/server/internal/yadisk	0.215s
+ok  	github.com/PavluninVladimir/sema/server/tools/pixelcheck	0.256s

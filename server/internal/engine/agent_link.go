@@ -356,6 +356,7 @@ func (e *Engine) RevokeAgent(name string) error {
 }
 
 func (e *Engine) disconnectAgent(name string) {
+	e.removeManaged(name)
 	e.linkMu.Lock()
 	l := e.links[name]
 	e.linkMu.Unlock()

@@ -2734,7 +2734,11 @@ if ('serviceWorker' in navigator) {
     // расхождение замечать было нечем
     if (serverBuild) checkBuild({ headers: { get: (name) => (name === 'X-Sema-Build' ? serverBuild : null) } });
     const openAddr = screenNow();
-    if (screens.some((s) => matchesScreen(s, openAddr))) { refresh(); return; }
+    if (screens.some((s) => matchesScreen(s, openAddr))) {
+      if (sema.unsaved?.()) sema.syncDraftFields?.();
+      refresh();
+      return;
+    }
     // экран не наш — но счётчики в меню могли измениться; меню приезжает
     // вместе с экраном (hx-select-oob), отдельный запрос только когда
     // экран не перечитывается
@@ -2763,7 +2767,7 @@ if ('serviceWorker' in navigator) {
     try { s = new WebSocket(url()); } catch (e) { return; }
     sock = s;
     let opened = false;
-    s.onopen = () => { opened = true; aliveSince = Date.now(); opens++; setPoll(true); };
+    s.onopen = () => { opened = true; aliveSince = Date.now(); opens++; setPoll(true); if (opens > 1) sema.syncDraftFields?.(); };
     s.onmessage = (ev) => { frames++; frame(ev.data); };
     s.onclose = (ev) => {
       lastClose = { code: ev.code, reason: ev.reason, bySelf: closingSelf, visibility: document.visibilityState, when: new Date().toISOString() };
@@ -2803,8 +2807,8 @@ if ('serviceWorker' in navigator) {
   // системы
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      const el = screenEl();
-      if (el) htmx.trigger(el, 'sema:refresh');
+      // Здесь тоже может оставаться черновик или нерешённый конфликт.
+      refresh();
       clearTimeout(reopenTimer); pause = 1000; openWire();
     } else {
       closeWire('скрыли');
@@ -3015,6 +3019,16 @@ document.body.addEventListener('keydown', (ev) => {
 });
 document.body.addEventListener('htmx:before:request', closePicker);
 
+// У длинного варианта видимая часть select может заканчиваться до имени станции.
+document.body.addEventListener('change', (ev) => {
+  const picker = ev.target;
+  if (!(picker instanceof HTMLSelectElement)) return;
+  const note = picker.nextElementSibling;
+  if (note?.matches('output.selection-note') && note.htmlFor.contains(picker.id)) {
+    note.value = picker.selectedOptions[0]?.textContent || '';
+  }
+});
+
 // ---- нижняя полоса сохранения настроек ----
 //
 // Настройки не сохраняются на лету. Правка копится в самой форме, а
@@ -3188,12 +3202,68 @@ document.body.addEventListener('htmx:before:request', closePicker);
     });
     return count;
   };
+  // Сервер возвращает только конфликтующие числовые поля текущей формы.
+  // Основание черновика не меняется до явного выбора человека.
+  const showConflict = (frm, place, conflicts) => {
+    frm.querySelectorAll('[data-draft-update]').forEach((note) => note.remove());
+    const rows = conflicts.map((item) => {
+      const input = controlsOf(frm).find((el) => el.name === item.name);
+      const field = input?.closest('[data-revision]');
+      return { item, input, field, draft: input?.value };
+    });
+    if (rows.some(({ field, item }) => !field || !/^\d+$/.test(item.revision))) return false;
+    const message = document.createElement('div');
+    message.className = 'text';
+    message.role = 'alert';
+    const title = document.createElement('b');
+    title.textContent = 'Настройки изменились в другом окне';
+    message.append(title);
+    for (const { field, item, draft } of rows) {
+      const line = document.createElement('div');
+      line.textContent = (labelOf(field) || item.label) + '. На сервере ' + item.value + ', у вас ' + draft + '.';
+      message.append(line);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'draft-choices';
+    const choose = (mine) => {
+      if (saving || !frm.isConnected) return;
+      if (rows.some(({ input, draft }) => input.value !== draft)) {
+        trouble(frm, null);
+        refresh();
+        return;
+      }
+      for (const { field, input, item } of rows) {
+        clearNotice(field);
+        field.dataset.revision = item.revision;
+        input.defaultValue = item.value;
+        if (!mine) input.value = item.value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      trouble(frm, null);
+      refresh();
+      rows[0].input.focus();
+      if (mine && formChanges(frm).length) save([frm]);
+    };
+    for (const mine of [false, true]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'action' + (mine ? ' primary' : '');
+      button.textContent = mine ? 'Применить мои' : 'Оставить на сервере';
+      button.addEventListener('click', () => choose(mine));
+      actions.append(button);
+    }
+    place.append(message, actions);
+    place.hidden = false;
+    actions.firstChild.focus();
+    return true;
+  };
   const trouble = (frm, err) => {
     const marked = showFieldErrors(frm, err?.fields ?? {});
     const place = frm.querySelector('.not-saved');
     if (!place) return;
     place.textContent = '';
     if (!err) { place.hidden = true; return; }
+    if (err.conflicts?.length && showConflict(frm, place, err.conflicts)) return;
     const dotEl = document.createElement('span'); dotEl.className = 'dot';
     const body = document.createElement('div'); body.className = 'text';
     const head = document.createElement('b'); head.textContent = 'Не сохранилось';
@@ -3207,6 +3277,15 @@ document.body.addEventListener('htmx:before:request', closePicker);
   };
   const postForm = async (frm) => {
     const data = new FormData(frm);
+    const numbers = [...frm.querySelectorAll('.field[data-revision]')];
+    const submitted = [];
+    for (const field of numbers) {
+      const input = controlsOf(field)[0];
+      if (!input || !input.name) continue;
+      if (!touched(input)) { data.delete(input.name); continue; }
+      data.set('_rev.' + input.name, field.dataset.revision);
+      submitted.push([input, input.value]);
+    }
     data.set('screen', screenNow());
     let resp;
     const startedAt = performance.now();
@@ -3228,17 +3307,134 @@ document.body.addEventListener('htmx:before:request', closePicker);
     let outcome = {};
     try { outcome = await resp.json(); } catch (e) {}
     reportSlowResponse(resp, 'POST', startedAt);
-    if (outcome['ок']) { acceptValues(frm); return null; }
+    if (outcome['ок']) {
+      if (!numbers.length) acceptValues(frm);
+      else for (const [input, value] of submitted) input.defaultValue = value;
+      return null;
+    }
     return {
       message: outcome['ошибка'] || ('Сёма ответил ' + resp.status + ', а почему — не сказал.'),
       fields: outcome['поля'],
+      conflicts: outcome.conflicts,
     };
   };
   let saving = false;
+  // Сверяем только числовые поля текущего документа. Ответ не заменяет
+  // ленту, не перехватывает фокус и не подтверждает чужую версию черновика.
+  let reading = null, timer, lastFeed, lastTag;
+  const cancelRead = () => {
+    clearTimeout(timer);
+    reading?.abort();
+    reading = null;
+  };
+  const clearNotice = (field) => field.querySelector('[data-draft-update]')?.remove();
+  const reconcile = (field, input, server) => {
+    if (!server || !/^\d+$/.test(server.revision) || !/^-?\d+$/.test(server.value)) return;
+    if (server.revision === field.dataset.revision) { clearNotice(field); return; }
+    if (BigInt(server.revision) < BigInt(field.dataset.revision)) return;
+    if (input.value === server.value || (!touched(input) && input !== document.activeElement)) {
+      field.dataset.revision = server.revision;
+      if (input.value !== server.value) input.value = server.value;
+      input.defaultValue = server.value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      clearNotice(field);
+      return;
+    }
+    let note = field.querySelector('[data-draft-update]');
+    if (!note) {
+      note = document.createElement('div');
+      note.className = 'hint';
+      note.dataset.draftUpdate = '';
+      note.setAttribute('role', 'status');
+      field.append(note);
+    }
+    const msg = 'На сервере теперь ' + server.value + '. При сохранении вы сможете сравнить значения.';
+    if (note.textContent !== msg) note.textContent = msg;
+  };
+  const scheduleRead = (now = false) => {
+    clearTimeout(timer);
+    const screen = document.getElementById('screen');
+    if (!screen?.querySelector('form.deferred .field[data-revision]') || document.hidden || saving) return;
+    const period = Number(screen.dataset.poll);
+    if (now || period > 0) timer = setTimeout(readSettings, now ? 0 : period * 1000);
+  };
+  const readSettings = async () => {
+    if (reading || saving || document.hidden) return;
+    const screen = document.getElementById('screen'), feed = document.getElementById('feed');
+    if (!screen || !feed || !feed.querySelector('form.deferred .field[data-revision]')) return;
+    const addr = screenNow(), filter = screen.dataset.filter || '';
+    const controller = new AbortController();
+    reading = controller;
+    const headers = {};
+    if (lastFeed === feed && lastTag) headers['If-None-Match'] = lastTag;
+    try {
+      const url = '/api/ui?' + new URLSearchParams({ screen: addr, filter });
+      const resp = await fetch(url, { signal: controller.signal, credentials: 'same-origin', cache: 'no-store', headers });
+      if (reading !== controller || !feed.isConnected) return;
+      if (resp.status === 401) { goToLogin(); return; }
+      if (!resp.ok) return;
+      const doc = await resp.json();
+      if (reading !== controller || saving || !feed.isConnected || screenNow() !== addr ||
+          (doc.screen && doc.screen !== addr) || (screen.dataset.filter || '') !== filter) return;
+      const groups = new Map();
+      const visit = (components) => {
+        for (const c of components || []) {
+          if (c.id && c.fields) groups.set(c.id, new Map(c.fields.map((f) => [f.name, f])));
+          if (c.children) visit(c.children);
+        }
+      };
+      visit(doc.components);
+      for (const frm of feed.querySelectorAll('form.deferred')) {
+        const fields = groups.get(frm.dataset.form);
+        if (!fields || frm.querySelector('.draft-choices')) continue;
+        for (const field of frm.querySelectorAll('.field[data-revision]')) {
+          const input = controlsOf(field)[0];
+          if (input) reconcile(field, input, fields.get(input.name));
+        }
+      }
+      lastFeed = feed;
+      lastTag = feed.querySelector('[data-draft-update], .draft-choices') ? null : resp.headers.get('ETag');
+      refresh();
+    } catch (e) {
+      // При потере связи ввод остаётся в окне. Следующая сверка только читает.
+      if (e.name !== 'AbortError' && !controller.signal.aborted) {
+        lastTag = null;
+        if (!(e instanceof TypeError)) console.error(e);
+      }
+    } finally {
+      if (reading === controller) { reading = null; scheduleRead(); }
+    }
+  };
+  // Запрос автоматической перерисовки мог начаться до первого нажатия клавиши.
+  document.body.addEventListener('htmx:before:swap', (evt) => {
+    const source = evt.detail?.ctx?.sourceElement;
+    if (source?.id === 'screen' && hasChanges() && source.querySelector('.field[data-revision]')) {
+      evt.preventDefault();
+      scheduleRead(true);
+    }
+  });
+  sema.syncDraftFields = () => scheduleRead(true);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelRead();
+    else scheduleRead(true);
+  });
+  window.addEventListener('online', sema.syncDraftFields);
+  window.addEventListener('pagehide', cancelRead);
+  window.addEventListener('pageshow', sema.syncDraftFields);
+  document.body.addEventListener('htmx:after:swap', () => {
+    if (lastFeed && !lastFeed.isConnected) { lastFeed = null; lastTag = null; }
+    if (reading) cancelRead();
+    scheduleRead();
+  });
+  document.body.addEventListener('focusout', (evt) => {
+    if (evt.target.closest?.('[data-revision]')?.querySelector('[data-draft-update]')) scheduleRead(true);
+  });
   const save = async (which) => {
     if (saving) return;
     const picker = (which || forms()).filter((frm) => formChanges(frm).length > 0);
     if (!picker.length) return;
+    cancelRead();
+    lastTag = null;
     saving = true;
     setBusy(true);
     let allSaved = true;
@@ -3250,9 +3446,10 @@ document.body.addEventListener('htmx:before:request', closePicker);
     setBusy(false);
     saving = false;
     refresh();
+    scheduleRead(true);
     // перечитываем экран только когда сохранилось всё: иначе подмена
     // унесла бы и правку, которая не прошла, и её объяснение
-    if (allSaved) openScreen(screenNow(), 0, bar(), true);
+    if (allSaved && !allChanged().length) openScreen(screenNow(), 0, bar(), true);
   };
   const setBusy = (yes) => {
     const p = bar();
@@ -3261,6 +3458,8 @@ document.body.addEventListener('htmx:before:request', closePicker);
 
   const revert = () => {
     forms().forEach((frm) => { frm.reset(); trouble(frm, null); });
+    lastTag = null;
+    scheduleRead(true);
     refresh();
   };
 
@@ -3343,7 +3542,9 @@ document.body.addEventListener('htmx:before:request', closePicker);
     save(null);
   });
   const onFormEdit = (evt) => {
-    if (!evt.target.closest?.('form.deferred')) return;
+    const frm = evt.target.closest?.('form.deferred');
+    if (!frm) return;
+    if (frm.querySelector('.draft-choices')) trouble(frm, null);
     const field = evt.target.closest('.field.has-error');
     if (field) clearFieldError(field);
     refresh();
@@ -4359,4 +4560,173 @@ try {
   }
   document.body.addEventListener('htmx:after:swap', install);
   install();
+})();
+
+// Панель не заменяет #window. Пока пользователь ищет настройку, текущая
+// переписка, позиция в ленте и несохранённый ввод остаются в своём экране.
+(() => {
+  function address(raw) {
+    if (!/^https?:\/\/[^\s\\/?#@]+\/?$/i.test(raw)) return null;
+    let url;
+    try { url = new URL(raw); } catch { return null; }
+    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return null;
+    return url.origin;
+  }
+
+  function link(label, href) {
+    const a = document.createElement('a');
+    a.textContent = label;
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a;
+  }
+
+  // Учитываем только предложенные сервером переходы. Никаких команд
+  // сохранения из каталога, HTML или пользовательских URL из результата.
+  function catalog(list, doc, searching) {
+    const seen = new Set();
+    function visit(block, group) {
+      if (block.type === 'section' && block.title) group = block.title;
+      for (const a of block.actions || []) {
+        if (a.action !== '$goto' || !a.target || seen.has(a.target)) continue;
+        if (group && list.lastElementChild?.dataset.group !== group) {
+          const h = document.createElement('h3');
+          h.textContent = group;
+          list.append(h);
+        }
+        seen.add(a.target);
+        const label = block.subtitle || block.title || a.label;
+        const row = link(label, '/#screen=' + encodeURIComponent(a.target));
+        row.dataset.group = group;
+        list.append(row);
+      }
+      for (const child of block.children || []) visit(child, group);
+    }
+    for (const block of doc.components || []) {
+      if (searching || block.id === 'settings-catalog') visit(block, '');
+    }
+    return seen.size;
+  }
+
+  document.addEventListener('click', event => {
+    const launch = event.target.closest('[data-centre-open]');
+    const template = document.getElementById('centre-template');
+    if (!launch || !template || document.querySelector('dialog.centre[open]')) return;
+    const dialog = template.content.firstElementChild.cloneNode(true);
+    const get = selector => dialog.querySelector(selector);
+    const search = get('input[type="search"]');
+    const info = get('[data-centre-state]');
+    const list = get('[data-centre-list]');
+    const retry = get('[data-centre-retry]');
+    get('[data-centre-host]').textContent = location.host;
+    if (launch.dataset.centreOwner) get('[data-centre-owner-label]').textContent = ' · ' + launch.dataset.centreOwner;
+    get('[data-centre-connect]').href = '/workspace.html';
+    const form = get('[data-centre-address]');
+    const target = get('[data-centre-address-result]');
+    form.addEventListener('input', () => target.replaceChildren());
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const origin = address(form.querySelector('input').value.trim());
+      if (!origin) {
+        target.textContent = 'Укажите адрес HTTPS без логина, пути, параметров и пропуска.';
+        return;
+      }
+      target.replaceChildren('Сверьте адрес с приглашением. Введите пропуск только на знакомом сервере.',
+        link('Открыть ' + origin + ' ↗', origin + '/workspace.html'));
+    });
+
+    let pending, timer;
+    function load(delay) {
+      clearTimeout(timer);
+      pending?.abort();
+      const request = pending = new AbortController();
+      const query = search.value.trim();
+      list.replaceChildren();
+      retry.hidden = true;
+      info.textContent = 'Загружаю доступные настройки…';
+      timer = setTimeout(async () => {
+        const deadline = setTimeout(() => request.abort('timeout'), 15000);
+        try {
+          const url = '/api/ui?' + new URLSearchParams({screen: 'settings', search: query});
+          const response = await fetch(url, { signal: request.signal, cache: 'no-store', redirect: 'error' });
+          if (request.signal.aborted) return;
+          if ([401, 403].includes(response.status)) {
+            info.textContent = 'Нет доступа к настройкам. Проверьте вход и права.';
+            retry.hidden = false;
+            return;
+          }
+          if (!response.ok) throw new Error();
+          const doc = await response.json();
+          if (request.signal.aborted || !dialog.open) return;
+          const count = catalog(list, doc, query !== '');
+          if (query && doc.components?.some(c => c.id === 'index-building')) {
+            info.textContent = 'Сёма обновляет каталог. Пока видны только разделы. Повторите поиск через несколько секунд.';
+            retry.hidden = false;
+            return;
+          }
+          info.textContent = count ? 'Раздел откроется в новой вкладке. Ваш ввод останется здесь.'
+            : query ? 'Ничего не нашлось. Измените запрос или очистите поиск.' : 'Нет доступных разделов.';
+          if (doc.components?.some(c => c.actions?.some(a => a.action === '$more'))) {
+            info.textContent += ' Показана часть результатов. Уточните запрос.';
+          }
+        } catch {
+          if (request !== pending || !dialog.open) return;
+          list.replaceChildren();
+          info.textContent = 'Не удалось получить настройки. Проверьте связь и повторите.';
+          retry.hidden = false;
+        } finally {
+          clearTimeout(deadline);
+        }
+      }, delay);
+    }
+    search.addEventListener('input', () => load(180));
+    retry.addEventListener('click', () => load(0));
+    // Экранная клавиатура может уменьшить только видимую часть окна.
+    // Двигаем содержимое панели, сохраняя прокрутку чата за ней.
+    const viewport = window.visualViewport;
+    const scroller = get('.centre-scroll');
+    function fitCentre() {
+      if (!dialog.open) return;
+      const fit = viewport && viewport.scale === 1;
+      dialog.style.top = fit ? viewport.offsetTop + 'px' : '';
+      dialog.style.maxHeight = fit ? viewport.height + 'px' : '';
+      const field = document.activeElement;
+      if (!scroller.contains(field)) return;
+      const box = scroller.getBoundingClientRect();
+      const rect = field.getBoundingClientRect();
+      const gap = Math.min(parseFloat(getComputedStyle(scroller).paddingTop),
+        Math.max(0, (box.height - rect.height) / 2));
+      if (rect.bottom > box.bottom - gap) scroller.scrollTop += rect.bottom - box.bottom + gap;
+      else if (rect.top < box.top + gap) scroller.scrollTop -= box.top + gap - rect.top;
+    }
+    // В фоновой вкладке событие close может ждать следующего кадра.
+    // Удаляем диалог сразу, иначе повторное открытие оставит дубликаты ID.
+    function closeCentre() {
+      if (!dialog.isConnected) return;
+      clearTimeout(timer);
+      pending?.abort();
+      (viewport || window).removeEventListener('resize', fitCentre);
+      viewport?.removeEventListener('scroll', fitCentre);
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      if (launch.isConnected) launch.focus({ preventScroll: true });
+    }
+    get('[data-centre-close]').addEventListener('click', closeCentre);
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeCentre();
+      }
+    });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); closeCentre(); });
+    dialog.addEventListener('close', closeCentre, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+    (viewport || window).addEventListener('resize', fitCentre);
+    viewport?.addEventListener('scroll', fitCentre);
+    fitCentre();
+    load(0);
+  });
 })();

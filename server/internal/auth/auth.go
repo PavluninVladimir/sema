@@ -514,6 +514,9 @@ func (a *Auth) Identify(r *http.Request) Identity {
 
 // ScopeFor — какое право нужно маршруту.
 func ScopeFor(path string) string {
+	if strings.HasPrefix(path, "/api/workspaces/v1/") {
+		return store.WorkspaceScope
+	}
 	if botPath, ok := strings.CutPrefix(path, "/api/bots/"); ok {
 		id, operation, _ := strings.Cut(botPath, "/")
 		if id != "" && (operation == "telegram" || operation == "telegram/send") {

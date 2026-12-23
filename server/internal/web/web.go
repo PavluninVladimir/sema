@@ -75,7 +75,7 @@ const BuildHeader = "X-Sema-Build"
 const buildMark = "__СБОРКА__"
 
 // stamped — файлы, в которых есть метка версии: они отдаются с подстановкой
-var stamped = map[string]string{"sw.js": "text/javascript; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
+var stamped = map[string]string{"workspace.html": "text/html; charset=utf-8", "sw.js": "text/javascript; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
 	"index.html": "text/html; charset=utf-8"}
 
 // isIcon выбирает только графические файлы из встроенной оболочки.
@@ -233,7 +233,7 @@ var iconAliases = map[string]string{
 // данных, а страница входа всё равно нужна раньше сессии. Считаются один
 // раз: список просматривается на каждом запросе к Сёме.
 var shellPaths = func() []string {
-	out := []string{"/", "/index.html", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/sw.js", "/manifest.webmanifest"}
+	out := []string{"/", "/index.html", "/workspace.html", "/workspace.js", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/sw.js", "/manifest.webmanifest"}
 	// значки приложения — тоже оболочка, и все разом: iPhone просит
 	// значок без cookie (до входа, из шторки «На экран “Домой”»), а в
 	// файле ничего, кроме картинки, нет. Из встроенных файлов isIcon

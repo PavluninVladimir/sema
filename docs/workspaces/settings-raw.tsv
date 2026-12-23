@@ -1,0 +1,262 @@
+Ключ, префикс или выражение	Владелец обращения	Хранилище	Чтение	Запись	Доступ
+[api] c.def.Key	api	SQLite/settings	—	api/settings_rare.go:421 saveSettings	S
+[api] fmt.Sprintf("chat.read.%d", chatID)	api	SQLite/settings	—	api/screens.go:2366 markChatRead	S
+[api] k	api	SQLite/settings	—	api/health.go:784 healthActions	S
+[api] key	api	SQLite/settings	api/telegram.go:643 telegramActions · api/telegram.go:781 tgLiveSection	api/notifications_push.go:343 pushActions · api/queue.go:252 queueActions · api/telegram.go:635 telegramActions · api/telegram.go:646 telegramActions · api/telegram.go:656 telegramActions	S
+[api] prefix+"owner_email"	api	SQLite/settings	api/calendar_google.go:53 hasCalendarToken	—	S
+[api] prefix+calendarGoogleID	api	SQLite/settings	api/calendar_google.go:46 newCalendarOAuth · api/calendar_google.go:255 saveCalendarGoogleConfig	api/calendar_google.go:259 saveCalendarGoogleConfig	S
+[api] prefix+calendarGoogleSecret	api	SQLite/settings	api/calendar_google.go:46 newCalendarOAuth	api/calendar_google.go:264 saveCalendarGoogleConfig	S
+[api] prefix+google.CalendarRefreshKey	api	SQLite/settings	api/calendar_google.go:55 hasCalendarToken	api/calendar_google.go:256 saveCalendarGoogleConfig	S
+[api] s.prefix+key	api	SQLite/settings	api/calendar_google.go:37 Setting	api/calendar_google.go:40 SetSetting	S
+[api] store.CalendarSettingsPrefix(acc.Name)+calendarGoogleID	api	SQLite/settings	api/calendar_google.go:136 buildCalendarGoogle	—	S
+[api] store.CalendarSettingsPrefix(pending.account)+"owner_email"	api	SQLite/settings	—	api/calendar_google.go:126 finishCalendarGoogle	S
+[engine] balanceBaseKey(provider)	engine	SQLite/settings	engine/balance.go:324 BalanceBaseOf	engine/balance.go:359 SetBalanceBase	S
+[engine] balanceStateKey(p.Name)	engine	SQLite/settings	engine/balance.go:535 balanceNotify	engine/balance.go:538 balanceNotify · engine/balance.go:550 balanceNotify	S
+[engine] balanceStateKey(provider)	engine	SQLite/settings	—	engine/balance.go:362 SetBalanceBase	S
+[engine] cacheKey	engine	SQLite/settings	engine/price_watch.go:334 pricesFromPage	engine/price_watch.go:362 pricesFromPage	S
+[engine] chatSessionKey(c.ID)	engine	SQLite/settings	engine/memory_consolidate.go:462 closeOrphanChatSessions	—	S
+[engine] chatSessionKey(chatID)	engine	SQLite/settings	engine/memory_chat.go:48 chatOrigin	engine/memory_chat.go:56 chatOrigin	S
+[engine] cursorKey	engine	SQLite/settings	engine/folders.go:229 foldersBatchAccount	engine/folders.go:284 foldersBatchAccount	S
+[engine] fmt.Sprintf("chat.done.%d", chatID)	engine	SQLite/settings	engine/nudge.go:159 nudgePass	engine/nudge.go:238 findDone	S
+[engine] fmt.Sprintf("chat.expires.%d", chatID)	engine	SQLite/settings	engine/nudge.go:242 findDone · engine/timers.go:126 fireChatTimer	engine/notifications.go:476 touchChatExpiry · engine/nudge.go:243 findDone	S
+[engine] fmt.Sprintf("chat.expires.%d", p.ChatID)	engine	SQLite/settings	engine/mcp_client.go:303 ApproveMCP · engine/ssh.go:594 ApproveSSH	—	S
+[engine] fmt.Sprintf("chat.notify.%d", chatID)	engine	SQLite/settings	engine/nudge.go:245 findDone	—	S
+[engine] fmt.Sprintf("chat.notify.%d", id)	engine	SQLite/settings	—	engine/notifications.go:401 NotifyChat · engine/notifications.go:416 NotifyChat · engine/notifications.go:468 commandChat	S
+[engine] fmt.Sprintf("chat.notify.%d", semaChat)	engine	SQLite/settings	engine/tg_chat.go:353 closePeerWaiting	—	S
+[engine] fmt.Sprintf("notify.chat.%d", nid)	engine	SQLite/settings	engine/notifications.go:377 notifyChatID	engine/notifications.go:400 NotifyChat · engine/notifications.go:415 NotifyChat	S
+[engine] fmt.Sprintf(keyChatMsg, id)	engine	SQLite/settings	—	engine/message_chat.go:48 MessageChat	S
+[engine] fmt.Sprintf(keyMsgChat, msgID)	engine	SQLite/settings	engine/message_chat.go:24 MessageChatID	engine/message_chat.go:47 MessageChat	S
+[engine] key	engine	SQLite/settings	engine/backfill.go:61 backfillFrom · engine/embeddings.go:220 intSetting · engine/max.go:346 maxChatFor · engine/max_post_tool.go:66 toolMAXPost · engine/memory.go:52 MemorySetting · engine/memory_consolidate.go:156 closeIdleChatSessions · engine/memory_consolidate.go:179 endChatSession · engine/notifications.go:455 commandChat · engine/nudge.go:190 nudgePass · engine/nudge.go:195 nudgePass · engine/provider_removal.go:206 removeProviderModels · engine/queue.go:77 queueInt · engine/roles.go:404 countRoleFail · engine/seed.go:97 importSeed · engine/self_learning.go:59 settingInt · engine/self_watch_doctor.go:88 dueAsk · engine/ssh.go:727 HealPendingNotices · engine/telegram.go:1155 tgChatFor · engine/telegram.go:1408 tellQuiet · engine/tg_deleted.go:70 tgUncountDeletedPosts · engine/tg_post_tool.go:67 toolTGPost · engine/tg_talk.go:86 tgFlagOr · engine/web_page.go:58 settingCount	engine/backfill.go:89 backfillFrom · engine/embeddings.go:216 SetIntSetting · engine/max.go:357 maxChatFor · engine/max_post_tool.go:104 toolMAXPost · engine/memory.go:59 SetMemorySetting · engine/memory_consolidate.go:207 endChatSession · engine/notifications.go:467 commandChat · engine/notifications.go:492 purgeExpiredChats · engine/notifications.go:513 purgeExpiredChats · engine/nudge.go:193 nudgePass · engine/nudge.go:199 nudgePass · engine/roles.go:406 countRoleFail · engine/seed.go:98 importSeed · engine/self_watch_doctor.go:92 dueAsk · engine/ssh.go:41 SetSSHSetting · engine/ssh.go:733 HealPendingNotices · engine/telegram.go:1166 tgChatFor · engine/telegram.go:1411 tellQuiet · engine/tg_deleted.go:84 tgUncountDeletedPosts · engine/tg_post_tool.go:85 toolTGPost · engine/tg_posts.go:365 tgChannelFeed	S
+[engine] offered	engine	SQLite/settings	engine/price_watch.go:569 clearPriceProposal	—	S
+[engine] p.Setting	engine	SQLite/settings	engine/folders.go:86 VerifyToggles	—	S
+[engine] priceLastKey(provider)	engine	SQLite/settings	engine/price_watch.go:685 LastPriceCheck	—	S
+[engine] priceLastKey(res.Provider)	engine	SQLite/settings	—	engine/price_watch.go:679 savePriceCheck	S
+[engine] priceOfferedKey(p.Name)	engine	SQLite/settings	engine/price_watch.go:483 offerPrices	engine/price_watch.go:478 offerPrices · engine/price_watch.go:494 offerPrices	S
+[engine] priceProposalKey(p.Name)	engine	SQLite/settings	—	engine/price_watch.go:477 offerPrices · engine/price_watch.go:490 offerPrices	S
+[engine] priceProposalKey(provider)	engine	SQLite/settings	engine/price_watch.go:602 LoadPriceProposal	engine/price_watch.go:671 AcceptPrices	S
+[engine] proposal	engine	SQLite/settings	engine/price_watch.go:568 clearPriceProposal	—	S
+[engine] t.Key+".red"	engine	SQLite/settings	engine/usage.go:61 HealthThresholds	—	S
+[engine] t.Key+".yellow"	engine	SQLite/settings	engine/usage.go:58 HealthThresholds	—	S
+[engine] tgChatKey(c.Account, c.ID)	engine	SQLite/settings	engine/tg_topics.go:290 tgRootOf	—	S
+[engine] tgCodeHashKey(acc.Phone)	engine	SQLite/settings	engine/telegram.go:196 TGConfirmCode	engine/telegram.go:230 tgAfterLogin · engine/telegram.go:360 TGForget	S
+[engine] tgCodeHashKey(phone)	engine	SQLite/settings	—	engine/telegram.go:183 TGStartLogin	S
+[engine] tgFeedKey(c)	engine	SQLite/settings	engine/telegram.go:1321 tgOpenHistory · engine/telegram.go:1363 TGOpenAccount	engine/telegram.go:1343 tgOpenHistory	S
+[engine] tgHistoryKey(c.Account, c.ID, 0)	engine	SQLite/settings	engine/telegram.go:1260 TGOpenChat	engine/tg_posts.go:363 tgChannelFeed	S
+[engine] tgHistoryKey(c.Account, c.ID, 0) + "."	engine	SQLite/settings	engine/tg_posts.go:364 tgChannelFeed	—	S
+[engine] tgNoDiscussionKey(c, m.MsgID)	engine	SQLite/settings	engine/tg_posts.go:255 tgPostsWithoutLink	—	S
+[engine] tgNoDiscussionKey(c, post)	engine	SQLite/settings	—	engine/tg_posts.go:208 tgComments	S
+[engine] tgWaitOffKey(account, chatID)	engine	SQLite/settings	engine/tg_wait.go:170 TGWaitIsOff	engine/tg_wait.go:159 TGWaitOff	S
+[engine] tgWaitOffKey(c.Account, c.ID)	engine	SQLite/settings	engine/tg_wait.go:37 tgWaitPass	—	S
+[engine] tgWaitSkipKey(account, chatID)	engine	SQLite/settings	—	engine/tg_wait.go:145 TGWaitSkip	S
+[engine] tgWaitSkipKey(c.Account, c.ID)	engine	SQLite/settings	engine/tg_wait.go:48 tgWaitPass	—	S
+[google] key	google	SQLite/settings	google/oauth.go:60 AccessToken	—	S
+[store] AuthLocalOpen.Key	store	SQLite/settings	—	store/auth_defaults.go:41 settleAuthDefaults	S
+[store] AuthLocalScope.Key	store	SQLite/settings	—	store/auth_defaults.go:46 settleAuthDefaults	S
+[store] CalendarSettingsPrefix(account)+"collections"	store	SQLite/settings	store/calendar.go:137 CalendarCollections	store/calendar.go:146 SaveCalendarCollections	S
+[store] SettingsLogMarks.Key	store	SQLite/settings	—	store/settings_log_view.go:103 seedLogMarks	S
+[store] d.Key	store	SQLite/settings	store/setting_defs.go:158 SettingInt · store/setting_defs.go:176 SettingFlag · store/setting_defs.go:187 SettingText	store/setting_defs.go:258 SaveSetting	S
+[store] it.key	store	SQLite/settings	—	store/secrets.go:290 RotateKey	S
+[store] k	store	SQLite/settings	—	store/news_gone.go:20 migrateNewsGone · store/trackers_gone.go:47 migrateTrackersGone · store/vault.go:455 encryptScriptMemory · store/vault.go:510 vaultReseal	S
+[store] key	store	SQLite/settings	store/secrets.go:94 SecretSetting · store/secrets.go:366 Setting · store/store.go:1366 DeleteSettingKey · store/store.go:1443 setSetting	store/files.go:132 migrateFiles · store/secrets.go:368 SetSetting · store/telegram.go:511 migrateTGKeys	S
+[store] kind.prefix	store	SQLite/settings	store/telegram.go:503 migrateTGKeys	—	S
+[store] kind.prefix+phone+kind.sep+tail	store	SQLite/settings	—	store/telegram.go:508 migrateTGKeys	S
+[store] prefix	store	SQLite/settings	store/store.go:1410 SettingsByPrefixShared	—	S
+[store] setting.key	store	SQLite/settings	store/secrets.go:127 OpenSecrets · store/secrets.go:157 SecretCounts · store/secrets.go:188 EncryptExistingSecrets · store/secrets.go:264 RotateKey	store/secrets.go:189 EncryptExistingSecrets	S
+[store] vaultCheckKey	store	SQLite/settings	store/secrets.go:230 EnsureKeyCheck · store/secrets.go:246 KeyMatches	store/secrets.go:237 EnsureKeyCheck	S
+accounts.json	store	SQLite/settings	store/chats_tasks.go:626 Accounts · store/chats_tasks.go:678 MigrateAccountPasswords	store/chats_tasks.go:672 SaveAccounts	S
+agents.cert_days	engine	SQLite/settings	engine/agent_link.go:140 CertDays	—	S
+agents.gateway_streams	engine	SQLite/settings	engine/agent_gateway.go:121 GatewayMaxStreams	—	S
+agents.invite_min	engine	SQLite/settings	engine/agent_link.go:137 InviteMinutes	—	S
+agents.server_names	engine	SQLite/settings	engine/agent_link.go:456 ServerNames	—	S
+app.timezone	engine	SQLite/settings	engine/engine.go:306 New · engine/engine.go:1422 Timezone · engine/engine.go:1444 AdoptClientTimezone	engine/engine.go:1433 SetTimezone	S
+archive_folder	engine	SQLite/settings	engine/folders.go:34 ArchiveFolderName	engine/folders.go:180 foldersBatchAccount	S
+audit.keep_days	api, engine	SQLite/settings	engine/audit.go:24 SentKeepDays	api/audit.go:427 sentActions	S
+audit.keep_full	engine	SQLite/settings	engine/audit.go:31 SentKeepFull	engine/audit.go:38 SetSentKeepFull	S
+audit.sensitive	engine	SQLite/settings	engine/classes.go:22 SensitiveMode	engine/classes.go:32 SetSensitiveMode	S
+auth.phrase_argon_memory_kb	auth	SQLite/settings	auth/phrase.go:74 phraseParams	—	S
+auth.phrase_argon_threads	auth	SQLite/settings	auth/phrase.go:77 phraseParams	—	S
+auth.phrase_argon_time	auth	SQLite/settings	auth/phrase.go:71 phraseParams	—	S
+auth.trust_proxy	api, engine	SQLite/settings	api/server.go:122 Handler · engine/agent_gateway.go:460 GatewayWarning	api/auth.go:1768 accessActions	S
+auth.user_verification	cmd, api, auth	SQLite/settings	cmd/sema/main.go:230 main · auth/auth.go:186 UserVerificationMode	api/auth.go:1796 accessActions	S
+backup.keep	engine	SQLite/settings	engine/backup_task.go:65 BackupKeep	—	S
+backup.last	api, engine	SQLite/settings	api/storages.go:453 backupCaption	engine/backup_task.go:137 backupPass	S
+backup.last_size	api, engine	SQLite/settings	api/storages.go:462 backupCaption	engine/backup_task.go:138 backupPass	S
+backup.min_bps	engine	SQLite/settings	engine/backup_task.go:147 MinSpeed	—	S
+backup.on	engine	SQLite/settings	engine/backup_task.go:39 BackupOn	engine/backup_task.go:53 SetBackupOn	S
+backup.with_files	engine	SQLite/settings	engine/backup_task.go:75 BackupWithFiles	—	S
+calendar.google.refresh_token	google	SQLite/settings	—	google/calendar_auth.go:54 FinishCalendarConsent	S
+chat.expires.*	engine	SQLite/settings	engine/notifications.go:482 purgeExpiredChats · engine/nudge.go:47 workChats	—	S
+chat.msgref.*	engine	SQLite/settings	engine/message_chat.go:75 chatMsgRefs	engine/message_chat.go:53 MessageChat	S
+chat.read.*	api	SQLite/settings	api/screens.go:2352 chatUnread	—	S
+chat_scripts	engine	SQLite/settings	engine/chat_scripts.go:33 ChatScriptsEnabled	engine/chat_scripts.go:41 SetChatScriptsEnabled	S
+chats.answer_after_min	engine	SQLite/settings	engine/nudge.go:108 answerAfter	—	S
+chats.notes_fixed	engine	SQLite/settings	engine/chat_repair.go:28 fixNoteMessages	engine/chat_repair.go:56 fixNoteMessages	S
+chats.page	api	SQLite/settings	api/screens.go:2248 chatPage	—	S
+chats.peer_fixed	engine	SQLite/settings	engine/chat_repair.go:67 fixPeerMessages	engine/chat_repair.go:103 fixPeerMessages	S
+code.knowledge_chars	engine	SQLite/settings	engine/memory.go:1089 CodeKnowledgeLimit	—	S
+code.place_check_days	engine	SQLite/settings	engine/memory_review.go:251 verifyPlacesWithCode	—	S
+code.place_ttl_days	engine	SQLite/settings	engine/memory_review.go:345 parseDoubtfulPlaces	—	S
+code.tokens_per_line	engine	SQLite/settings	engine/agent_serve.go:637 AgentSavings	—	S
+codes.kinds	engine	SQLite/settings	engine/codes.go:107 enabledKinds	engine/codes.go:100 EnableCodeKind · engine/codes.go:102 EnableCodeKind	S
+config_imported	engine	SQLite/settings	engine/seed.go:22 importSeed	engine/seed.go:111 importSeed	S
+digest.collapse_from	engine	SQLite/settings	engine/digest.go:377 DigestCollapseFrom	engine/digest.go:388 SetDigestCollapseFrom	S
+digest.seen	engine	SQLite/settings	engine/digest.go:61 digestSince	engine/digest.go:71 digestSince	S
+digest.since	engine	SQLite/settings	engine/digest.go:62 digestSince	engine/digest.go:68 digestSince	S
+digest.window	engine	SQLite/settings	engine/digest.go:32 DigestWindow	engine/digest.go:44 SetDigestWindow	S
+digest_groups_seeded	store	SQLite/settings	store/digest.go:57 migrateDigest	store/digest.go:66 migrateDigest	S
+embed.trusted	engine	SQLite/settings	engine/embeddings.go:145 EmbedTrusted · engine/embeddings.go:158 seedEmbedTrust	engine/embeddings.go:154 SetEmbedTrust · engine/embeddings.go:165 seedEmbedTrust	S
+embed_base_url	engine	SQLite/settings	engine/embeddings.go:33 EmbedBaseURL · engine/engine.go:287 New	engine/embeddings.go:176 SetEmbeddings	S
+embed_model	engine	SQLite/settings	engine/embeddings.go:29 EmbedModel · engine/engine.go:288 New · engine/roles.go:60 roleDefaults	engine/embeddings.go:173 SetEmbeddings	S
+file_folders_seeded	store	SQLite/settings	store/files.go:535 migrateFolders	store/files.go:537 migrateFolders	S
+files.offload	engine	SQLite/settings	engine/offload.go:47 OffloadOn	engine/offload.go:56 SetOffload	S
+files.offload_days	engine	SQLite/settings	engine/offload.go:38 OffloadDays	—	S
+files.parse	engine	SQLite/settings	engine/file_parse.go:40 FilesParseOn	engine/file_parse.go:48 SetFilesParse	S
+files.upload	api	SQLite/settings	api/settings_storages.go:380 fileSources · api/storages.go:72 handleFileUpload · api/storages.go:282 filesActions	api/storages.go:283 filesActions	S
+files_table_v2	store	SQLite/settings	store/files.go:80 migrateFiles	store/files.go:104 migrateFiles	S
+google.refresh_token	google	SQLite/settings	—	google/oauth.go:138 Login	S
+ham_rules_synced	engine	SQLite/settings	engine/engine.go:246 New	engine/engine.go:251 New	S
+health.fail_min_calls	engine	SQLite/settings	engine/usage.go:476 healthCards	—	S
+health.keep_days	engine	SQLite/settings	engine/usage.go:76 UsageKeepDays	—	S
+health.keep_run_days	engine	SQLite/settings	engine/usage.go:85 UsageKeepRunDays	—	S
+health.period	api	SQLite/settings	api/health.go:216 buildHealth · api/health.go:875 failuresFragment	api/health.go:214 buildHealth	S
+health.slow_sec	engine	SQLite/settings	engine/usage.go:69 SlowSeconds	—	S
+images.cheapest	engine	SQLite/settings	engine/images.go:155 ImageModelNow · engine/images.go:487 RememberedImageModel	engine/images.go:141 SetImageMode · engine/images.go:247 PickImageModel	S
+images.checked	engine	SQLite/settings	engine/images.go:156 ImageModelNow · engine/images.go:490 RememberedImageModel	engine/images.go:248 PickImageModel	S
+images.mode	engine	SQLite/settings	engine/images.go:129 ImageMode	engine/images.go:142 SetImageMode	S
+images.model	engine	SQLite/settings	engine/images.go:149 ImageModelNow · engine/images.go:318 DrawImage · engine/images.go:484 RememberedImageModel	—	S
+images.prefer	engine	SQLite/settings	engine/images.go:175 PickImageModel	—	S
+images.unfit	engine	SQLite/settings	engine/images.go:330 badModels · engine/images.go:339 markBad	engine/images.go:346 markBad	S
+junk.retention_days	engine	SQLite/settings	engine/engine.go:1106 RetentionDays	engine/engine.go:1116 SetRetentionDays	S
+learn.area	engine	SQLite/settings	engine/self_learning.go:55 LearnArea	—	S
+learn.judge	engine	SQLite/settings	engine/self_learning.go:44 LearnJudgeOn	engine/self_learning.go:51 SetLearnJudge	S
+learn.on	engine	SQLite/settings	engine/self_learning.go:32 LearnOn	engine/self_learning.go:39 SetLearnOn	S
+llm.active	engine	SQLite/settings	engine/engine.go:415 ActiveProvider · engine/provider_removal.go:216 removeProviderModels	engine/engine.go:430 SetActiveProvider	S
+mail.bodies_clean	engine	SQLite/settings	engine/body_repair.go:30 repairBodies	engine/body_repair.go:39 repairBodies · engine/body_repair.go:114 repairBodies	S
+mail.folders_ok.*	engine	SQLite/settings	engine/folders_keep.go:52 FoldersKept	engine/folders_keep.go:44 KeepFolders	S
+mail.folders_recheck_days	engine	SQLite/settings	engine/folders_keep.go:35 FoldersCheckEvery	—	S
+mail.jev.report	engine	SQLite/settings	engine/mail_jev_eval.go:44 JevReport	engine/mail_jev_eval.go:192 RunJevEvaluation	S
+mail.keep_days	engine	SQLite/settings	engine/purge_days.go:87 RestTTL	engine/purge_days.go:97 SetRestTTL	S
+mail.money_guard	engine	SQLite/settings	engine/money.go:38 MoneyGuard	engine/money.go:45 SetMoneyGuard	S
+mail.purge_other	engine	SQLite/settings	engine/purge_days.go:74 PurgeRest	engine/purge_days.go:82 SetPurgeRest	S
+mail.read_server_folders	engine	SQLite/settings	engine/engine.go:1017 ReadServerFolders	engine/engine.go:1025 SetReadServerFolders	S
+mail.reason_note_fixed	engine	SQLite/settings	engine/rejudge.go:153 FixServiceReason	engine/rejudge.go:161 FixServiceReason	S
+mail.rejudge_done	engine	SQLite/settings	engine/rejudge.go:46 RejudgeUnjudged	engine/rejudge.go:57 RejudgeUnjudged · engine/rejudge.go:143 CancelWidePreCourt	S
+mail.rejudge_wide_undone	engine	SQLite/settings	engine/rejudge.go:128 CancelWidePreCourt	engine/rejudge.go:141 CancelWidePreCourt	S
+mail.send_auto_to	engine	SQLite/settings	engine/outbox.go:66 SendAutoTo	engine/outbox.go:75 SetSendAutoTo	S
+mail.send_mode	engine	SQLite/settings	engine/outbox.go:45 SendMode	engine/outbox.go:56 SetSendMode	S
+mail.snippets_clean	engine	SQLite/settings	engine/mail_repair.go:24 repairSnippets	engine/mail_repair.go:48 repairSnippets	S
+mail.snippets_repaired	engine	SQLite/settings	engine/queue.go:621 fixSnippets	engine/queue.go:641 fixSnippets	S
+mail.spam_group_from	api	SQLite/settings	api/spam_groups.go:147 groupThreshold	—	S
+mail.translate	engine	SQLite/settings	engine/translate.go:52 TranslateOn	engine/translate.go:59 SetTranslateOn	S
+mail.translate_chars	engine	SQLite/settings	engine/translate.go:105 TranslateChars	engine/translate.go:116 SetTranslateChars	S
+mail.translate_langs	engine	SQLite/settings	engine/translate.go:81 TranslateLangs	engine/translate.go:97 rememberLang	S
+mail.translate_to	engine	SQLite/settings	engine/translate.go:64 TranslateTo	engine/translate.go:75 SetTranslateTo	S
+mail.whitelist_only	engine	SQLite/settings	engine/engine.go:1031 WhitelistOnly	engine/engine.go:1039 SetWhitelistOnly	S
+mailconf.json	store	SQLite/settings	store/mailconf.go:172 mailConfs	store/mailconf.go:197 SaveMailConf	S
+max.allow_expired_cert	engine	SQLite/settings	engine/max.go:53 MAXAllowExpired	engine/max.go:62 SetMAXAllowExpired	S
+max.captcha_link	engine	SQLite/settings	engine/max.go:32 MAXCaptchaLink	engine/max.go:103 MAXStartLogin · engine/max.go:113 MAXStartLogin · engine/max.go:193 MAXSetToken · engine/max_qr.go:269 finishMAXQR	S
+max.chat.*	engine	SQLite/settings	engine/max.go:367 MAXPeerOfChat	—	S
+max.posts_per_day	engine	SQLite/settings	engine/max_post_tool.go:28 maxLimit	—	S
+max.verify_token	engine	SQLite/settings	engine/max.go:126 MAXConfirmCode	engine/max.go:114 MAXStartLogin · engine/max.go:144 MAXConfirmCode · engine/max.go:194 MAXSetToken · engine/max.go:208 MAXForget · engine/max_qr.go:270 finishMAXQR	S
+mcp.chat_seeded	store	SQLite/settings	store/mcp.go:194 seedMCPChat	store/mcp.go:200 seedMCPChat	S
+mcp.circles_seed	engine	SQLite/settings	engine/mcp_chat.go:1196 migrateMCPCircles	engine/mcp_chat.go:1214 migrateMCPCircles	S
+mcp.groups.*	api	SQLite/settings	api/integrations_rules.go:54 mcpGroups	api/integrations.go:399 integrationsActions	S
+memory.graph_nodes	engine	SQLite/settings	engine/memory.go:883 GraphNodesLimit	—	S
+memory.last_pass	engine	SQLite/settings	engine/memory_consolidate.go:115 MemoryLastPass	engine/memory_consolidate.go:79 memoryPass · engine/memory_consolidate.go:94 memoryPass	S
+memory.review	engine	SQLite/settings	engine/memory_review.go:52 MemoryReviewOn	engine/memory_review.go:59 SetMemoryReview	S
+memory.review_auto_above	engine	SQLite/settings	engine/memory_review.go:37 MemoryReviewAutoAbove	engine/memory_review.go:49 SetMemoryReviewAutoAbove	S
+memory.review_batch	engine	SQLite/settings	engine/memory_review.go:63 memoryReviewBatch	—	S
+memory.review_last	engine	SQLite/settings	engine/memory_review.go:234 MemoryReviewStat	engine/memory_review.go:239 noteReviewRun	S
+memory.session_idle_h	engine	SQLite/settings	engine/memory_consolidate.go:68 memoryPass · engine/memory_consolidate.go:452 closeOrphanChatSessions	—	S
+memory.suggestions.json	engine	SQLite/settings	engine/memory.go:787 AreaSuggestions	engine/memory.go:808 SuggestArea · engine/memory.go:819 DropAreaSuggestion	S
+memory.summary_fold	engine	SQLite/settings	engine/memory_fold.go:33 SummaryFoldAt	—	S
+menu.tabs	engine	SQLite/settings	engine/notifications.go:39 PhoneTabs	—	S
+mirror.on	engine	SQLite/settings	engine/filestore.go:213 MirrorOn	engine/filestore.go:223 SetMirrorOn	S
+models.json	engine, store	SQLite/settings	engine/models.go:145 modelsShared · engine/models.go:154 modelsShared · engine/provider_removal.go:94 removeProviderModels · store/secrets.go:80 modelSecrets · store/secrets.go:276 RotateKey	engine/models.go:190 saveUserModels · store/secrets.go:305 RotateKey	S
+models.keys_moved	engine	SQLite/settings	engine/max.go:395 MAXOpenChat · engine/price_watch.go:704 migratePricePage · engine/providers.go:406 moveKeysToProviders · engine/telegram.go:1275 tgOpenHistory	engine/max.go:400 MAXOpenChat · engine/max.go:435 MAXOpenChat · engine/price_watch.go:730 migratePricePage · engine/providers.go:441 moveKeysToProviders · engine/telegram.go:1280 tgOpenHistory · engine/telegram.go:1290 tgOpenHistory · engine/telegram.go:1347 tgOpenHistory	S
+models.trust_seeded	engine	SQLite/settings	engine/models.go:660 seedModelTrust	engine/models.go:678 seedModelTrust	S
+models_removed	engine	SQLite/settings	engine/models.go:362 removedModels · engine/provider_removal.go:95 removeProviderModels	engine/models.go:381 forgetRemoved · engine/models.go:395 rememberRemoved	S
+modules.code_lines	engine	SQLite/settings	engine/chat_scripts.go:520 ModuleCodeLimit	—	S
+modules.json	engine	SQLite/settings	engine/modules.go:234 modulesShared · engine/modules.go:243 modulesShared	engine/modules.go:325 saveModules	S
+modules.task_timeout_s	api, engine	SQLite/settings	engine/modules.go:728 ModuleTaskTimeout · engine/scripts.go:564 modelToolTimeout	api/actions_tools.go:159 toolsActions	S
+night.dry_run	engine	SQLite/settings	engine/night_shift.go:414 NightDryRun	engine/night_shift.go:422 SetNightDryRun	S
+night.last.*	engine	SQLite/settings	engine/night_shift.go:329 nightDue	engine/night_shift.go:294 nightShiftPass	S
+notify.deals_merged	engine	SQLite/settings	engine/notify_delo.go:38 ConsolidateMattersOnce · engine/tg_deleted.go:107 tgBindFeedRefs	engine/notify_delo.go:41 ConsolidateMattersOnce · engine/tg_deleted.go:152 tgBindFeedRefs	S
+notify.keep_days	api, engine	SQLite/settings	engine/notifications.go:128 NotifyKeepDays	api/notifications.go:738 notifyActions	S
+notify.mac_last_err	engine	SQLite/settings	engine/agent_notify.go:165 MacChannelNote	engine/agent_notify.go:139 noteMacFail · engine/agent_notify.go:142 noteMacFail	S
+notify.migrated_attention	engine	SQLite/settings	engine/notifications.go:1512 migrateAttentionModule	engine/notifications.go:1567 migrateAttentionModule	S
+notify.retry_h	engine	SQLite/settings	engine/notifications.go:1482 notifyRetryHours	—	S
+notify.rules_seed	engine	SQLite/settings	engine/notifications.go:910 ensureNotifySeed	engine/notifications.go:922 ensureNotifySeed	S
+notify.snooze	api, engine	SQLite/settings	engine/notifications.go:55 SnoozeOptions	api/notifications.go:743 notifyActions	S
+ocr_engine	engine	SQLite/settings	engine/ocr.go:194 OCREngineSaved · engine/ocr.go:198 OCREngine	engine/ocr.go:216 SetOCREngine	S
+payments.on	engine	SQLite/settings	engine/payments.go:38 PaymentsOn	engine/payments.go:45 SetPayments	S
+payments.receipt_wait_days	engine	SQLite/settings	engine/payments.go:50 ReceiptWaitDays	engine/payments.go:61 SetReceiptWaitDays	S
+prices.page	engine	SQLite/settings	engine/price_watch.go:707 migratePricePage	engine/price_watch.go:728 migratePricePage	S
+prices.text_chars	engine	SQLite/settings	engine/price_page.go:36 priceTextLimit	—	S
+providers.disconnected.*	engine	SQLite/settings	engine/provider_removal.go:25 ProviderDisconnected	—	S
+providers.json	engine	SQLite/settings	engine/provider_removal.go:89 removeProviderModels · engine/providers.go:111 Providers · engine/providers.go:119 Providers · engine/providers.go:161 topUpProviders	engine/providers.go:275 SaveProviders	S
+providers.seed	engine	SQLite/settings	engine/providers.go:223 topUpProviders	engine/providers.go:125 Providers · engine/providers.go:236 topUpProviders	S
+providers.seeded	engine	SQLite/settings	engine/providers.go:317 seededProviders	engine/providers.go:335 rememberSeeded · engine/providers.go:350 rememberSeededOnly	S
+providers.seen.*	engine	SQLite/settings	engine/provider_removal.go:43 MissingProviderSelection · engine/provider_removal.go:78 removeProviderModels · engine/provider_seen.go:56 ProviderCatalog	engine/provider_seen.go:49 RememberCatalog	S
+push.urgency.*	api	SQLite/settings	—	api/notifications_push.go:365 pushActions	S
+queue.batch	engine	SQLite/settings	engine/queue.go:84 QueueBatch	—	S
+queue.cloud_after	api, engine	SQLite/settings	engine/queue.go:102 CloudHelpAfter	api/queue.go:263 queueActions	S
+queue.cloud_help	engine	SQLite/settings	engine/queue.go:91 CloudHelpOn	engine/queue.go:98 SetCloudHelp	S
+queue.cloud_note	api, engine	SQLite/settings	api/queue.go:134 buildQueue · engine/queue.go:562 handleMemoryReview	engine/queue.go:563 handleMemoryReview	S
+queue.keep_days	engine	SQLite/settings	engine/queue.go:87 QueueKeepDays	—	S
+queue.max_load	api, engine	SQLite/settings	engine/queue.go:179 QueueMaxLoad	api/queue.go:269 queueActions	S
+queue.max_tries	engine	SQLite/settings	engine/queue.go:86 QueueMaxTries	—	S
+queue.min_free_mb	engine	SQLite/settings	engine/queue.go:230 QueueMinFreeMB	—	S
+queue.net_retry_min	engine	SQLite/settings	engine/netdown.go:43 NetRetryDelay	—	S
+queue.pause_local_ms	engine	SQLite/settings	engine/queue.go:137 QueuePauseLocalMs	—	S
+queue.pause_ms	engine	SQLite/settings	engine/queue.go:85 QueuePauseMs	—	S
+queue.pause_ms.*	engine	SQLite/settings	engine/queue.go:147 pauseFor · engine/queue.go:163 QueuePauseFor	engine/queue.go:156 SetQueuePauseFor · engine/queue.go:158 SetQueuePauseFor	S
+queue.pause_ms.tracker_poll*	store	SQLite/settings	store/trackers_gone.go:43 migrateTrackersGone	—	S
+queue.paused	engine	SQLite/settings	engine/queue.go:187 QueuePaused	engine/queue.go:194 SetQueuePaused	S
+queue.postpone_limit	engine	SQLite/settings	engine/queue.go:436 postponeLimit	—	S
+rag.auto_threshold	engine	SQLite/settings	engine/engine.go:1120 AutoThreshold	engine/engine.go:1130 SetAutoThreshold	S
+receipts.migrated	engine	SQLite/settings	engine/receipts_migrate.go:46 MigrateReceiptsModule	engine/receipts_migrate.go:58 MigrateReceiptsModule · engine/receipts_migrate.go:85 MigrateReceiptsModule	S
+restore.ack	engine	SQLite/settings	engine/binding.go:32 bindingStatus	engine/binding.go:53 ConfirmBinding	S
+role.cooldown.*	engine	SQLite/settings	engine/roles.go:286 roleCooldown	engine/roles.go:292 roleCooldown · engine/roles.go:324 clearRoleFails · engine/roles.go:411 countRoleFail	S
+role.fails.*	engine	SQLite/settings	—	engine/roles.go:323 clearRoleFails	S
+roles.json	engine	SQLite/settings	engine/roles.go:93 Roles	engine/roles.go:146 SaveRoles	S
+roles.rest_min	engine	SQLite/settings	engine/roles.go:300 RoleRestMinutes	—	S
+script.*	store	SQLite/settings	store/vault.go:419 ScriptMemory	store/vault.go:423 SetScriptMemory	S
+scripts.cleanup.last	engine	SQLite/settings	engine/script_retention.go:24 LastScriptCleanup	—	S
+scripts.timeout_s	api, engine	SQLite/settings	engine/scripts.go:307 ScriptTimeout	api/actions_tools.go:168 toolsActions	S
+server.clean_shutdown	store	SQLite/settings	store/store.go:1961 CleanShutdown	store/store.go:1967 MarkRunning · store/store.go:1973 MarkCleanShutdown	S
+settings_log.marks_seeded	store	SQLite/settings	—	store/settings_log_view.go:108 seedLogMarks	S
+ssh.host_rules_migrated	store	SQLite/settings	store/host_rules.go:153 layOutSharedRules	store/host_rules.go:261 layOutSharedRules	S
+stop.soft_s	engine	SQLite/settings	engine/queue.go:591 StopSoftSec	—	S
+tg.chat.*	engine	SQLite/settings	engine/chat_repair.go:71 fixPeerMessages · engine/tg_chat.go:232 tgPeerOfChat · engine/tg_chat.go:258 tgPeerOfRoot	—	S
+tg.code_hash	store	SQLite/settings	store/telegram.go:515 migrateTGKeys	store/telegram.go:520 migrateTGKeys	S
+tg.code_hash.*	store	SQLite/settings	—	store/telegram.go:516 migrateTGKeys	S
+tg.draft_off.*	api, engine	SQLite/settings	api/telegram.go:655 telegramActions · api/telegram.go:800 tgLiveSection · engine/tg_talk.go:387 newStream	api/telegram.go:665 telegramActions · engine/tg_talk.go:520 stepLiveDraft	S
+tg.keys_moved	store	SQLite/settings	store/telegram.go:346 migrateTGMultiAccount	store/telegram.go:350 migrateTGMultiAccount	S
+tg.posts_per_day	engine	SQLite/settings	engine/tg_post_tool.go:27 tgLimit	—	S
+tg.stream	api, engine	SQLite/settings	api/telegram.go:787 tgLiveSection · engine/tg_talk.go:95 tgStreamMode	api/telegram.go:659 telegramActions	S
+tracker.*	store	SQLite/settings	store/trackers_gone.go:39 migrateTrackersGone	—	S
+update.url	engine	SQLite/settings	engine/update_check.go:92 UpdateURL	engine/update_check.go:105 SetUpdateURL	S
+vault.check	backup	SQLite/settings	—	backup/backup.go:513 RotateKey	S
+vendors.forms	engine	SQLite/settings	engine/vendors.go:32 VendorForms	engine/vendors.go:46 SetVendorForms	S
+vendors.seeded	engine	SQLite/settings	engine/vendors.go:142 ConsolidateProviders	engine/vendors.go:155 ConsolidateProviders	S
+vision.decision.*	engine	SQLite/settings	engine/vision.go:392 ImageDecision	engine/vision.go:398 DecideByImage	S
+vision.max_ask	engine	SQLite/settings	engine/vision.go:326 ImageQuestionsLimit	—	S
+vision.names_fixed2	engine	SQLite/settings	engine/vision.go:345 FixImageNames	engine/vision.go:371 FixImageNames	S
+vision.no_text	engine	SQLite/settings	engine/vision.go:147 NoTextMode	engine/vision.go:162 SetNoTextMode	S
+vision_model	engine	SQLite/settings	engine/ocr.go:223 VisionModel · engine/roles.go:58 roleDefaults	—	S
+vision_state	engine	SQLite/settings	engine/vision.go:122 VisionState	engine/vision.go:114 setVisionState · engine/vision.go:117 setVisionState	S
+watch.ceiling_min	engine	SQLite/settings	engine/self_watch_backoff.go:107 checkPauses	—	S
+watch.count.*	engine	SQLite/settings	engine/self_watch_progress.go:122 previousCount	engine/self_watch_progress.go:136 rememberCount	S
+watch.disagree	engine	SQLite/settings	engine/self_watch_disagree.go:39 WatchDisagree	engine/self_watch_disagree.go:42 SetWatchDisagree	S
+watch.disagree.last	engine	SQLite/settings	engine/self_watch_disagree.go:60 checkDispute	engine/self_watch_disagree.go:85 checkDispute	S
+watch.disagree_h	engine	SQLite/settings	engine/self_watch_disagree.go:59 checkDispute	—	S
+watch.doctor	engine	SQLite/settings	engine/self_watch_doctor.go:25 WatchDoctor	engine/self_watch_doctor.go:28 SetWatchDoctor	S
+watch.keep_days	engine	SQLite/settings	engine/self_watch.go:113 WatchKeepDays	engine/self_watch.go:97 SetWatchLimits	S
+watch.many	engine	SQLite/settings	engine/self_watch.go:112 watchMany	—	S
+watch.on	engine	SQLite/settings	engine/self_watch.go:51 WatchOn	engine/self_watch.go:54 SetWatchOn	S
+watch.repeat	engine	SQLite/settings	engine/self_watch.go:77 watchRepeat	engine/self_watch.go:87 SetWatchLimits	S
+watch.stop	engine	SQLite/settings	engine/self_watch.go:62 WatchStops	engine/self_watch.go:65 SetWatchStops	S
+watch.window_h	engine	SQLite/settings	engine/self_watch.go:78 watchWindow	engine/self_watch.go:92 SetWatchLimits	S
+web.find_url	api, engine	SQLite/settings	engine/web_find.go:69 WebFindURL	api/search.go:141 searchActions	S
+worker.*	engine	SQLite/settings	engine/workers.go:96 WorkerEnabled	engine/workers.go:104 SetWorkerEnabled	S

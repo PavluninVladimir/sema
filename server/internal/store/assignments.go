@@ -121,6 +121,8 @@ func (s *Store) migrateAssignments() error {
 			done_at    TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (assignment, n)
 		)`,
+		executorSchema,
+		executorPlanSchema,
 		`CREATE TABLE IF NOT EXISTS assignment_calls (
 			assignment INTEGER NOT NULL,
 			step INTEGER NOT NULL,
@@ -183,19 +185,9 @@ func (s *Store) AddAssignment(a *Assignment, steps []string) (int64, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.Exec(`INSERT INTO assignments (chat, goal, state, since, created, updated)
-		VALUES (?, ?, ?, ?, ?, ?)`, a.Chat, a.Goal, a.State, now, now, now)
+	id, err := insertAssignment(tx, a, steps, now)
 	if err != nil {
 		return 0, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	for i, text := range steps {
-		if _, err := tx.Exec(`INSERT INTO assignment_steps (assignment, n, text) VALUES (?, ?, ?)`, id, i+1, text); err != nil {
-			return 0, err
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
@@ -362,4 +354,22 @@ func (s *Store) ChatAwaitingApproval(chatID int64) (bool, error) {
 		OR EXISTS(SELECT 1 FROM ssh_pending WHERE chat_id=? AND decided='')
 		OR EXISTS(SELECT 1 FROM tg_outbox WHERE sema_chat=? AND state='waiting')`, chatID, chatID, chatID).Scan(&waiting)
 	return waiting, err
+}
+
+func insertAssignment(tx *sql.Tx, a *Assignment, steps []string, now string) (int64, error) {
+	res, err := tx.Exec(`INSERT INTO assignments (chat, goal, state, since, created, updated)
+		VALUES (?, ?, ?, ?, ?, ?)`, a.Chat, a.Goal, a.State, now, now, now)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	for i, text := range steps {
+		if _, err := tx.Exec(`INSERT INTO assignment_steps (assignment, n, text) VALUES (?, ?, ?)`, id, i+1, text); err != nil {
+			return 0, err
+		}
+	}
+	return id, nil
 }

@@ -147,6 +147,7 @@ type Engine struct {
 	stopChat       map[int64]context.CancelFunc // «Остановить» у думающей Сёмы
 	// живые соединения агентов: звонит агент, Сёма отвечает
 	linkMu  sync.Mutex
+	managed map[string]*managedOffer
 	agentMu sync.Mutex   // изменения прав и объявлений не перезаписывают друг друга
 	caMu    sync.Mutex   // корень и сертификат Сёмы заводятся по одному
 	memMu   sync.Mutex   // инструменты памяти для провода заводятся по одному
@@ -207,6 +208,9 @@ type Engine struct {
 }
 
 func New(conf *config.Config, st *store.Store) (*Engine, error) {
+	if err := st.RecoverManaged(); err != nil {
+		return nil, err
+	}
 	providers := map[string]llm.Provider{}
 	for name, pc := range conf.LLM.Providers {
 		p, err := llm.Build(name, pc)

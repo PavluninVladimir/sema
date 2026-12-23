@@ -1,0 +1,1 @@
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/usr/local/bin/node /fixture-hook.cjs"}]}]}}

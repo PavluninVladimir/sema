@@ -135,9 +135,11 @@ type Log struct {
 // сертификат — файл на машине, а не запись в базе, потому что нужен он
 // раньше, чем открывается база.
 type TLS struct {
-	Cert   string `yaml:"cert"`
-	Key    string `yaml:"key"`
-	Listen string `yaml:"listen"`
+	// Необязательный доверенный УЦ устройств рабочего пространства.
+	WorkspaceDeviceCA string `yaml:"workspace_device_ca"`
+	Cert              string `yaml:"cert"`
+	Key               string `yaml:"key"`
+	Listen            string `yaml:"listen"`
 }
 
 // DefaultTLSListen — адрес защищённого порта, пока его не назвали.
@@ -223,6 +225,9 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("SEMA_KEY_ENV"); v != "" {
 		c.KeyEnv = v
+	}
+	if v := os.Getenv("SEMA_TLS_WORKSPACE_DEVICE_CA"); v != "" {
+		c.TLS.WorkspaceDeviceCA = v
 	}
 	if v := os.Getenv("SEMA_TLS_CERT"); v != "" {
 		c.TLS.Cert = v

@@ -81,10 +81,11 @@ type Store struct {
 	// версии ключей настроек: каждая запись поднимает счётчик своего ключа,
 	// и кэш над большим списком (модули, модели) сверяется с числом, а не
 	// перечитывает из базы строку в 100 КБ (perf-pass 2.1)
-	verMu       sync.RWMutex
-	settingVers map[string]uint64
-	settingsGen uint64                 // растёт на любой записи настроек
-	prefixCache map[string]prefixEntry // SettingsByPrefixShared
+	verMu           sync.RWMutex
+	settingsChanged chan struct{}
+	settingVers     map[string]uint64
+	settingsGen     uint64                 // растёт на любой записи настроек
+	prefixCache     map[string]prefixEntry // SettingsByPrefixShared
 
 	// шифрование секретов: ключа может не быть, тогда всё работает
 	// по-старому, а настройки честно об этом сообщают
@@ -102,7 +103,15 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{db: countedDB{db}}
+	if closed, err := s.ClosedWorkspace(); err != nil || closed {
+		db.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, ErrClosedProfile
+	}
 	if err := s.migrate(); err != nil {
+		db.Close()
 		return nil, err
 	}
 	return s, nil
@@ -399,6 +408,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 		return err
 	}
 	if err := s.migrateAuth(); err != nil {
+		return err
+	}
+	if err := s.migrateWorkspace(); err != nil {
 		return err
 	}
 	// умолчания входа — после таблиц ключей и сессий: по ним и по письмам
@@ -1367,7 +1379,7 @@ func (s *Store) SettingsByPrefix(prefix string) map[string]string {
 
 func (s *Store) DeleteSettingKey(key string) {
 	before := s.Setting(key, "")
-	if _, err := s.db.Exec(`DELETE FROM settings WHERE key = ?`, key); err != nil {
+	if err := deleteSettingRow(s.db, key); err != nil {
 		return
 	}
 	s.bumpSetting(key)
@@ -1390,6 +1402,12 @@ func (s *Store) bumpSetting(key string) {
 	}
 	s.settingVers[key]++
 	s.settingsGen++
+	if s.settingsChanged != nil {
+		if _, ok := LookupSetting(key); ok {
+			close(s.settingsChanged)
+			s.settingsChanged = nil
+		}
+	}
 	s.verMu.Unlock()
 }
 
@@ -1430,9 +1448,15 @@ func (s *Store) SetSetting(key, value string) error {
 	return s.setSetting(key, value, false)
 }
 
-func writeSetting(conn interface {
+type settingWriter interface {
 	Exec(string, ...any) (sql.Result, error)
-}, key, value string) error {
+}
+
+func deleteSettingRow(conn settingWriter, key string) error {
+	_, err := conn.Exec(`DELETE FROM settings WHERE key = ?`, key)
+	return err
+}
+func writeSetting(conn settingWriter, key, value string) error {
 	_, err := conn.Exec(`
 INSERT INTO settings (key, value) VALUES (?, ?)
 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
@@ -1885,13 +1909,29 @@ func (s *Store) ResetAttScan(account string) (int64, error) {
 // MarkAttachment — модуль помечает файл видом и разобранными полями; текст
 // и путь остаются. Пустые поля не затирают уже известное.
 func (s *Store) MarkAttachment(id int64, kind, vendor string, amount float64, currency, summary string) error {
-	_, err := s.db.Exec(`UPDATE attachments SET
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`UPDATE attachments SET
 		kind = CASE WHEN ? != '' THEN ? ELSE kind END,
 		vendor = CASE WHEN ? != '' THEN ? ELSE vendor END,
 		amount = CASE WHEN ? > 0 THEN ? ELSE amount END,
 		currency = CASE WHEN ? != '' THEN ? ELSE currency END,
 		summary = CASE WHEN ? != '' THEN ? ELSE summary END
 		WHERE id = ?`, kind, kind, vendor, vendor, amount, amount, currency, currency, summary, summary, id)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if summary != "" && n > 0 {
+		if err := recordSummarySource(tx, id); err != nil {
+			return err
+		}
+	}
+	err = tx.Commit()
 	if err == nil {
 		s.touch(ScreenFiles)
 	}

@@ -275,6 +275,12 @@ func (s *Server) agentCapabilities(add func(Component), a *store.Agent) {
 		if allowed[c] {
 			toggle, why = "on", "разрешена — Сёма может звать её по каналу"
 		}
+		if c == engine.CanManaged {
+			why = "Разрешает запуск по вашему запросу в разделе «Задачи». На станции нужны локальный профиль и доступ к поручениям. Модель может расходовать средства."
+		}
+		if c == engine.CanExecutor {
+			why = "Клиенты MCP на станции смогут создавать свои поручения и передавать результаты. Запуск программ и доступ к памяти не предоставляются."
+		}
 		caps = append(caps, Component{Type: "row", Layout: "wide", ID: "cap-" + a.Name + "-" + c,
 			Subtitle: c, Caption: why, Toggle: toggle,
 			Actions: []Action{{Action: "allow_agent", Target: a.Name + "~" + c, Label: "toggle"}}})

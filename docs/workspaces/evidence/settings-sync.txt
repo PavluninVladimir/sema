@@ -1,0 +1,22 @@
+test draft::tests::sends_only_changed_versioned_numbers ... ok
+test draft::post_does_not_rebase_another_draft ... ok
+test draft::tests::retry_preserves_draft_and_checks_scope ... ok
+test draft::reconnect_preserves_dirty_base_and_updates_neighbour ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Проверка транспорта socket
+test server::workspace_launch::isolated_restart ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.71s
+Проверка транспорта port
+test server::workspace_launch::isolated_restart ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 2.92s
+--- PASS: TestWorkspaceDraftConflicts (0.13s)
+--- PASS: TestWorkspaceSettingsRoundTrip (0.15s)
+--- PASS: TestWorkspaceSettingsConcurrentAndRestart (0.12s)
+--- PASS: TestWorkspaceSettingsRollbackOnLogFailure (0.12s)
+--- PASS: TestWorkspaceSettingsTwoClients (0.15s)
+--- PASS: TestWorkspaceSettingsWaitAccess (0.15s)
+--- PASS: TestWorkspaceSettingsWaitUnchanged (2.13s)
+ok  	github.com/PavluninVladimir/sema/server/internal/api	12.836s
+ok  	github.com/PavluninVladimir/sema/server/internal/store	0.992s
+ok  	github.com/PavluninVladimir/sema/server/internal/web	0.403s [no tests to run]

@@ -41,6 +41,9 @@ func main() {
 	yadiskToken := flag.String("yadisk-token", "YaDiskToken", "имя секрета с OAuth-токеном Диска")
 	yadiskRm := flag.String("yadisk-rm", "", "убрать файл из папки копий на Яндекс.Диске (по имени)")
 	yadiskList := flag.Bool("yadisk-list", false, "что лежит в папке копий на Яндекс.Диске (спрашиваем сам Диск, а не узел загрузки)")
+	workspaceOwner := flag.String("workspace-owner", "", "записать первичный пропуск владельца пространства в новый закрытый файл и выйти")
+	workspacePlan := flag.Bool("workspace-plan", false, "проверить исходную базу и вложения без переноса")
+	workspaceMigrate := flag.String("workspace-migrate", "", "создать резервную копию и закрытый исходный профиль в новом каталоге")
 	flag.Parse()
 
 	conf, err := config.Load(*confPath)
@@ -52,6 +55,24 @@ func main() {
 	}
 	if *data != "" {
 		conf.SetDataDir(*data, "аргумент -data")
+	}
+	if *workspacePlan || *workspaceMigrate != "" {
+		if *workspacePlan && *workspaceMigrate != "" || *workspaceOwner != "" || *backupTo != "" || *restore != "" || *resetAuth || *rekey {
+			log.Fatal("выполните проверку, перенос и обслуживание отдельными командами")
+		}
+		report, err := backup.PrepareWorkspace(conf, *workspaceMigrate)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("Опись по таблицам %v. Локальных файлов %d.\n", report.Counts, report.Files)
+		if report.Reused {
+			fmt.Println("Существующий закрытый профиль проверен. Новые записи не добавлены.")
+		} else if report.Ready {
+			fmt.Println("Архив и закрытый исходный профиль проверены. Выдач нет.")
+		} else {
+			fmt.Println("Проверка завершена без переноса.")
+		}
+		return
 	}
 	if *doctor {
 		os.Exit(inspect(conf))
@@ -152,6 +173,12 @@ func main() {
 		return
 	}
 	defer st.Close()
+	if *workspaceOwner != "" {
+		if err := initWorkspaceOwner(st, *workspaceOwner); err != nil {
+			log.Fatal("не удалось создать пропуск владельца пространства. Проверьте путь и наличие действующего владельца")
+		}
+		return
+	}
 
 	if *googleLogin {
 		if conf.Mail.Auth != "gmail" {
@@ -212,7 +239,7 @@ func main() {
 	// без него нельзя ни войти по passkey, ни поставить значок на экран
 	if conf.TLS.Cert != "" && conf.TLS.Key != "" {
 		go func() {
-			if err := api.ServeTLS(ctx, conf.TLS.Listen, conf.TLS.Cert, conf.TLS.Key, eng); err != nil {
+			if err := api.ServeWorkspaceTLS(ctx, conf.TLS.Listen, conf.TLS.Cert, conf.TLS.Key, conf.TLS.WorkspaceDeviceCA, eng); err != nil {
 				log.Printf("защищённый порт не поднялся: %v", err)
 			}
 		}()

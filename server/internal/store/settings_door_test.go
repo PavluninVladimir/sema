@@ -19,9 +19,10 @@ import (
 )
 
 // Прямой вызов writeSetting разрешён только писателям, которые ведут журнал.
-var settingsDoor = map[string]bool{"writeSetting": true, "DeleteSettingKey": true}
+var settingsDoor = map[string]bool{"writeSetting": true, "deleteSettingRow": true}
 var loggedSettingWriters = map[string]string{
 	"setSetting": "store.go", "DeleteSettingKey": "store.go",
+	"commitSettingChanges":  "workspace_settings.go",
 	"ApplyProviderRemoval":  "provider_removal.go",
 	"DeleteBackedUpScripts": "script_retention.go",
 }
@@ -31,7 +32,7 @@ func TestOnlyDoorWritesSettings(t *testing.T) {
 	// SQL, меняющий таблицу настроек. Миграции заводят её саму (CREATE) —
 	// это не правка значения и журналу не нужно.
 	re := regexp.MustCompile(`(?i)(INSERT\s+INTO\s+settings|UPDATE\s+settings|DELETE\s+FROM\s+settings)\b`)
-	write := regexp.MustCompile(`\bwriteSetting\(`)
+	write := regexp.MustCompile(`\b(?:writeSetting|deleteSettingRow)\(`)
 	var outsiders []string
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -48,7 +49,7 @@ func TestOnlyDoorWritesSettings(t *testing.T) {
 				continue
 			}
 			name := funcAtLine(text, i)
-			if (rawSQL && !settingsDoor[name]) || (writerCall && name != "writeSetting" && loggedSettingWriters[name] == "") {
+			if (rawSQL && !settingsDoor[name]) || (writerCall && !settingsDoor[name] && loggedSettingWriters[name] == "") {
 				outsiders = append(outsiders, path+":"+strconv.Itoa(i+1)+": "+strings.TrimSpace(line))
 			}
 		}
