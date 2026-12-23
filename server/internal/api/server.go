@@ -299,6 +299,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	if !s.allowAction(w, r, req) {
 		return
 	}
+	deskOperation(r, req.Action)
 	if len(payload.Files) > 0 {
 		if req.Action != "mail_draft_save" && req.Action != "mail_draft_send" {
 			http.Error(w, "вложения допустимы только в редакторе письма", http.StatusBadRequest)
@@ -318,6 +319,14 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if redirect == "" {
 		redirect = req.Screen
+	}
+	// Reading is a background acknowledgement. Never rebuild a possibly
+	// different letter (or fetch the whole folder again) after the write.
+	if desk && req.Action == "mail_client_flag" && req.Params["ack"] == "read" && strings.HasSuffix(req.Target, ".read") {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(struct{}{})
+		return
 	}
 	// после действия сразу возвращаем обновлённый экран
 	if !s.allowScreen(w, r, redirect) {

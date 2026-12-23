@@ -330,3 +330,44 @@ func (s *Server) deskReloadFolder(screen string) (string, error) {
 	s.deskData.folders.expireAccount(pos.Account)
 	return screen, nil
 }
+
+// Update only immutable snapshots of the same UID generation. Evict a
+// concurrent fetch so an earlier response cannot restore the old flag.
+func (c *deskMailCache) appliedFlag(pos engine.MailPosition, op string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	set := func(v *mail.FolderEntry) {
+		switch op {
+		case "read", "unread":
+			v.Seen = op == "read"
+		case "star", "unstar":
+			v.Starred = op == "star"
+		}
+	}
+	for k, row := range c.items {
+		if k.source.name != pos.Account || k.folder != pos.Folder || k.uid != 0 && k.uid != pos.UID {
+			continue
+		}
+		if row.ready != nil {
+			c.remove(k)
+			continue
+		}
+		if k.uid != 0 {
+			if k.validity == pos.Validity {
+				set(&row.value.letter.FolderEntry)
+			}
+			continue
+		}
+		if row.value.validity != pos.Validity {
+			continue
+		}
+		for i, v := range row.value.entries {
+			if v.UID != pos.UID {
+				continue
+			}
+			row.value.entries = slices.Clone(row.value.entries)
+			set(&row.value.entries[i])
+			break
+		}
+	}
+}

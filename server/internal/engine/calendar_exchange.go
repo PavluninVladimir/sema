@@ -29,7 +29,7 @@ func (e *Engine) ExchangeEvents(ctx context.Context, name string, from, to time.
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.Appointments(ctx, from, to)
+	rows, err := c.CalendarUpdates(ctx, from, to)
 	e.ewsResult(a, err)
 	if err != nil {
 		return nil, err
@@ -42,6 +42,17 @@ func (e *Engine) ExchangeEvents(ctx context.Context, name string, from, to time.
 		ev.InviteUID = r.UID
 		ev.ExchangeOrganizer = r.Response == "Organizer"
 		ev.ExchangeMeeting = r.Meeting
+		if r.Meeting && !ev.ExchangeOrganizer {
+			ev.InviteStatus = r.Response
+			ev.InviteOrganizer = strings.TrimSpace(r.Organizer)
+			if ev.InviteOrganizer == "" {
+				ev.InviteOrganizer = r.OrganizerAddress
+			}
+		}
+		if r.Cancelled {
+			ev.InviteStatus = "Cancelled"
+			ev.ExchangeOrganizer = false
+		}
 		if r.Kind == "Occurrence" || r.Kind == "Exception" {
 			ev.RecurringID = r.Kind
 		}
@@ -90,4 +101,17 @@ func (e *Engine) DeskMeetingBody(event calendar.Event) (body ews.DeskBody, files
 		return fetchErr
 	})
 	return
+}
+
+func (e *Engine) ReplyExchange(ctx context.Context, event calendar.Event, response string, series bool, proposedStart, proposedEnd time.Time) error {
+	name, ok := strings.CutPrefix(event.Calendar, "ews:")
+	if !ok || event.ExchangeOrganizer || !event.ExchangeMeeting {
+		return fmt.Errorf("это не приглашение Exchange")
+	}
+	if _, err := e.mailClientAccount(name, true); err != nil {
+		return err
+	}
+	return e.deskExchange(name, func(_ context.Context, c *ews.Client) error {
+		return c.ReplyInvitation(ctx, ews.InvitationReply{ProposedStart: proposedStart, ProposedEnd: proposedEnd, ID: event.RemoteID, Version: event.RemoteVersion, UID: event.InviteUID, Previous: event.InviteStatus, Answer: response, Series: series, Start: event.Start, End: event.End})
+	})
 }

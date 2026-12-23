@@ -93,3 +93,57 @@ func TestDeskExchangePageHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestDeskOpenAndMarkRead(t *testing.T) {
+	s, st := testServer(t)
+	const login = "mail@example.org"
+	o := ewstest.New(login, "local-fixture")
+	defer o.Close()
+	for i := 0; i < 2; i++ {
+		o.AddMessage("inbox", ewstest.Message(fmt.Sprintf("test%d@example.org", i), "a@example.org", login, "subject", "body"), false, time.Now().Add(time.Duration(i)*time.Minute))
+	}
+	a := &store.Account{Name: "Test", Email: login, Kind: store.AccountKindEWS, EWSURL: o.URL(), EWSAuth: "basic", Login: login, Password: "local-fixture"}
+	if err := st.SaveAccounts([]*store.Account{a}); err != nil {
+		t.Fatal(err)
+	}
+	folder := mailClientScreen + "folder~" + clientPosition(engine.MailPosition{Account: a.Name, Folder: "INBOX"})
+	get := func(addr string) *Document {
+		d, err := s.buildScreenForPhone(addr, "", "", 0, false, false, deskLayout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	before := get(folder)
+	if len(before.Panel) != 2 || !before.Panel[0].Unread {
+		t.Fatalf("expected unread folder %d", len(before.Panel))
+	}
+	addr := before.Panel[0].ID
+	letter := get(addr)
+	if !get(folder).Panel[0].Unread {
+		t.Fatal("prefetch changed read flag")
+	}
+	for _, flag := range []string{"read", "unread"} {
+		var action Action
+		for _, v := range letter.ToolbarMenu {
+			if v.Action == "mail_client_flag" && strings.HasSuffix(v.Target, "."+flag) {
+				action = v
+			}
+		}
+		if action.Target == "" {
+			t.Fatalf("no %s action", flag)
+		}
+		if _, err := s.execute(actionRequest{ctx: context.Background(), desk: true, Action: action.Action, Screen: addr, Target: action.Target}); err != nil {
+			t.Fatal(err)
+		}
+		after := get(folder)
+		if after.Panel[0].Unread != (flag == "unread") || !after.Panel[1].Unread || !before.Panel[0].Unread {
+			t.Fatal("wrong cached flag")
+		}
+		s.deskData.mail.forget(a.Name, "")
+		letter = get(addr)
+		if get(folder).Panel[0].Unread != (flag == "unread") {
+			t.Fatal("wrong server flag")
+		}
+	}
+}

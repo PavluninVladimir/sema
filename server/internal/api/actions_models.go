@@ -248,6 +248,8 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		return modelAddr(name), nil
 	case "dismiss_role_err":
 		return modelsScreen + "~" + modelsTabIssues, s.eng.ClearRoleErr(req.Target)
+	case "set_image_model":
+		return "", s.eng.SetImageModel(req.Params["value"])
 	case "save_image_mode":
 		if err := s.eng.SetImageMode(req.Params["value"]); err != nil {
 			return "", err

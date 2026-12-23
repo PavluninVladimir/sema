@@ -8,26 +8,38 @@ import (
 
 // Appointment — один экземпляр встречи. CalendarView раскрывает серии на стороне Exchange.
 type Appointment struct {
-	ID        idAttr    `xml:"ItemId"`
-	Subject   string    `xml:"Subject"`
-	Location  string    `xml:"Location"`
-	Start     time.Time `xml:"Start"`
-	End       time.Time `xml:"End"`
-	AllDay    bool      `xml:"IsAllDayEvent"`
-	Cancelled bool      `xml:"IsCancelled"`
-	Kind      string    `xml:"CalendarItemType"`
-	Response  string    `xml:"MyResponseType"`
-	UID       string    `xml:"UID"`
-	Meeting   bool      `xml:"IsMeeting"`
+	Organizer        string    `xml:"Organizer>Mailbox>Name"`
+	OrganizerAddress string    `xml:"Organizer>Mailbox>EmailAddress"`
+	ID               idAttr    `xml:"ItemId"`
+	Subject          string    `xml:"Subject"`
+	Location         string    `xml:"Location"`
+	Start            time.Time `xml:"Start"`
+	End              time.Time `xml:"End"`
+	AllDay           bool      `xml:"IsAllDayEvent"`
+	Cancelled        bool      `xml:"IsCancelled"`
+	Kind             string    `xml:"CalendarItemType"`
+	Response         string    `xml:"MyResponseType"`
+	UID              string    `xml:"UID"`
+	Meeting          bool      `xml:"IsMeeting"`
 }
 
 const appointmentShape = `<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>` +
 	`<t:FieldURI FieldURI="item:Subject"/><t:FieldURI FieldURI="calendar:Start"/><t:FieldURI FieldURI="calendar:End"/>` +
 	`<t:FieldURI FieldURI="calendar:Location"/><t:FieldURI FieldURI="calendar:IsAllDayEvent"/><t:FieldURI FieldURI="calendar:IsCancelled"/>` +
-	`<t:FieldURI FieldURI="calendar:CalendarItemType"/><t:FieldURI FieldURI="calendar:MyResponseType"/><t:FieldURI FieldURI="calendar:IsMeeting"/><t:FieldURI FieldURI="calendar:UID"/>` +
+	`<t:FieldURI FieldURI="calendar:CalendarItemType"/><t:FieldURI FieldURI="calendar:MyResponseType"/><t:FieldURI FieldURI="calendar:IsMeeting"/><t:FieldURI FieldURI="calendar:Organizer"/><t:FieldURI FieldURI="calendar:UID"/>` +
 	`</t:AdditionalProperties></m:ItemShape>`
 
 func (c *Client) Appointments(ctx context.Context, from, to time.Time) ([]Appointment, error) {
+	return c.calendarItems(ctx, from, to, false)
+}
+
+// CalendarUpdates includes explicit cancellation notices. Absence of a meeting
+// from a CalendarView is not evidence that the organizer has cancelled it.
+func (c *Client) CalendarUpdates(ctx context.Context, from, to time.Time) ([]Appointment, error) {
+	return c.calendarItems(ctx, from, to, true)
+}
+
+func (c *Client) calendarItems(ctx context.Context, from, to time.Time, includeCancelled bool) ([]Appointment, error) {
 	if !from.Before(to) || to.After(from.AddDate(1, 0, 0)) {
 		return nil, fmt.Errorf("проверьте границы календаря")
 	}
@@ -71,7 +83,7 @@ func (c *Client) Appointments(ctx context.Context, from, to time.Time) ([]Appoin
 			return read(mid, b)
 		}
 		for _, item := range m.RootFolder.Appointments {
-			if item.Cancelled {
+			if item.Cancelled && (!includeCancelled || !item.Meeting || item.ID.ID == "" || item.Start.IsZero() || item.End.Before(item.Start)) {
 				continue
 			}
 			if item.ID.ID == "" || item.Start.IsZero() || item.End.Before(item.Start) {

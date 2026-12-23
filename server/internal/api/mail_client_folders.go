@@ -274,11 +274,11 @@ func (s *Server) updateClientFolder(req actionRequest) (string, error) {
 	}
 	if req.desk && err == nil {
 		s.deskData.folders.expireAccount(pos.Account)
-		folder := pos.Folder
-		if req.Action != "mail_client_flag" {
-			folder = ""
+		if req.Action == "mail_client_flag" {
+			s.deskData.mail.appliedFlag(pos, operation)
+		} else {
+			s.deskData.mail.forget(pos.Account, "")
 		}
-		s.deskData.mail.forget(pos.Account, folder)
 	}
 	return next, err
 }

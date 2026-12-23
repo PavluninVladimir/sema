@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -121,6 +122,14 @@ func (s *Server) deskRefresh(req actionRequest) (string, error) {
 		return "", errUnhandled
 	}
 	switch req.Action {
+	case "desk_dismiss_cancellation":
+		e, _ := s.cachedAppointment(req.Target)
+		if e.InviteStatus != "Cancelled" || req.Params["version"] != meetingStamp(e) {
+			return "", fmt.Errorf("уведомление изменилось. Обновите календарь")
+		}
+		return req.Screen, s.eng.Store().SetSetting("desk.reply."+meetingStamp(e), "dismissed")
+	case "desk_invitation_reply":
+		return s.replyInvitation(req)
 	case "desk_calendar_move", "desk_calendar_color":
 		return s.deskChangeMeeting(req)
 	case "desk_mail_signature", "desk_mail_sync":

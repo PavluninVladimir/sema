@@ -52,6 +52,7 @@ func (s *Server) handleDeskAssist(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
+	deskOperation(r, q.Op)
 	a := s.deskAssist(ctx, q)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

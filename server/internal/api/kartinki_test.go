@@ -58,3 +58,49 @@ func TestDrawingByCommonPath(t *testing.T) {
 		t.Errorf("с ключом нет «Подобрать заново»: %+v", с)
 	}
 }
+
+func TestDeskImageSelection(t *testing.T) {
+	s, st := testServer(t)
+	drawing := func() Cell {
+		t.Helper()
+		d, err := s.buildScreenForPhone("settings:models", "", "", 0, false, false, deskLayout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range d.Components {
+			if b.ID == "roles-table" {
+				for _, r := range b.Children {
+					if r.ID == "image-model" {
+						return r.Cells[0]
+					}
+				}
+			}
+		}
+		t.Fatal("missing drawing row")
+		return Cell{}
+	}
+	if drawing().Action.Action != "$goto" {
+		t.Fatal("missing connection")
+	}
+	if err := s.eng.SetProviderKey(engine.FalProvider, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting("images.catalog", "[\"fal-ai/one\",\"fal-ai/two\",\"fal-ai/one\",\"../invalid\"]"); err != nil {
+		t.Fatal(err)
+	}
+	sel := drawing().Select
+	if sel == nil || len(sel.Options) != 3 || sel.Action.Action != "set_image_model" {
+		t.Fatal(sel)
+	}
+	for _, id := range []string{"fal-ai/two", "Автоматически"} {
+		if _, err := s.execute(actionRequest{Action: sel.Action.Action, Params: map[string]string{"value": id}, desk: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := drawing().Select.Value; got != id {
+			t.Fatal(got)
+		}
+	}
+	if err := s.eng.SetImageModel("https://example.org"); err == nil {
+		t.Fatal("unknown endpoint accepted")
+	}
+}

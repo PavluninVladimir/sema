@@ -179,6 +179,7 @@ type rawChange struct {
 }
 
 type rawItem struct {
+	ProposeNewTime    *struct{}       `xml:"ResponseObjects>ProposeNewTime"`
 	CalendarStart     time.Time       `xml:"Start"`
 	CalendarEnd       time.Time       `xml:"End"`
 	CalendarKind      string          `xml:"CalendarItemType"`

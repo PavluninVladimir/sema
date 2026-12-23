@@ -129,7 +129,11 @@ func (e *Engine) ModelCards() []ModelCard {
 
 	out := make([]ModelCard, 0, len(mine)+len(e.conf.LLM.Providers))
 	fromDB := map[string]bool{}
+	discovered := map[string]bool{}
 	for _, c := range mine {
+		if c.Type == "cli" && c.Model != c.BaseURL && !c.ClientMissing && !removed[c.Name] {
+			discovered[c.BaseURL] = true
+		}
 		fromDB[c.Name] = true
 	}
 	var fileNames []string
@@ -167,7 +171,16 @@ func (e *Engine) ModelCards() []ModelCard {
 			card.Problem = "нет ключа"
 		}
 		if c.Type == "cli" {
-			if c.ClientMissing {
+			// Older releases stored the CLI default as a model named after
+			// the client. It remains runnable for old assignments and is
+			// never a withdrawn catalog entry, even with a stale missing bit.
+			legacy := (c.BaseURL == "pi" || c.BaseURL == "codex") && c.Model == c.BaseURL
+			if legacy {
+				card.Gone = false
+				if !card.InRoles() && e.ActiveProvider() != c.Name && (c.ClientMissing || discovered[c.BaseURL]) {
+					continue
+				}
+			} else if c.ClientMissing {
 				card.Gone = true
 				if !card.InRoles() && e.ActiveProvider() != c.Name {
 					continue

@@ -5,7 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"regexp"
+
 	"strings"
 	"time"
 )
@@ -116,4 +120,61 @@ func clientModelIDs(client string, data []byte) []string {
 		}
 	}
 	return ids
+}
+
+// Pi loads explicit -e files even with --no-extensions. Only inspect the
+// user's global provider modules, never project files or paths from a model.
+// Invocation loads just the module of the selected provider.
+func piProviderArgs(args []string) []string {
+	provider := ""
+	listing := false
+	for i, a := range args {
+		if a == "--list-models" {
+			listing = true
+		}
+		if a == "--provider" && i+1 < len(args) {
+			provider = args[i+1]
+		}
+	}
+	if !listing && provider == "" {
+		return args
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return args
+	}
+	dir := filepath.Join(home, ".pi", "agent", "extensions")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return args
+	}
+	out := append([]string(nil), args...)
+	for _, entry := range entries {
+		name := entry.Name()
+		switch filepath.Ext(name) {
+		case ".ts", ".js", ".mjs":
+		default:
+			continue
+		}
+		id := strings.TrimSuffix(name, filepath.Ext(name))
+		if !clientID.MatchString(id) || !listing && id != provider || !entry.Type().IsRegular() {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		raw, err := io.ReadAll(io.LimitReader(f, (512<<10)+1))
+		f.Close()
+		if err != nil || len(raw) > 512<<10 || !bytes.Contains(raw, []byte(".registerProvider(")) {
+			continue
+		}
+		// Avoid loading a generic extension just because it mentions the API.
+		if !bytes.Contains(raw, []byte("\""+id+"\"")) && !bytes.Contains(raw, []byte("'"+id+"'")) {
+			continue
+		}
+		out = append(out, "-e", path)
+	}
+	return out
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"sort"
@@ -30,11 +31,59 @@ func (d *deskTimings) record(v deskTiming) {
 	d.next = (d.next + 1) % sampleSize
 	d.mu.Unlock()
 }
+
+// Only these fixed labels may enter the timing ring, never IDs or query text.
+type deskTimingKey struct{}
+
+func deskOperation(r *http.Request, op string) {
+	dst, _ := r.Context().Value(deskTimingKey{}).(*string)
+	if dst == nil {
+		return
+	}
+	title := map[string]string{
+		"add_cli_model":         "Обновление каталога клиента",
+		"sender_photo":          "Фото отправителя",
+		"sender_contact":        "Карточка отправителя",
+		"accounts":              "Ящики",
+		"exchange":              "Подключения Exchange",
+		"people":                "Поиск контактов",
+		"availability":          "Занятость",
+		"search":                "Поиск",
+		"plan":                  "План дня",
+		"reply":                 "Ответ",
+		"summary":               "Краткое содержание",
+		"check":                 "Проверка",
+		"draft":                 "Черновик",
+		"mail_client_flag":      "Пометка письма",
+		"mail_client_move":      "Перенос письма",
+		"desk_load_images":      "Изображения",
+		"desk_refresh_mail":     "Обновление почты",
+		"desk_calendar_move":    "Перенос встречи",
+		"desk_invitation_reply": "Ответ на приглашение",
+		"desk_calendar_color":   "Цвет встречи",
+		"desk_refresh_exchange": "Календарь Exchange",
+		"set_role_model":        "Основная модель",
+		"set_role_spare":        "Запасная модель",
+		"set_image_model":       "Модель рисования",
+		"mail_draft_save":       "Сохранение черновика",
+		"mail_draft_send":       "Отправка письма",
+	}[op]
+	if title != "" {
+		*dst = title
+	}
+}
 func (s *Server) timedAPI(path string, handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		defer func() { s.deskAPI.record(deskTiming{time.Now(), path, time.Since(start)}) }()
-		handler(w, r)
+		var label string
+		defer func() {
+			name := path
+			if label != "" {
+				name += " · " + label
+			}
+			s.deskAPI.record(deskTiming{time.Now(), name, time.Since(start)})
+		}()
+		handler(w, r.WithContext(context.WithValue(r.Context(), deskTimingKey{}, &label)))
 	}
 }
 func (d *deskTimings) summary(since time.Time) Component {
@@ -48,7 +97,12 @@ func (d *deskTimings) summary(since time.Time) Component {
 		}
 	}
 	table := Component{ID: "desk-api", Type: "table", Title: "Скорость API", Columns: []string{"Запрос", "Вызовы", "Медиана", "95-й процентиль", "Максимум"}}
-	for _, name := range []string{"/api/ui", "/api/action", "/api/desk/assist"} {
+	names := make([]string, 0, len(rows))
+	for key := range rows {
+		names = append(names, key)
+	}
+	sort.Strings(names)
+	for _, name := range names {
 		series := rows[name]
 		n := len(series)
 		if n == 0 {

@@ -51,15 +51,28 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 		}
 	}
 	for _, row := range settings {
-		if len(row.Selects) == 0 {
-			if row.ID == "image-model" {
-				row.Cells = []Cell{{Text: "fal.ai"}, {Text: "—"}, {Text: "—"}, {Text: "—"}}
-				if len(row.Actions) > 0 {
-					row.Children = []Component{{Type: "row", Subtitle: row.Subtitle, Caption: row.Caption, Actions: row.Actions}}
-					row.Actions = nil
+		if row.ID == "image-model" {
+			primary := Cell{Text: "Подключите fal.ai"}
+			if choices := s.eng.ImageChoices(); len(choices) > 0 {
+				model, _, pinned := s.eng.RememberedImageModel()
+				value := choices[0]
+				if pinned {
+					value = model.Endpoint
 				}
-				extra = append(extra, row)
+				primary = Cell{Select: &Select{Name: "value", Options: choices, Value: value, Action: Action{Action: "set_image_model"}}}
+			} else if len(row.Actions) > 0 {
+				primary = Cell{Action: row.Actions[0]}
 			}
+			row.Cells = []Cell{primary, {Text: "—"}, {Text: "—"}, {Text: "—"}}
+			if len(row.Actions) > 0 || len(row.Selects) > 0 {
+				row.Children = []Component{{Type: "row", Subtitle: "Автоматический подбор", Caption: row.Caption, Actions: row.Actions, Selects: row.Selects}}
+			}
+			row.Actions = nil
+			row.Selects = nil
+			extra = append(extra, row)
+			continue
+		}
+		if len(row.Selects) == 0 {
 			continue
 		}
 		sel := row.Selects[0]
@@ -91,6 +104,14 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 	}
 	doc.OptionSets["модели"] = text
 	doc.OptionSets["запасные"] = append([]string{"нет"}, text...)
+	// The provider default always needs a model. Individual roles can be cleared.
+	for i := range rows {
+		if len(rows[i].Cells) > 0 {
+			if sel := rows[i].Cells[0].Select; sel != nil && sel.Action.Action == "set_role_model" && sel.OptionsRef == "модели" {
+				sel.OptionsRef = "запасные"
+			}
+		}
+	}
 	return append(rows, extra...)
 }
 func speechOnly(id string) bool {

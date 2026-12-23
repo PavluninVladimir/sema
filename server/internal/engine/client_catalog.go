@@ -33,7 +33,7 @@ func (e *Engine) RefreshClientModels(ctx context.Context, cmd string) (int, erro
 		}
 		// Keep the old default runnable for existing assignments. Do not silently
 		// switch a role to the first model advertised by the client.
-		list[i].ClientMissing = !wanted[m.Model]
+		list[i].ClientMissing = m.Model != cmd && !wanted[m.Model]
 		delete(wanted, m.Model)
 	}
 	added := map[string]llm.Provider{}

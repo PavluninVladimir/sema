@@ -18,6 +18,7 @@ package api
 // ней больше нет.
 
 import (
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,6 +53,25 @@ func timeoutOptions(current int) []string {
 // rolesTab — «Роли».
 func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.ModelCard, roles []engine.Role) {
 	labels, label := s.modelLabels(cards)
+	if doc.desk {
+		// Different local servers can offer the same model. Keep the opaque
+		// model name as the value and show only the provider host, never its URL.
+		baseLabel := label
+		hosts := map[string]string{}
+		for _, c := range cards {
+			if c.Group == engine.GroupThisMachine && c.Type != "cli" {
+				if u, err := url.Parse(c.BaseURL); err == nil && u.Hostname() != "" {
+					hosts[c.Name] = u.Host
+				}
+			}
+		}
+		label = func(name string) string {
+			if host := hosts[name]; host != "" {
+				return name + " · API · " + host
+			}
+			return baseLabel(name)
+		}
+	}
 	// наборы вариантов отдаются один раз на документ, а не повторяются в каждой
 	// строке: девять ролей × два списка × полторы сотни моделей — это тысячи
 	// одинаковых строчек вариантов, больше трети всех узлов экрана

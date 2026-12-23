@@ -70,7 +70,11 @@ func (c *cliProvider) prepare(ctx context.Context, path, prompt string) (*exec.C
 	if err != nil {
 		return nil, nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, c.args...)
+	args := c.args
+	if c.command == "pi" {
+		args = piProviderArgs(args)
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(prompt)
 	cmd.Env = []string{"PATH=" + filepath.Dir(path) + string(os.PathListSeparator) + os.Getenv("PATH"), "NO_COLOR=1"}

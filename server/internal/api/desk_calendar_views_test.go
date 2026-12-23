@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -166,5 +167,128 @@ func TestDeskMeetingMaterials(t *testing.T) {
 		if _, ok := meetingWebURL(bad); ok {
 			t.Fatal(bad)
 		}
+	}
+}
+
+func TestDeskExtraColor(t *testing.T) {
+	s, _ := testServer(t)
+	req := actionRequest{desk: true, Action: "desk_save_colors", Target: "calendar:day~2026-12-23", Params: map[string]string{"new_color": "#abcdef", "new_name": "Архитектура"}}
+	if _, err := s.execute(req); err == nil {
+		t.Fatal("unknown color accepted")
+	}
+	req.Params["new_color"] = extraSwatches[0]
+	if _, err := s.execute(req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.execute(req); err == nil {
+		t.Fatal("replaced existing color")
+	}
+	if !s.hasMeetingColor(extraSwatches[0]) || s.deskColors()[6].description != "Архитектура" {
+		t.Fatal("lost custom topic")
+	}
+	req.Params = map[string]string{"purple": "Команда"}
+	if _, err := s.execute(req); err != nil || !s.hasMeetingColor(extraSwatches[0]) {
+		t.Fatal("lost named color", err)
+	}
+}
+
+func TestDeskInvitationFlow(t *testing.T) {
+	s, st := testServer(t)
+	var replies, reads atomic.Int32
+	start := time.Now().In(time.Local).AddDate(0, 0, 1).Truncate(time.Hour)
+	end := start.Add(time.Hour)
+	next := time.Date(start.Year(), start.Month(), start.Day()+2, 11, 30, 0, 0, time.Local)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		q := string(b)
+		switch {
+		case strings.Contains(q, "<m:GetItem>"):
+			reads.Add(1)
+			fmt.Fprintf(w, `<Envelope><Body><GetItemResponse><ResponseMessages><GetItemResponseMessage ResponseClass="Success"><Items><CalendarItem><ItemId Id="m1" ChangeKey="v1"/><MyResponseType>NoResponseReceived</MyResponseType><IsMeeting>true</IsMeeting><Start>%s</Start><End>%s</End><UID>abc</UID><ResponseObjects><ProposeNewTime/></ResponseObjects></CalendarItem></Items></GetItemResponseMessage></ResponseMessages></GetItemResponse></Body></Envelope>`, start.UTC().Format(time.RFC3339), end.UTC().Format(time.RFC3339))
+		case strings.Contains(q, "<m:CreateItem "):
+			replies.Add(1)
+			if !strings.Contains(q, "<t:DeclineItem>") || !strings.Contains(q, "<t:ProposedStart>"+next.UTC().Format(time.RFC3339)+"</t:ProposedStart>") {
+				t.Error("wrong time or response")
+			}
+			fmt.Fprint(w, `<Envelope><Body><CreateItemResponse><ResponseMessages><CreateItemResponseMessage ResponseClass="Success"><ResponseCode>NoError</ResponseCode></CreateItemResponseMessage></ResponseMessages></CreateItemResponse></Body></Envelope>`)
+		default:
+			t.Error("unexpected operation")
+		}
+	}))
+	defer srv.Close()
+	acc := &store.Account{Name: "Тест", Email: "a@example.org", Kind: store.AccountKindEWS, EWSURL: srv.URL + "/EWS/Exchange.asmx", EWSAuth: "basic", Login: "a@example.org", Password: "dummy"}
+	if err := st.SaveAccounts([]*store.Account{acc}); err != nil {
+		t.Fatal(err)
+	}
+	s.dropMenu()
+	k := deskMailboxKey(acc.Name, s.eng.DeskMailConfigs()[acc.Name])
+	k.from, k.to = meetingPeriod(s.calendarTime(), start)
+	ev := calendar.Event{ID: "ews-local", RemoteID: "m1", RemoteVersion: "v1", Calendar: "ews:" + acc.Name, Start: start, End: end, ExchangeMeeting: true, InviteStatus: "NoResponseReceived", InviteUID: "abc", InviteOrganizer: "Анна"}
+	cancel := ev
+	cancel.ID = "ews-cancel"
+	cancel.RemoteID = "gone"
+	cancel.InviteStatus = "Cancelled"
+	s.deskData.meetings.entries = map[deskSourceKey]*deskResult[calendar.Event]{k: {loaded: time.Now(), attempt: time.Now(), items: []calendar.Event{ev, cancel}}}
+	var nav Component
+	visible := s.deskExchange(&Document{}, start, end, nil, &nav)
+	if len(visible) != 1 || visible[0].ID != ev.ID || len(nav.Children) != 1 || nav.Children[0].Style != "cancelled" {
+		t.Fatal(visible, nav)
+	}
+	s.deskPlanner(&nav, "calendar:day", start.Format(time.DateOnly), start, end, start, visible, nil)
+	if len(nav.Children[1].Children[1].Children) != 1 || nav.Children[2].Children[0].Children[0].Detail != "Анна" {
+		t.Fatal(nav)
+	}
+	if _, err := s.execute(actionRequest{desk: true, Action: "desk_dismiss_cancellation", Target: cancel.ID, Params: map[string]string{"version": meetingStamp(cancel)}}); err != nil {
+		t.Fatal(err)
+	}
+	nav = Component{}
+	s.deskExchange(&Document{}, start, end, nil, &nav)
+	if len(nav.Children) != 0 {
+		t.Fatal("cancellation did not stay dismissed")
+	}
+	params := map[string]string{"version": meetingStamp(ev), "delivery": "send", "confirmed": "true", "answer": "Decline", "scope": "single", "start": next.Format("2006-01-02T15:04"), "end": next.Add(time.Hour).Format("2006-01-02T15:04")}
+	req := actionRequest{desk: true, ctx: context.Background(), Screen: "calendar:day", Action: "desk_invitation_reply", Target: ev.ID, Params: params}
+	for field, bad := range map[string]string{"confirmed": "false", "answer": "Accept", "scope": "series", "start": params["end"], "version": "stale", "delivery": "local"} {
+		save := params[field]
+		params[field] = bad
+		if _, err := s.execute(req); err == nil {
+			t.Fatal("accepted", field)
+		}
+		params[field] = save
+	}
+	if reads.Load() != 0 || replies.Load() != 0 {
+		t.Fatal("sent before confirmation")
+	}
+	if _, err := s.execute(req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.execute(req); err == nil || reads.Load() != 1 || replies.Load() != 1 {
+		t.Fatal("duplicate response", err, reads.Load(), replies.Load())
+	}
+
+	conf := s.eng.MailConf(acc.Name)
+	conf.Mode = store.ModeReadOnly
+	if err := s.eng.SaveMailConf(acc.Name, conf); err != nil {
+		t.Fatal(err)
+	}
+	k = deskMailboxKey(acc.Name, s.eng.DeskMailConfig(acc.Name))
+	k.from, k.to = meetingPeriod(s.calendarTime(), start)
+	s.deskData.meetings.entries = map[deskSourceKey]*deskResult[calendar.Event]{k: {loaded: time.Now(), attempt: time.Now(), items: []calendar.Event{ev}}}
+	if _, err := s.execute(req); err == nil {
+		t.Fatal("proposal from read-only account")
+	}
+	delete(params, "start")
+	delete(params, "end")
+	if _, err := s.execute(req); err == nil {
+		t.Fatal("reply from read-only account")
+	}
+	params["delivery"] = "local"
+	if _, err := s.execute(req); err != nil {
+		t.Fatal(err)
+	}
+	var row Component
+	s.invitationState(&row, ev, s.eng.MailboxReadOnly)
+	if row.Tint != "Decline" || row.Dot != "local" || reads.Load() != 1 || replies.Load() != 1 {
+		t.Fatal(row, reads.Load(), replies.Load())
 	}
 }

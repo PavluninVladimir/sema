@@ -52,7 +52,13 @@ func (s *Server) meetingData(scope deskSourceKey, start, end time.Time) deskResu
 		if current == nil || deskMailboxKey(key.name, current) != scope {
 			return nil, "Подключение изменилось."
 		}
-		if err := s.eng.Store().IndexMeetings(key.name, start, end, events); err != nil {
+		active := make([]calendar.Event, 0, len(events))
+		for _, event := range events {
+			if event.InviteStatus != "Cancelled" {
+				active = append(active, event)
+			}
+		}
+		if err := s.eng.Store().IndexMeetings(key.name, start, end, active); err != nil {
 			log.Print("Не удалось обновить локальный указатель встреч")
 		}
 		if err := s.eng.Store().SaveMeetingSnapshot(key.name, identity, start, end, time.Now(), events); err != nil {
@@ -95,6 +101,17 @@ func (s *Server) deskExchange(doc *Document, from, to time.Time, visible []calen
 			for _, event := range result.items {
 				if !seen[event.ID] && overlapsMeeting(event, from, to) {
 					seen[event.ID] = true
+					if event.InviteStatus == "Cancelled" {
+						if len(indicator) > 0 && s.eng.Store().Setting("desk.reply."+meetingStamp(event), "") != "dismissed" {
+							date := event.Start.Local().Format("02.01.2006 · 15:04")
+							if event.AllDay {
+								date = event.StartDate + " · Весь день"
+							}
+							card := Component{Type: "row", Style: "cancelled", ID: meetingStamp(event), Role: event.Calendar, Title: event.Title, Text: date, Detail: event.InviteOrganizer, Actions: []Action{{Action: "desk_dismiss_cancellation", Target: event.ID, Label: "Скрыть"}}}
+							indicator[0].Children = append(indicator[0].Children, card)
+						}
+						continue
+					}
 					visible = append(visible, event)
 				}
 			}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
 	"github.com/PavluninVladimir/sema/server/internal/store"
-	"slices"
 	"strings"
 	"time"
 )
@@ -108,7 +107,7 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 	}
 	if req.Action == "desk_calendar_color" {
 		color := p["color"]
-		if !slices.Contains([]string{"", "red", "gold", "green", "blue", "purple", "pink"}, color) {
+		if !s.hasMeetingColor(color) {
 			return "", fmt.Errorf("выберите цвет темы")
 		}
 		themes := s.meetingThemes()

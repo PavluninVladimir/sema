@@ -241,6 +241,13 @@ func (e *Engine) PickImageModel(ctx context.Context) (ImageModel, error) {
 		return ImageModel{}, fmt.Errorf("у моделей fal нет цены за картинку или мегапиксель — выбирать не из чего")
 	}
 	sort.SliceStable(variants, func(i, j int) bool { return variants[i].Price < variants[j].Price })
+	ids := make([]string, 0, len(variants))
+	for _, v := range variants {
+		ids = append(ids, v.Endpoint)
+	}
+	if raw, err := json.Marshal(ids); err == nil {
+		_ = e.store.SetSetting("images.catalog", string(raw))
+	}
 	cheap := variants[0]
 	cheap.Mode = mode
 	if raw, err := json.Marshal(cheap); err == nil {
@@ -500,4 +507,42 @@ func (e *Engine) ImageAddr(fileID int64) string {
 		}
 	}
 	return ""
+}
+
+// ImageChoices is local. Opening the picker must not trigger a catalog request.
+func (e *Engine) ImageChoices() []string {
+	if !e.FalReady() {
+		return nil
+	}
+	var ids []string
+	_ = json.Unmarshal([]byte(e.store.Setting("images.catalog", "")), &ids)
+	if len(ids) == 0 {
+		ids = strings.Split(e.store.Setting("images.prefer", preferList), ",")
+	}
+	current, _, _ := e.RememberedImageModel()
+	ids = append(ids, current.Endpoint)
+	unavailable := e.badModels()
+	out := []string{"Автоматически"}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || unavailable[id] || strings.HasPrefix(id, "/") || strings.Contains(id, "..") || strings.Contains(id, "//") || strings.IndexFunc(id, func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-", r))
+		}) >= 0 {
+			continue
+		}
+		unavailable[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+func (e *Engine) SetImageModel(id string) error {
+	for _, v := range e.ImageChoices() {
+		if v == id {
+			if id == "Автоматически" {
+				id = ""
+			}
+			return e.store.SetSetting("images.model", id)
+		}
+	}
+	return fmt.Errorf("подключите fal.ai и выберите модель из списка")
 }

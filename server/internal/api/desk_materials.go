@@ -2,12 +2,14 @@ package api
 
 import (
 	"fmt"
+	"golang.org/x/text/encoding/charmap"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
@@ -92,7 +94,7 @@ func addMeetingLinks(doc *Document, place, notes string, anchors []string) {
 		if join {
 			label = "Подключиться"
 		}
-		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: u.Host, Actions: []Action{{Action: "$open", Label: label, Target: raw}}})
+		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: meetingLinkLabel(u), Actions: []Action{{Action: "$open", Label: label, Target: raw}}})
 	}
 	for _, raw := range meetingURL.FindAllString(place, 8) {
 		add(trimWebAddress(raw), true)
@@ -132,6 +134,7 @@ func (s *Server) meetingMaterials(doc *Document, event calendar.Event) {
 			m.notes = mail.TextFromHTML(body.Text)
 			m.links = meetingAnchors(body.Text)
 		}
+		m.notes = repairMeetingText(m.notes)
 		if len(m.notes) > 65536 {
 			m.notes = strings.ToValidUTF8(m.notes[:65536], "") + "…"
 		}
@@ -212,4 +215,81 @@ func (s *Server) handleMeetingFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeClientAttachment(w, name, data)
+}
+
+// Repair only reversible runs with the characteristic KOI8-R rendering
+// of UTF-8 Cyrillic. Preserve valid text, URLs and punctuation verbatim.
+func repairMeetingText(text string) string {
+	// A single damaged letter is ambiguous by itself. Recover short words only
+	// alongside a longer, reversible run on the same line.
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if repaired := repairMeetingLine(line, 2); repaired != line {
+			lines[i] = repairMeetingLine(line, 1)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+func repairMeetingLine(text string, minimum int) string {
+	var out strings.Builder
+	start := 0
+	for i := 0; i < len(text); {
+		r, n := utf8.DecodeRuneInString(text[i:])
+		if r != 'п' && r != 'я' {
+			i += n
+			continue
+		}
+		j := i
+		graphic := false
+		for j < len(text) {
+			lead, width := utf8.DecodeRuneInString(text[j:])
+			if (lead != 'п' && lead != 'я') || j+width >= len(text) {
+				break
+			}
+			tail, w := utf8.DecodeRuneInString(text[j+width:])
+			b, valid := charmap.KOI8R.EncodeRune(tail)
+			if !valid || b < 0x80 || b > 0xbf {
+				break
+			}
+			graphic = graphic || tail >= 0x2500 && tail <= 0x25ff
+			j += width + w
+		}
+		if j == i {
+			i += n
+			continue
+		}
+		if graphic {
+			raw, err := charmap.KOI8R.NewEncoder().String(text[i:j])
+			if err == nil && utf8.ValidString(raw) && utf8.RuneCountInString(raw) >= minimum && strings.IndexFunc(raw, func(r rune) bool { return !unicode.Is(unicode.Cyrillic, r) }) < 0 {
+				out.WriteString(text[start:i])
+				out.WriteString(raw)
+				start = j
+			}
+		}
+		i = j
+	}
+	if start == 0 {
+		return text
+	}
+	out.WriteString(text[start:])
+	return out.String()
+}
+
+func meetingLinkLabel(u *url.URL) string {
+	// Do not display query strings, fragments or long invitation tokens.
+	var parts []string
+	for _, part := range strings.Split(u.EscapedPath(), "/") {
+		if part == "" {
+			continue
+		}
+		if len(part) > 30 || len(parts) >= 3 {
+			parts = append(parts, "…")
+			break
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return u.Host
+	}
+	return u.Host + "/" + strings.Join(parts, "/")
 }

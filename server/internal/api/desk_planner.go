@@ -76,6 +76,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 			item.Role = event.Calendar
 			item.Caption = compactMeetingPlace(event.Place)
 			item.ID = meetingStamp(event)
+			s.invitationState(item, event, readOnly)
 			item.Badge = themes[meetingTheme(event)]
 			if event.RecurringID != "" {
 				item.Subtitle = "series"
@@ -91,6 +92,14 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 	slices.SortFunc(schedule.Children, func(a, b Component) int { return strings.Compare(a.ID, b.ID) })
 	for _, color := range s.deskColors() {
 		nav.Props = append(nav.Props, Prop{Label: color.key, Value: color.description})
+	}
+	// Keep cancellation notices in the account sidebar, outside the agenda.
+	for i := range sources.Children {
+		for _, notice := range nav.Children {
+			if notice.Style == "cancelled" && notice.Role == sources.Children[i].ID {
+				sources.Children[i].Children = append(sources.Children[i].Children, notice)
+			}
+		}
 	}
 	nav.Children = []Component{mini, sources, schedule}
 }
