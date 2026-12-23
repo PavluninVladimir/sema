@@ -19,7 +19,7 @@ import (
 // Храним только текст, проверяемые адреса и дескрипторы. Файлы запрашиваем по нажатию.
 type meetingMaterial struct {
 	notes string
-	links []string
+	links []meetingAnchor
 	files []mail.DeskPart
 }
 
@@ -52,36 +52,91 @@ func trimWebAddress(s string) string {
 	}
 	return s
 }
-func meetingAnchors(body string) []string {
-	var links []string
+
+type meetingAnchor struct{ address, title string }
+
+func meetingAnchors(body string) []meetingAnchor {
+	var links []meetingAnchor
 	tok := html.NewTokenizer(strings.NewReader(body))
+	var address string
+	var title strings.Builder
+	finish := func() {
+		if address == "" {
+			return
+		}
+		label := strings.Join(strings.Fields(repairMeetingText(title.String())), " ")
+		if strings.Contains(label, "?") && strings.Contains(label, "=") || meetingURL.MatchString(label) || strings.Contains(label, "://") || strings.IndexFunc(label, func(r rune) bool { return unicode.Is(unicode.Cf, r) }) >= 0 {
+			label = ""
+		}
+		if chars := []rune(label); len(chars) > 96 {
+			label = string(chars[:95]) + "…"
+		}
+		links = append(links, meetingAnchor{address, label})
+		address = ""
+		title.Reset()
+	}
 	for len(links) < 32 {
-		kind := tok.Next()
-		if kind == html.ErrorToken {
-			break
-		}
-		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
-			continue
-		}
-		tag := tok.Token()
-		if tag.Data != "a" {
-			continue
-		}
-		for _, a := range tag.Attr {
-			if a.Key == "href" {
-				if _, ok := meetingWebURL(a.Val); ok {
-					links = append(links, a.Val)
+		switch tok.Next() {
+		case html.ErrorToken:
+			finish()
+			return links
+		case html.StartTagToken, html.SelfClosingTagToken:
+			tag := tok.Token()
+			if tag.Data == "br" && address != "" {
+				title.WriteByte(' ')
+			}
+			if tag.Data != "a" {
+				continue
+			}
+			finish()
+			for _, a := range tag.Attr {
+				if a.Key == "href" {
+					if _, ok := meetingWebURL(a.Val); ok && len(links) < 32 {
+						address = a.Val
+					}
+					break
 				}
-				break
+			}
+		case html.EndTagToken:
+			if tag, _ := tok.TagName(); string(tag) == "a" {
+				finish()
+			}
+		case html.TextToken:
+			if address != "" && title.Len() < 512 {
+				t := tok.Text()
+				title.Write(t[:min(len(t), 512-title.Len())])
 			}
 		}
 	}
 	return links
 }
 
-func addMeetingLinks(doc *Document, place, notes string, anchors []string) {
+func meetingLinkGroup(u *url.URL, place bool) string {
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	matches := func(domain string) bool { return host == domain || strings.HasSuffix(host, "."+domain) }
+	if place || matches("meet.google.com") || matches("teams.microsoft.com") || matches("teams.live.com") ||
+		matches("zoom.us") || matches("webex.com") || matches("mts-link.ru") || matches("telemost.yandex.ru") ||
+		strings.HasPrefix(host, "meet.") || strings.HasPrefix(host, "conference.") {
+		return "meeting-join"
+	}
+	if matches("vk.com") || matches("t.me") || matches("youtube.com") || matches("linkedin.com") || matches("ok.ru") ||
+		matches("instagram.com") || matches("facebook.com") || matches("rutube.ru") {
+		return "meeting-extra"
+	}
+	return "meeting-material"
+}
+
+func addMeetingLinks(doc *Document, place, notes string, anchors []meetingAnchor) {
+	// Название даёт письмо, адрес и узел назначения берём только из проверенной ссылки.
+	titles := map[string]string{}
+	for _, a := range anchors {
+		if titles[a.address] == "" {
+			titles[a.address] = a.title
+		}
+	}
 	seen := map[string]bool{}
-	add := func(raw string, join bool) {
+	groups := map[string][]Component{}
+	add := func(raw string, place bool) {
 		if len(seen) >= 32 || seen[raw] {
 			return
 		}
@@ -90,20 +145,24 @@ func addMeetingLinks(doc *Document, place, notes string, anchors []string) {
 			return
 		}
 		seen[raw] = true
+		group := meetingLinkGroup(u, place)
 		label := "Открыть ссылку"
-		if join {
+		if group == "meeting-join" {
 			label = "Подключиться"
 		}
-		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: meetingLinkLabel(u), Actions: []Action{{Action: "$open", Label: label, Target: raw}}})
+		groups[group] = append(groups[group], Component{Type: "row", Style: group, Title: titles[raw], Subtitle: meetingLinkLabel(u), Actions: []Action{{Action: "$open", Label: label, Target: raw}}})
 	}
 	for _, raw := range meetingURL.FindAllString(place, 8) {
 		add(trimWebAddress(raw), true)
 	}
-	for _, raw := range anchors {
-		add(raw, false)
+	for _, a := range anchors {
+		add(a.address, false)
 	}
 	for _, raw := range meetingURL.FindAllString(notes, 32) {
 		add(trimWebAddress(raw), false)
+	}
+	for _, group := range []string{"meeting-join", "meeting-material", "meeting-extra"} {
+		doc.Components = append(doc.Components, groups[group]...)
 	}
 }
 
