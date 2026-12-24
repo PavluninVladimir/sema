@@ -19,10 +19,11 @@ import (
 
 // В кеше открытой встречи храним участников, текст, ссылки и дескрипторы. Файлы запрашиваем по нажатию.
 type meetingMaterial struct {
-	guests []ews.MeetingGuest
-	notes  string
-	links  []meetingAnchor
-	files  []mail.DeskPart
+	proposalIssue string
+	guests        []ews.MeetingGuest
+	notes         string
+	links         []meetingAnchor
+	files         []mail.DeskPart
 }
 
 var meetingURL = regexp.MustCompile(`(?i)https?://[^\s<>"«»]+`)
@@ -220,7 +221,7 @@ func (s *Server) meetingMaterials(doc *Document, event calendar.Event) {
 		if err != nil {
 			return nil, "Не удалось получить описание и файлы встречи из Exchange."
 		}
-		m := meetingMaterial{notes: body.Text, guests: body.Guests}
+		m := meetingMaterial{notes: body.Text, guests: body.Guests, proposalIssue: body.ProposalIssue}
 		if strings.EqualFold(body.Type, "HTML") {
 			m.notes = mail.TextFromHTML(body.Text)
 			m.links = meetingAnchors(body.Text)
@@ -246,6 +247,9 @@ func (s *Server) meetingMaterials(doc *Document, event calendar.Event) {
 		m = result.items[0]
 	}
 	addMeetingLinks(doc, event.Place, m.notes, m.links)
+	if invitationStatus(event) && m.proposalIssue != "" {
+		doc.Components = append(doc.Components, Component{Type: "row", Style: "meeting-proposal-unavailable", Caption: m.proposalIssue})
+	}
 	if len(m.guests) > 0 {
 		user := strings.TrimPrefix(event.Calendar, "ews:")
 		if ews.SMTPAddress(key.login) {

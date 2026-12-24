@@ -179,6 +179,8 @@ type rawChange struct {
 }
 
 type rawItem struct {
+	AllowNewTimeProposal *bool `xml:"AllowNewTimeProposal"`
+
 	Organizer         mailboxList     `xml:"Organizer"`
 	Required          []mailboxList   `xml:"RequiredAttendees>Attendee"`
 	Optional          []mailboxList   `xml:"OptionalAttendees>Attendee"`

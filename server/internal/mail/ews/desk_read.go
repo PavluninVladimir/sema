@@ -13,9 +13,10 @@ type MeetingGuest struct {
 
 // The roster is fetched with a calendar item only. Files are opt-in.
 type DeskBody struct {
-	Guests []MeetingGuest `xml:"-" json:"-"`
-	Type   string         `xml:"BodyType,attr"`
-	Text   string         `xml:",chardata"`
+	ProposalIssue string         `xml:"-" json:"-"`
+	Guests        []MeetingGuest `xml:"-" json:"-"`
+	Type          string         `xml:"BodyType,attr"`
+	Text          string         `xml:",chardata"`
 }
 type DeskFile struct {
 	ID       idAttr `xml:"AttachmentId"`
@@ -42,10 +43,20 @@ func (c *Client) deskReadItem(ctx context.Context, id string, appointment bool) 
 	var env envelope
 	extra := ""
 	if appointment {
-		extra = `<t:FieldURI FieldURI="calendar:Organizer"/><t:FieldURI FieldURI="calendar:RequiredAttendees"/><t:FieldURI FieldURI="calendar:OptionalAttendees"/>`
+		extra = proposalFields + `<t:FieldURI FieldURI="calendar:Organizer"/><t:FieldURI FieldURI="calendar:RequiredAttendees"/><t:FieldURI FieldURI="calendar:OptionalAttendees"/>`
 	}
 	q := `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Best</t:BodyType><t:AdditionalProperties><t:FieldURI FieldURI="item:Body"/><t:FieldURI FieldURI="item:Attachments"/>` + extra + `</t:AdditionalProperties></m:ItemShape><m:ItemIds>` + itemIDsXML([]string{id}) + `</m:ItemIds></m:GetItem>`
-	if err := c.call(ctx, q, &env); err != nil {
+	reader := c
+	if appointment {
+		reader = c.proposalClient()
+	}
+	err := reader.call(ctx, q, &env)
+	if appointment && (IsCode(err, "ErrorInvalidServerVersion") || IsCode(err, "ErrorInvalidSchemaVersionForMailboxVersion")) {
+		// Только чтение описания на старом сервере. Отправка не повторяется.
+		env = envelope{}
+		err = c.call(ctx, strings.Replace(q, proposalFields, "", 1), &env)
+	}
+	if err != nil {
 		return DeskBody{}, nil, err
 	}
 	for _, m := range env.Body.Resp.Messages.List {
@@ -54,6 +65,7 @@ func (c *Client) deskReadItem(ctx context.Context, id string, appointment bool) 
 		}
 		for _, it := range m.Items.List {
 			if appointment && it.ID.ID == id && it.XMLName.Local == "CalendarItem" {
+				it.Body.ProposalIssue = it.proposalIssue()
 				it.Organizer.Response = "Organizer"
 				for _, list := range [][]mailboxList{{it.Organizer}, it.Required, it.Optional} {
 					for _, guest := range list {

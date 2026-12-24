@@ -22,6 +22,8 @@ func TestInvitationReply(t *testing.T) {
 		{"series", "Accept", "AcceptItem", false, false, false, false, true, 1},
 		{"tentative", "Tentative", "TentativelyAcceptItem", true, true, false, false, false, 1},
 		{"decline", "Decline", "DeclineItem", true, true, false, false, false, 1},
+		{"unavailable", "Decline", "", true, false, false, false, false, 0},
+		{"lost-proposal", "Decline", "DeclineItem", true, true, false, true, false, 1},
 		{"forbidden", "Decline", "", true, false, false, false, false, 0},
 		{"moved", "Decline", "", false, false, true, false, false, 0},
 		{"unconfirmed", "Decline", "DeclineItem", false, false, false, true, false, 1},
@@ -32,6 +34,9 @@ func TestInvitationReply(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				b, _ := io.ReadAll(r.Body)
 				q := string(b)
+				if strings.Contains(q, `Version="Exchange2013_SP1"`) != test.proposal {
+					t.Error("unexpected EWS schema")
+				}
 				fmt.Fprint(w, "<Envelope><Body>")
 				if strings.Contains(q, "<m:GetItem>") {
 					id, version, kind := "selected", "v1", "Occurrence"
@@ -45,7 +50,10 @@ func TestInvitationReply(t *testing.T) {
 					if test.permit {
 						resp = "<ResponseObjects><ProposeNewTime/></ResponseObjects>"
 					}
-					if test.proposal && !strings.Contains(q, "item:ResponseObjects") {
+					if test.name == "forbidden" {
+						resp = "<AllowNewTimeProposal>false</AllowNewTimeProposal><ResponseObjects><ProposeNewTime/></ResponseObjects>"
+					}
+					if test.proposal && (!strings.Contains(q, "item:ResponseObjects") || !strings.Contains(q, "calendar:AllowNewTimeProposal")) {
 						t.Error("permissions not requested")
 					}
 					fmt.Fprintf(w, `<GetItemResponse><ResponseMessages><GetItemResponseMessage ResponseClass="Success"><ResponseCode>NoError</ResponseCode><Items><CalendarItem><ItemId Id="%s" ChangeKey="%s"/><Start>2026-12-22T09:00:00Z</Start><End>2026-12-22T10:00:00Z</End><MyResponseType>%s</MyResponseType><IsMeeting>true</IsMeeting><UID>abc</UID><CalendarItemType>%s</CalendarItemType>%s</CalendarItem></Items></GetItemResponseMessage></ResponseMessages></GetItemResponse>`, id, version, "NoResponseReceived", kind, resp)
@@ -78,6 +86,12 @@ func TestInvitationReply(t *testing.T) {
 				req.ProposedEnd = st.Add(3 * time.Hour)
 			}
 			err = c.ReplyInvitation(context.Background(), req)
+			if c.cfg.Version != DefaultVersion {
+				t.Error("changed shared client")
+			}
+			if test.proposal && !test.permit && (err == nil || strings.Contains(err.Error(), "Организатор") != (test.name == "forbidden")) {
+				t.Errorf("wrong reason: %v", err)
+			}
 			if int(writes.Load()) != test.writes || (err == nil) != (test.writes == 1 && !test.lost) {
 				t.Fatal(err, writes.Load())
 			}

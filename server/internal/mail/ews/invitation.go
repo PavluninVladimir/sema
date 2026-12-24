@@ -14,6 +14,30 @@ type InvitationReply struct {
 	Series                             bool
 }
 
+// Exchange добавил ProposeNewTime в схему 2013 SP1. Общий клиент
+// и запросы к почте продолжают использовать свою версию.
+const proposalFields = `<t:FieldURI FieldURI="item:ResponseObjects"/><t:FieldURI FieldURI="calendar:AllowNewTimeProposal"/>`
+
+func (c *Client) proposalClient() *Client {
+	switch c.cfg.Version {
+	case "Exchange2007_SP1", "Exchange2010", "Exchange2010_SP1", "Exchange2010_SP2", DefaultVersion:
+		scoped := *c
+		scoped.cfg.Version = "Exchange2013_SP1"
+		return &scoped
+	}
+	return c
+}
+
+func (r rawItem) proposalIssue() string {
+	if r.AllowNewTimeProposal != nil && !*r.AllowNewTimeProposal {
+		return "Организатор запретил предлагать другое время."
+	}
+	if r.ProposeNewTime == nil {
+		return "Exchange не разрешил предложить другое время для этой встречи."
+	}
+	return ""
+}
+
 // Reply to the item whose change key the user saw. Never retry CreateItem:
 // when the response is lost, the organizer may already have the reply.
 func (c *Client) ReplyInvitation(ctx context.Context, q InvitationReply) error {
@@ -28,11 +52,15 @@ func (c *Client) ReplyInvitation(ctx context.Context, q InvitationReply) error {
 	changed := fmt.Errorf("приглашение изменилось. Ответ не отправлен. Обновите календарь")
 	shape := appointmentShape
 	if proposing {
-		shape = strings.Replace(shape, "</t:AdditionalProperties>", "<t:FieldURI FieldURI=\"item:ResponseObjects\"/></t:AdditionalProperties>", 1)
+		c = c.proposalClient()
+		shape = strings.Replace(shape, "</t:AdditionalProperties>", proposalFields+"</t:AdditionalProperties>", 1)
 	}
 	get := func(ref string) (rawItem, error) {
 		var env envelope
 		if err := c.call(ctx, "<m:GetItem>"+shape+"<m:ItemIds>"+ref+"</m:ItemIds></m:GetItem>", &env); err != nil {
+			if proposing && (IsCode(err, "ErrorInvalidServerVersion") || IsCode(err, "ErrorInvalidSchemaVersionForMailboxVersion")) {
+				return rawItem{}, fmt.Errorf("Версия Exchange не поддерживает предложение времени. Ответ не отправлен")
+			}
 			return rawItem{}, err
 		}
 		rows := env.Body.Resp.Messages.List
@@ -66,8 +94,8 @@ func (c *Client) ReplyInvitation(ctx context.Context, q InvitationReply) error {
 	}
 	var proposal string
 	if proposing {
-		if r.ProposeNewTime == nil {
-			return fmt.Errorf("организатор не разрешил предложить другое время. Ответ не отправлен")
+		if issue := r.proposalIssue(); issue != "" {
+			return fmt.Errorf("%s Ответ не отправлен", issue)
 		}
 		proposal = "<t:ProposedStart>" + q.ProposedStart.UTC().Format(time.RFC3339) + "</t:ProposedStart><t:ProposedEnd>" + q.ProposedEnd.UTC().Format(time.RFC3339) + "</t:ProposedEnd>"
 	}
