@@ -130,7 +130,7 @@ func (s *Server) deskRefresh(req actionRequest) (string, error) {
 		return req.Screen, s.eng.Store().SetSetting("desk.reply."+meetingStamp(e), "dismissed")
 	case "desk_invitation_reply":
 		return s.replyInvitation(req)
-	case "desk_calendar_move", "desk_calendar_color":
+	case "desk_calendar_move", "desk_calendar_color", "desk_calendar_delete":
 		return s.deskChangeMeeting(req)
 	case "desk_mail_signature", "desk_mail_sync":
 		return s.saveDeskMailPreferences(req)

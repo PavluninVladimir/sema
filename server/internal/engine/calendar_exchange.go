@@ -115,3 +115,21 @@ func (e *Engine) ReplyExchange(ctx context.Context, event calendar.Event, respon
 		return c.ReplyInvitation(ctx, ews.InvitationReply{ProposedStart: proposedStart, ProposedEnd: proposedEnd, ID: event.RemoteID, Version: event.RemoteVersion, UID: event.InviteUID, Previous: event.InviteStatus, Answer: response, Series: series, Start: event.Start, End: event.End})
 	})
 }
+
+func (e *Engine) DeleteExchangeAppointment(ctx context.Context, event calendar.Event) error {
+	name, ok := strings.CutPrefix(event.Calendar, "ews:")
+	if !ok || name == "" || event.InviteStatus == "Cancelled" {
+		return fmt.Errorf("удаление недоступно")
+	}
+	if _, err := e.mailClientAccount(name, true); err != nil {
+		return err
+	}
+	kind := event.RecurringID
+	if kind == "" {
+		kind = "Single"
+	}
+	return e.deskExchange(name, func(_ context.Context, c *ews.Client) error {
+		return c.DeleteAppointment(ctx, ews.DeleteAppointmentRequest{ID: event.RemoteID, Version: event.RemoteVersion, UID: event.InviteUID, Kind: kind, Response: event.InviteStatus,
+			Start: event.Start, End: event.End, AllDay: event.AllDay, Meeting: event.ExchangeMeeting, Organizer: event.ExchangeOrganizer})
+	})
+}

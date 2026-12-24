@@ -105,6 +105,9 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 	if e.ID == "" || p["version"] != meetingStamp(e) {
 		return "", fmt.Errorf("встреча изменилась. Обновите календарь")
 	}
+	if req.Action == "desk_calendar_delete" {
+		return s.deleteDeskEvent(req, e)
+	}
 	if req.Action == "desk_calendar_color" {
 		color := p["color"]
 		if !s.hasMeetingColor(color) {

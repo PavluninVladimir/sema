@@ -58,6 +58,7 @@ func deskOperation(r *http.Request, op string) {
 		"mail_client_move":      "Перенос письма",
 		"desk_load_images":      "Изображения",
 		"desk_refresh_mail":     "Обновление почты",
+		"desk_calendar_delete":  "Удаление события",
 		"desk_calendar_move":    "Перенос встречи",
 		"desk_invitation_reply": "Ответ на приглашение",
 		"desk_calendar_color":   "Цвет встречи",

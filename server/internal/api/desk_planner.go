@@ -42,7 +42,9 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 		}
 	}
 	sources := Component{Type: "section", Style: "calendar-sources", Title: "Мои календари", Children: []Component{{Type: "row", ID: "local", Title: localCalendarLabel}}}
+	writable := make(map[string]bool, len(calendars))
 	for _, col := range calendars {
+		writable[col.Key()] = col.Writable
 		sources.Children = append(sources.Children, Component{Type: "row", ID: col.Key(), Title: col.Title, Caption: col.Account})
 	}
 	accounts := s.eng.DeskMailConfigs()
@@ -76,6 +78,9 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 			item.Role = event.Calendar
 			item.Caption = compactMeetingPlace(event.Place)
 			item.ID = meetingStamp(event)
+			if action, ok := deskDeleteAction(event, readOnly, writable[event.Calendar]); ok {
+				item.Menu = append(item.Menu, action)
+			}
 			s.invitationState(item, event, readOnly)
 			item.Badge = themes[meetingTheme(event)]
 			if event.RecurringID != "" {

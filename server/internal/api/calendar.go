@@ -414,6 +414,27 @@ func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 	}
 }
 
+func (s *Server) deleteCalendarEvent(req actionRequest, event calendar.Event) error {
+	if event.RemoteID != "" {
+		col, err := s.googleCalendarCollection(event.Calendar)
+		if err != nil {
+			return err
+		}
+		provider, err := s.googleCalendar(col.Account)
+		if err != nil {
+			return err
+		}
+		if err := provider.Remove(req.ctx, col, event, len(event.Attendees) > 0); err != nil {
+			return err
+		}
+	}
+	if err := s.eng.Store().DeleteCalendarEvent(event.ID, event.Revision); err != nil {
+		return err
+	}
+	s.eng.CloseNotification("calendar:"+event.ID, store.NotifyDone, "календарь")
+	return nil
+}
+
 func (s *Server) calendarActions(req actionRequest) (string, error) {
 	if strings.HasPrefix(req.Action, "calendar_google_") {
 		return s.googleCalendarActions(req)
@@ -455,23 +476,9 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 		return "", store.ErrCalendarRevision
 	}
 	if req.Action == "calendar_delete" {
-		if event.RemoteID != "" {
-			col, err := s.googleCalendarCollection(event.Calendar)
-			if err != nil {
-				return "", err
-			}
-			provider, err := s.googleCalendar(col.Account)
-			if err != nil {
-				return "", err
-			}
-			if err := provider.Remove(req.ctx, col, event, len(event.Attendees) > 0); err != nil {
-				return "", err
-			}
-		}
-		if err := s.eng.Store().DeleteCalendarEvent(id, revision); err != nil {
+		if err := s.deleteCalendarEvent(req, event); err != nil {
 			return "", err
 		}
-		s.eng.CloseNotification("calendar:"+id, store.NotifyDone, "календарь")
 		return calendarScreen, nil
 	}
 	if revision == 0 && req.Params["collection"] != "" {

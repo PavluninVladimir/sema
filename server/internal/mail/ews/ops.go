@@ -189,6 +189,7 @@ type rawItem struct {
 	CalendarEnd       time.Time       `xml:"End"`
 	CalendarKind      string          `xml:"CalendarItemType"`
 	CalendarResponse  string          `xml:"MyResponseType"`
+	CalendarAllDay    bool            `xml:"IsAllDayEvent"`
 	CalendarMeeting   bool            `xml:"IsMeeting"`
 	CalendarCancelled bool            `xml:"IsCancelled"`
 	CalendarUID       string          `xml:"UID"`
