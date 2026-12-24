@@ -13,14 +13,16 @@ import (
 
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
+	"github.com/PavluninVladimir/sema/server/internal/mail/ews"
 	"golang.org/x/net/html"
 )
 
-// Храним только текст, проверяемые адреса и дескрипторы. Файлы запрашиваем по нажатию.
+// В кеше открытой встречи храним участников, текст, ссылки и дескрипторы. Файлы запрашиваем по нажатию.
 type meetingMaterial struct {
-	notes string
-	links []meetingAnchor
-	files []mail.DeskPart
+	guests []ews.MeetingGuest
+	notes  string
+	links  []meetingAnchor
+	files  []mail.DeskPart
 }
 
 var meetingURL = regexp.MustCompile(`(?i)https?://[^\s<>"«»]+`)
@@ -177,6 +179,36 @@ func (s *Server) meetingMaterialKey(e calendar.Event) (deskSourceKey, bool) {
 	k.interval = 5 * time.Minute
 	return k, true
 }
+
+// Only the selected document carries the roster. Do not copy it to every grid cell.
+func meetingRoster(guests []ews.MeetingGuest, user string, event calendar.Event) []Component {
+	seen := map[string]bool{}
+	var rows []Component
+	for _, g := range guests {
+		addr := strings.ToLower(g.Address)
+		if addr != "" && seen[addr] {
+			continue
+		}
+		seen[addr] = true
+		label := g.Name
+		if label == "" {
+			label = g.Address
+		}
+		if label == "" {
+			label = "Участник без имени"
+		}
+		role := ""
+		if (addr != "" && strings.EqualFold(addr, user)) || (g.Response == "Organizer" && event.ExchangeOrganizer) {
+			role = "self"
+			if g.Response != "Organizer" && event.InviteStatus != "" {
+				g.Response = event.InviteStatus
+			}
+		}
+		rows = append(rows, Component{Type: "row", Title: label, Subtitle: g.Address, Role: role, Tint: g.Response})
+	}
+	return rows
+}
+
 func (s *Server) meetingMaterials(doc *Document, event calendar.Event) {
 	key, ok := s.meetingMaterialKey(event)
 	if !ok {
@@ -188,7 +220,7 @@ func (s *Server) meetingMaterials(doc *Document, event calendar.Event) {
 		if err != nil {
 			return nil, "Не удалось получить описание и файлы встречи из Exchange."
 		}
-		m := meetingMaterial{notes: body.Text}
+		m := meetingMaterial{notes: body.Text, guests: body.Guests}
 		if strings.EqualFold(body.Type, "HTML") {
 			m.notes = mail.TextFromHTML(body.Text)
 			m.links = meetingAnchors(body.Text)
@@ -214,9 +246,24 @@ func (s *Server) meetingMaterials(doc *Document, event calendar.Event) {
 		m = result.items[0]
 	}
 	addMeetingLinks(doc, event.Place, m.notes, m.links)
-	if result.problem != "" {
-		doc.Components = append(doc.Components, Component{Type: "row", Caption: result.problem})
-	} else if result.loading && len(result.items) == 0 {
+	if len(m.guests) > 0 {
+		user := strings.TrimPrefix(event.Calendar, "ews:")
+		if ews.SMTPAddress(key.login) {
+			user = key.login
+		}
+		doc.Components = append(doc.Components, Component{Type: "section", Style: "meeting-guests", Title: "Участники", Children: meetingRoster(m.guests, user, event)})
+	}
+	if result.problem != "" && !result.loading {
+		// A new explicit opening can retry a failed lookup. Keep successful
+		// entries (including attachment descriptors) and in-flight loads intact.
+		cache := &s.deskData.materials
+		cache.mu.Lock()
+		if entry := cache.entries[key]; entry != nil && !entry.loading && entry.attempt == result.attempt && entry.problem != "" {
+			entry.attempt = time.Time{}
+		}
+		cache.mu.Unlock()
+		doc.Components = append(doc.Components, Component{Type: "row", Style: "meeting-error", Caption: result.problem})
+	} else if result.loading && (len(result.items) == 0 || result.problem != "") {
 		doc.Components = append(doc.Components, Component{Type: "row", Style: "meeting-loading", Caption: "Загружаем описание и вложения…"})
 	}
 	if len(m.files) > 0 {

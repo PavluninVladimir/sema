@@ -7,10 +7,15 @@ import (
 	"strings"
 )
 
-// Read just the body and file descriptors. File content is opt-in.
+type MeetingGuest struct {
+	Name, Address, Response string
+}
+
+// The roster is fetched with a calendar item only. Files are opt-in.
 type DeskBody struct {
-	Type string `xml:"BodyType,attr"`
-	Text string `xml:",chardata"`
+	Guests []MeetingGuest `xml:"-" json:"-"`
+	Type   string         `xml:"BodyType,attr"`
+	Text   string         `xml:",chardata"`
 }
 type DeskFile struct {
 	ID       idAttr `xml:"AttachmentId"`
@@ -35,7 +40,11 @@ func (c *Client) DeskAppointment(ctx context.Context, id string) (DeskBody, []De
 }
 func (c *Client) deskReadItem(ctx context.Context, id string, appointment bool) (DeskBody, []DeskFile, error) {
 	var env envelope
-	q := `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Best</t:BodyType><t:AdditionalProperties><t:FieldURI FieldURI="item:Body"/><t:FieldURI FieldURI="item:Attachments"/></t:AdditionalProperties></m:ItemShape><m:ItemIds>` + itemIDsXML([]string{id}) + `</m:ItemIds></m:GetItem>`
+	extra := ""
+	if appointment {
+		extra = `<t:FieldURI FieldURI="calendar:Organizer"/><t:FieldURI FieldURI="calendar:RequiredAttendees"/><t:FieldURI FieldURI="calendar:OptionalAttendees"/>`
+	}
+	q := `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Best</t:BodyType><t:AdditionalProperties><t:FieldURI FieldURI="item:Body"/><t:FieldURI FieldURI="item:Attachments"/>` + extra + `</t:AdditionalProperties></m:ItemShape><m:ItemIds>` + itemIDsXML([]string{id}) + `</m:ItemIds></m:GetItem>`
 	if err := c.call(ctx, q, &env); err != nil {
 		return DeskBody{}, nil, err
 	}
@@ -45,6 +54,18 @@ func (c *Client) deskReadItem(ctx context.Context, id string, appointment bool) 
 		}
 		for _, it := range m.Items.List {
 			if appointment && it.ID.ID == id && it.XMLName.Local == "CalendarItem" {
+				it.Organizer.Response = "Organizer"
+				for _, list := range [][]mailboxList{{it.Organizer}, it.Required, it.Optional} {
+					for _, guest := range list {
+						for _, a := range guest.List {
+							addr := strings.TrimSpace(a.Email)
+							if (a.Routing != "" && a.Routing != "SMTP") || !SMTPAddress(addr) {
+								addr = ""
+							}
+							it.Body.Guests = append(it.Body.Guests, MeetingGuest{strings.TrimSpace(a.Name), addr, guest.Response})
+						}
+					}
+				}
 				return it.Body, it.Attachments.Files, nil
 			}
 			if !appointment && it.ID.ID == id && len(it.Attachments.Other) == 0 {

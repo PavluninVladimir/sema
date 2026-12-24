@@ -219,7 +219,8 @@ type rawItem struct {
 }
 
 type mailboxList struct {
-	List []struct {
+	Response string `xml:"ResponseType"`
+	List     []struct {
 		Name    string `xml:"Name"`
 		Email   string `xml:"EmailAddress"`
 		Routing string `xml:"RoutingType"`

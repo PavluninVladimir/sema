@@ -175,6 +175,6 @@ func (s *Server) deskAppointment(doc *Document, id string) {
 		doc.Subheading += " · время можно изменить в сетке календаря"
 	}
 	doc.Components[0] = backCrumb("calendar:day~"+eventDay(found).Format(time.DateOnly), "Календарь", "Встреча")
-	doc.Components = append(doc.Components, Component{Type: "row", Subtitle: dayTitle(eventDay(found)), Caption: eventSpan(found), Meta: compactMeetingPlace(found.Place)})
+	doc.Components = append(doc.Components, Component{Type: "row", Style: "meeting-time", Subtitle: dayTitle(eventDay(found)), Caption: eventSpan(found), Meta: compactMeetingPlace(found.Place)})
 	s.meetingMaterials(doc, found)
 }
