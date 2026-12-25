@@ -47,7 +47,7 @@ func (s *Server) deskSyncForm(doc *Document, name string, c *store.MailConf) {
 	doc.Components = append(doc.Components, Component{Type: "row", Subtitle: "Обновление почты", Caption: status})
 	doc.Components = append(doc.Components, Component{Type: "form", ID: "mail-sync-" + name, Style: formRows,
 		Fields: []Field{
-			{Type: "picker", Name: "mode", Label: "Получать письма", Value: mode, Options: []string{"auto", "timer"}, OptionLabels: []string{"В реальном времени", "По расписанию"}, Hint: "Если ящик не поддерживает мгновенную доставку, действует интервал ниже."},
+			{Type: "picker", Name: "mode", Label: "Получать письма", Value: mode, Options: []string{"auto", "timer"}, OptionLabels: []string{"В реальном времени", "По расписанию"}, Hint: "В реальном времени Desk поддерживает соединение с ящиком. Если связь прервётся, Desk подключится снова."},
 			{Type: "picker", Name: "minutes", Label: "Интервал проверки", Value: strconv.Itoa(syncMinutes(c)), Options: deskIntervals, OptionLabels: []string{"1 минута", "2 минуты", "5 минут", "10 минут", "15 минут", "30 минут", "1 час"}}},
 		Submit: &Action{Action: "desk_mail_sync", Target: name, Label: "Сохранить"}})
 }
@@ -62,11 +62,18 @@ func (s *Server) saveDeskMailPreferences(req actionRequest) (string, error) {
 		return req.Screen, s.saveDeskSignatures(req.Target, req.Params["book"])
 	case "desk_mail_sync":
 		mode, m := req.Params["mode"], req.Params["minutes"]
-		if (mode != "auto" && mode != "timer") || !slices.Contains(deskIntervals, m) {
-			return "", fmt.Errorf("Выберите режим и интервал проверки")
+		switch mode {
+		case "auto":
+			// Скрытое поле не меняет последний выбранный интервал расписания.
+		case "timer":
+			if !slices.Contains(deskIntervals, m) {
+				return "", fmt.Errorf("Выберите интервал проверки")
+			}
+			c.SyncMinutes, _ = strconv.Atoi(m)
+		default:
+			return "", fmt.Errorf("Выберите режим получения почты")
 		}
 		c.SyncMode = mode
-		c.SyncMinutes, _ = strconv.Atoi(m)
 	default:
 		return "", errUnhandled
 	}

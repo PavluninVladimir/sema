@@ -68,22 +68,32 @@ func (e *Engine) ClientFolderAttachment(pos MailPosition, index int) (*mail.Atta
 	return sess.FolderAttachment(pos.Folder, pos.UID, pos.Validity, index)
 }
 
-func (e *Engine) DraftFromMailbox(pos MailPosition, mode string) (store.MailDraft, error) {
+func (e *Engine) DraftFromMailbox(pos MailPosition, mode string, quote bool) (store.MailDraft, error) {
 	account, err := e.mailClientAccount(pos.Account, false)
 	if err != nil {
 		return store.MailDraft{}, err
 	}
 	forward := mode == "forward"
-	entry, err := e.ClientFolderMessage(pos, forward, forward)
+	var entry mail.FolderMessage
+	if !forward && quote {
+		// DeskOpen читает исходный текст, а не сокращённую выжимку для поиска.
+		entry, err = e.DeskReadLetter(pos, mail.FolderEntry{})
+	} else {
+		// При записи черновика текст уже пришёл из редактора.
+		entry, err = e.ClientFolderMessage(pos, forward, forward)
+	}
 	if err != nil {
 		return store.MailDraft{}, err
 	}
 	draft := store.MailDraft{Account: account.Name, Subject: entry.Subject}
 	if !forward {
-		m := &store.Message{FromAddr: entry.FromAddr, ReplyTo: entry.ReplyTo,
+		m := &store.Message{FromAddr: entry.FromAddr, FromName: entry.FromName, Date: entry.Date, Snippet: entry.Snippet, ReplyTo: entry.ReplyTo,
 			To: strings.Join(entry.To, " "), Cc: strings.Join(entry.Cc, " "),
 			MessageID: entry.MessageID, Refs: strings.Join(entry.Refs, " ")}
 		setReplyContent(&draft, m, account.Username, mode)
+		if quote {
+			draft.Content.Text = replyQuote(m, mail.ReplyText(entry.Body.Text, entry.Body.HTML))
+		}
 		return draft, nil
 	}
 	setForwardContent(&draft, entry.FromAddr, entry.Date, entry.Body.Text)

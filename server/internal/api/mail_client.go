@@ -74,7 +74,7 @@ func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 		}
 		return s.buildClientCompose(doc, draft, part)
 	case "new", "reply", "all", "forward", "live-reply", "live-all", "live-forward":
-		draft, err := s.initialMailDraft(page)
+		draft, err := s.initialMailDraft(page, true)
 		if err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func mailDraftStatus(state, detail string) string {
 	}
 }
 
-func (s *Server) initialMailDraft(page string) (store.MailDraft, error) {
+func (s *Server) initialMailDraft(page string, quote bool) (store.MailDraft, error) {
 	part, tail, _ := strings.Cut(page, "~")
 	switch part {
 	case "new":
@@ -116,7 +116,7 @@ func (s *Server) initialMailDraft(page string) (store.MailDraft, error) {
 		if err != nil {
 			return store.MailDraft{}, err
 		}
-		return s.eng.DraftFromMailbox(ref, strings.TrimPrefix(part, "live-"))
+		return s.eng.DraftFromMailbox(ref, strings.TrimPrefix(part, "live-"), quote)
 	default:
 		return store.MailDraft{}, fmt.Errorf("неизвестный источник письма")
 	}
@@ -272,7 +272,7 @@ func (s *Server) clientMailActions(req actionRequest) (string, error) {
 
 	draft, err := st.MailDraft(id)
 	if errors.Is(err, sql.ErrNoRows) && revision == 0 {
-		draft, err = s.initialMailDraft(strings.TrimPrefix(req.Screen, mailClientScreen))
+		draft, err = s.initialMailDraft(strings.TrimPrefix(req.Screen, mailClientScreen), false)
 	}
 	if err != nil {
 		return "", err

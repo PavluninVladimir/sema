@@ -215,6 +215,15 @@ var (
 	reEntity   = regexp.MustCompile(`&(nbsp|amp|lt|gt|quot|mdash|ndash|laquo|raquo|hellip|#\d+);`)
 )
 
+// ReplyText сохраняет историю за пределами короткой выжимки архива.
+// В письмо попадает только текст, без активной разметки и внешних картинок.
+func ReplyText(plain, html string) string {
+	if html != "" && (strings.TrimSpace(plain) == "" || strings.HasSuffix(plain, "…") && plain == TextFromHTML(html)) {
+		return strings.ReplaceAll(tidyText(stripHTML(html), 1<<20), "\n ", "\n")
+	}
+	return DisplayText(plain)
+}
+
 // TextFromHTML — та же выжимка текста из HTML, что делается при приёме
 // письма: ею подчищается уже сохранённое, когда чистка стала строже.
 func TextFromHTML(html string) string { return tidyText(stripHTML(html), 8000) }

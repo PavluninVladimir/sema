@@ -33,14 +33,15 @@ func (e *Engine) DraftFromArchive(id int64, mode string) (store.MailDraft, error
 	if err != nil {
 		return draft, err
 	}
-	if mode != "forward" {
-		setReplyContent(&draft, m, account.Username, mode)
-		return draft, nil
-	}
-
 	bodies, err := e.store.Bodies([]int64{id})
 	if err != nil {
 		return draft, err
+	}
+	if mode != "forward" {
+		setReplyContent(&draft, m, account.Username, mode)
+		b := bodies[id]
+		draft.Content.Text = replyQuote(m, mail.ReplyText(b.Text, b.HTML))
+		return draft, nil
 	}
 	body := bodies[id].Text
 	if body == "" {
@@ -103,6 +104,32 @@ func setReplyContent(draft *store.MailDraft, m *store.Message, own, mode string)
 	}
 	draft.Content.To = strings.Join(to, ", ")
 	draft.Content.InReplyTo, draft.Content.References = m.MessageID, strings.Fields(m.Refs)
+}
+
+// Цитируем только выбранное письмо. В соседних письмах цепочки могут
+// быть другие адресаты и сведения, не предназначенные для этого ответа.
+func replyQuote(m *store.Message, body string) string {
+	sender := strings.Join(strings.Fields(m.FromName), " ")
+	if addr := strings.TrimSpace(m.FromAddr); sender == "" {
+		sender = addr
+	} else if addr != "" && !strings.EqualFold(addr, sender) {
+		sender += " <" + addr + ">"
+	}
+	if sender == "" {
+		sender = "Исходное письмо"
+	}
+	if !m.Date.IsZero() {
+		sender += " · " + m.Date.Local().Format("02.01.2006 15:04")
+	}
+	if strings.TrimSpace(body) == "" {
+		body = mail.DisplayText(m.Snippet)
+	}
+	header := "\n\n" + sender + ":"
+	body = strings.TrimSpace(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(body))
+	if body == "" {
+		return header
+	}
+	return header + "\n> " + strings.ReplaceAll(body, "\n", "\n> ")
 }
 
 func setForwardContent(draft *store.MailDraft, from string, date time.Time, body string) {

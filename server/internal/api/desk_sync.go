@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -77,7 +78,9 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 		}
 	}
 	state := func(label string) { d.mu.Lock(); w.state = label; d.mu.Unlock() }
+	var started time.Time
 	start := func() {
+		started = time.Now()
 		go func() {
 			ended <- s.eng.WatchDeskMail(ctx, name, func() {
 				select {
@@ -96,6 +99,8 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 	lease := time.NewTicker(30 * time.Second)
 	defer lease.Stop()
 	var retry, burst <-chan time.Time
+	var backoff time.Duration
+	var connected, reconnecting bool
 	// Список папок прогревает входящие, сам по себе наблюдатель писем не меняет.
 	refresh := func() {
 		s.deskData.folders.expireAccount(name)
@@ -109,7 +114,9 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 			return
 		case <-lease.C:
 			d.mu.Lock()
-			stale := time.Since(d.last) > 2*time.Minute
+			// Встроенный сервер завершается вместе с Desk. Открытый диалог
+			// приостанавливает опрос экрана, но не подписку на письма.
+			stale := !auth.DeskOn() && time.Since(d.last) > 2*time.Minute
 			if stale && d.boxes[name] == w {
 				delete(d.boxes, name)
 			}
@@ -125,10 +132,19 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 			burst = nil
 			refresh()
 		case <-check.C:
-			refresh()
+			// Подписка охватывает только входящие. Календарь обновляется отдельно.
+			if !connected {
+				refresh()
+			}
 			s.warmMeetings(w.key)
 		case <-ready:
+			connected = true
 			state("В реальном времени")
+			if reconnecting {
+				// На разрыве уведомления могли потеряться.
+				reconnecting = false
+				trigger()
+			}
 		case err := <-ended:
 			select {
 			case <-ready:
@@ -137,18 +153,30 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 			if ctx.Err() != nil {
 				return
 			}
+			reconnecting, connected = true, false
+			backoff = deskRetryDelay(backoff, err == nil || time.Since(started) >= time.Minute)
 			if err == nil {
-				retry = time.After(time.Second)
+				state("Переподключение…")
 			} else {
-				state("Мгновенное обновление недоступно · Проверка по расписанию")
-				retry = time.After(max(5*time.Minute, w.key.interval))
+				state("Восстанавливаем соединение · Пока проверяем почту по расписанию")
 			}
+			retry = time.After(backoff)
 		case <-retry:
 			retry = nil
 			start()
 		}
 	}
 }
+
+// Не ждём интервала почты после обрыва. Для ящиков без подписки и при
+// повторяющихся отказах ограничиваем частоту повторных подключений.
+func deskRetryDelay(previous time.Duration, renewed bool) time.Duration {
+	if renewed || previous == 0 {
+		return time.Second
+	}
+	return min(2*previous, 5*time.Minute)
+}
+
 func (c *deskMailCache) expirePages(key deskSourceKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
