@@ -55,6 +55,9 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 	}
 	slices.SortFunc(sources.Children[1:], func(a, b Component) int { return strings.Compare(a.ID, b.ID) })
 	schedule := deskAgenda(from, to, events)
+	extra := s.upcomingInvitationDays(now.In(from.Location()), from, to, accounts, writable)
+	schedule.Children = append(schedule.Children, extra.days...)
+	events = append(slices.Clip(events), extra.events...)
 	index := make(map[string]calendar.Event, len(events))
 	for _, event := range events {
 		index["calendar:event~"+event.ID] = event

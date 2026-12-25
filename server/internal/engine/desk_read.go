@@ -72,11 +72,12 @@ func (e *Engine) DeskReadLetter(pos MailPosition, entry mail.FolderEntry) (mail.
 			}
 			if len(msg.Parts) == 1 && mail.SignedPart(msg.Parts[0].Name, msg.Parts[0].Type) && strings.TrimSpace(msg.Body.Text) == "" {
 				part := msg.Parts[0]
-				var data map[string][]byte
-				if part.Size <= mail.MaxSignedBytes && part.ID != "" {
-					data, _ = c.DeskFiles(ctx, []string{part.ID}, mail.MaxSignedBytes)
+				if part.Size > mail.MaxSignedBytes {
+					msg.SignedTooLarge()
+				} else {
+					data, _ := c.DeskFiles(ctx, []string{part.ID}, mail.MaxSignedBytes)
+					msg.ReadSigned(data[part.ID])
 				}
-				msg.ReadSigned(data[part.ID])
 			}
 			return nil
 		})

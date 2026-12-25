@@ -36,10 +36,23 @@ type signedEnvelope struct {
 	Signers      asn1.RawValue `asn1:"set"`
 }
 
+func (msg *FolderMessage) SignedTooLarge() {
+	msg.SecurityNote = "Письмо S/MIME больше 8 МиБ. Откройте оригинал во вложениях."
+}
+
 func (msg *FolderMessage) ReadSigned(raw []byte) {
 	msg.SecurityNote = signedUnreadable
-	if len(raw) == 0 || len(raw) > MaxSignedBytes {
+	if len(raw) == 0 {
+		msg.SecurityNote = "Не удалось загрузить содержимое S/MIME. Попробуйте открыть исходное вложение ещё раз."
 		return
+	}
+	if len(raw) > MaxSignedBytes {
+		msg.SignedTooLarge()
+		return
+	}
+	raw = signedTransport(raw)
+	if len(raw) >= 2 && raw[0] == 0x30 && raw[1] == 0x80 {
+		raw = streamingEnvelope(raw)
 	}
 	var outer cmsEnvelope
 	rest, err := asn1.Unmarshal(raw, &outer)

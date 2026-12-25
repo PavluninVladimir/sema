@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/asn1"
 	"encoding/base64"
+	"encoding/pem"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -39,11 +40,28 @@ func TestDeskSMIME(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg := FolderMessage{FileNames: []string{"smime.p7m"}}
-	msg.ReadSigned(raw)
-	shown := DisplayPictures(msg.Body.HTML, msg.Pictures)
-	if !strings.Contains(shown, "Расписание") || !strings.Contains(shown, "data:image/png;base64,") || strings.Contains(shown, "danger") || len(msg.FileNames) != 1 || !strings.Contains(msg.SecurityNote, "не проверена") {
-		t.Fatal("unexpected signed content", msg.SecurityNote, shown)
+	encoded := base64.StdEncoding.EncodeToString(raw)
+	examples := map[string][]byte{
+		"DER":    raw,
+		"base64": []byte(encoded + "\r\n"),
+		"PEM":    pem.EncodeToMemory(&pem.Block{Type: "PKCS7", Bytes: raw}),
+		"MIME":   []byte("MIME-Version: 1.0\r\nContent-Type: application/x-pkcs7-mime; name=smime.p7m\r\nContent-Transfer-Encoding: base64\r\n\r\n" + encoded + "\r\n"),
+	}
+	// Some systems provide LibreSSL without streaming support.
+	stream := exec.Command(bin, "smime", "-sign", "-binary", "-nodetach", "-stream", "-signer", cert, "-inkey", key, "-outform", "DER")
+	stream.Stdin = strings.NewReader(signedPictureMIME(t))
+	if data, err := stream.Output(); err == nil && bytes.HasPrefix(data, []byte{0x30, 0x80}) {
+		examples["BER"] = data
+	}
+	for name, data := range examples {
+		t.Run(name, func(t *testing.T) {
+			msg := FolderMessage{FileNames: []string{"smime.p7m"}}
+			msg.ReadSigned(data)
+			shown := DisplayPictures(msg.Body.HTML, msg.Pictures)
+			if !strings.Contains(shown, "Расписание") || !strings.Contains(shown, "data:image/png;base64,") || strings.Contains(shown, "danger") || len(msg.FileNames) != 1 || !strings.Contains(msg.SecurityNote, "не проверена") {
+				t.Fatal("unexpected signed content", msg.SecurityNote, shown)
+			}
+		})
 	}
 }
 func TestDeskSMIMESafeFallback(t *testing.T) {
@@ -68,5 +86,16 @@ func TestDeskPictureSources(t *testing.T) {
 	}
 	if out := DisplayPictures(html, nil); strings.Count(out, "<img") != 1 || !strings.Contains(out, "data:image/png;base64,") || strings.Contains(out, "http") {
 		t.Fatal(out)
+	}
+}
+func TestDeskSMIMEChunks(t *testing.T) {
+	valid := []byte{0x24, 0x80, 4, 3, 'a', 0, 0, 4, 1, 'b', 0, 0}
+	if !bytes.Equal(streamingEnvelope(valid), []byte{4, 4, 'a', 0, 0, 'b'}) {
+		t.Fatal("chunk boundaries")
+	}
+	for _, bad := range [][]byte{valid[:len(valid)-1], append(bytes.Clone(valid), 1), {0x24, 0x80, 2, 1, 1, 0, 0}, {4, 0x80, 0, 0}, bytes.Repeat([]byte{0x30, 0x80}, 256)} {
+		if streamingEnvelope(bad) != nil {
+			t.Fatal("accepted invalid framing")
+		}
 	}
 }
