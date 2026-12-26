@@ -29,6 +29,22 @@ func deskRows(rows []Component) {
 		row := &rows[i]
 		row.Actions = deskLinks(row.Actions)
 		row.Menu = deskLinks(row.Menu)
+		for j := range row.Actions {
+			a := &row.Actions[j]
+			if a.Action != "$goto" {
+				continue
+			}
+			if a.Target == "memory~areas" {
+				a.Target, a.Label = deskMemorySettings+"~guardrails", "Guardrails"
+			}
+			if a.Target == "memory" && strings.HasPrefix(row.ID, "правка-") {
+				a.Target = deskMemorySettings
+				const old = "Память → Записи → Разбор памяти"
+				const current = "Память → Разбор памяти"
+				row.Title = strings.ReplaceAll(row.Title, old, current)
+				row.Caption = strings.ReplaceAll(row.Caption, old, current)
+			}
+		}
 		if row.Style == "catalog-link" {
 			for j, b := range row.Badges {
 				if b.Text != "" {

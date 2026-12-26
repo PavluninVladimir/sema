@@ -2,15 +2,48 @@ package api
 
 import (
 	"fmt"
-	"github.com/PavluninVladimir/sema/server/internal/store"
 	"strconv"
 	"strings"
+
+	"github.com/PavluninVladimir/sema/server/internal/store"
 )
+
+const deskMemorySettings = "settings:memory"
+
+func deskMemoryRedirect(screen string) string {
+	switch screen {
+	case "memory~areas", "memory~guardrails":
+		return deskMemorySettings + "~guardrails"
+	}
+	if strings.HasPrefix(screen, "memory~connection:") {
+		return deskMemorySettings + strings.TrimPrefix(screen, "memory")
+	}
+	return screen
+}
+
+func (s *Server) buildDeskMemorySettings(doc *Document, tab string) error {
+	if !doc.deskLive {
+		return fmt.Errorf("Настройки памяти доступны владельцу в Desk")
+	}
+	doc.Heading, doc.Layout = "Память", "wide"
+	selected := tab
+	if strings.HasPrefix(tab, "connection:") {
+		selected = "guardrails"
+	}
+	setSubtabs(doc, deskMemorySettings, selected, []innerTab{
+		{Name: "Разбор памяти"},
+		{ID: "guardrails", Name: "Guardrails"},
+	})
+	if selected == "guardrails" {
+		return s.deskGuardrails(doc, tab)
+	}
+	doc.Components = []Component{s.memoryReviewSection(true)}
+	return nil
+}
 
 // Права принадлежат конкретному подключению. Старый адрес вкладки
 // открывает правила, не изменяя сохранённых разрешений.
 func (s *Server) deskGuardrails(doc *Document, tab string) error {
-	memoryTabs(doc, "guardrails", "")
 	st := s.eng.Store()
 	if key, ok := strings.CutPrefix(tab, "connection:"); ok {
 		id, err := strconv.ParseInt(key, 10, 64)
@@ -22,7 +55,7 @@ func (s *Server) deskGuardrails(doc *Document, tab string) error {
 			return fmt.Errorf("Подключение не найдено")
 		}
 		doc.Heading = consumer.Name
-		doc.Components = []Component{backCrumb("memory~guardrails", "Guardrails", consumer.Name)}
+		doc.Components = []Component{backCrumb(deskMemorySettings+"~guardrails", "Guardrails", consumer.Name)}
 		areas, err := st.MemoryAreas()
 		if err != nil {
 			return err
@@ -55,6 +88,13 @@ func (s *Server) deskGuardrails(doc *Document, tab string) error {
 	s.memoryRules(func(c Component) {
 		if c.Type == "section" {
 			c.Title = "Правила памяти"
+			for _, row := range c.Children {
+				for i, action := range row.Actions {
+					if action.Action == "$goto" && action.Target == settingsRoot {
+						row.Actions[i].Target = modelsScreen
+					}
+				}
+			}
 			// Маски можно менять независимо, без ряда длинных кнопок.
 			if len(c.Children) > 0 && len(c.Children[0].Actions) > 0 {
 				masks := Component{Type: "section", Title: "Маски секретов", ID: "desk-masks", Collapsed: true}
@@ -79,7 +119,7 @@ func (s *Server) deskGuardrails(doc *Document, tab string) error {
 		if c.Kind == store.ConsumerChat {
 			continue
 		}
-		section.Children = append(section.Children, Component{Type: "row", Subtitle: c.Name, Caption: c.Path, Meta: fmt.Sprintf("Разрешений · %d", len(c.Areas)), Actions: []Action{calendarLink(fmt.Sprintf("memory~connection:%d", c.ID), "Разрешения")}})
+		section.Children = append(section.Children, Component{Type: "row", Subtitle: c.Name, Caption: c.Path, Meta: fmt.Sprintf("Разрешений · %d", len(c.Areas)), Actions: []Action{calendarLink(fmt.Sprintf(deskMemorySettings+"~connection:%d", c.ID), "Разрешения")}})
 	}
 	if len(section.Children) > 0 {
 		doc.Components = append(doc.Components, section)

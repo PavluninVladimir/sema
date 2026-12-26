@@ -37,7 +37,7 @@ func TestWikiLifecycle(t *testing.T) {
 }
 func TestWikiMemory(t *testing.T) {
 	s, _ := testServer(t)
-	for _, screen := range []string{wikiScreen, personalScreen, "memory", "memory~areas", "memory:log", "memory:sessions", "memory:graph"} {
+	for _, screen := range []string{wikiScreen, personalScreen, "memory", "memory:log", "memory:sessions", "memory:graph"} {
 		doc, e := s.buildScreenForPhone(screen, "", "", 0, false, false, deskLayout)
 		if e != nil {
 			t.Fatal(screen, e)
@@ -50,7 +50,7 @@ func TestWikiMemory(t *testing.T) {
 				t.Fatal("duplicate top-level entry")
 			}
 		}
-		if deskMemoryScreen(screen) && (doc.ActivePanel != "memory" || len(doc.Subtabs) < 5) {
+		if deskMemoryScreen(screen) && (doc.ActivePanel != "memory" || len(doc.Subtabs) != 4) {
 			t.Fatal(screen, doc.Subtabs)
 		}
 	}

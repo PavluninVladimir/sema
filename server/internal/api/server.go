@@ -692,6 +692,11 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		doc.Screens = append(doc.Screens, Screen{ID: sc.ID, Title: sc.Title, Icon: icon, Tint: "grey", Group: "Своё"})
 	}
 
+	if doc.deskLive {
+		if target := deskMemoryRedirect(screenName); target != screenName {
+			screenName, screen = target, target
+		}
+	}
 	if viewer.desk {
 		doc.Screens = deskMenu(doc.Screens)
 		if doc.deskLive {
@@ -916,7 +921,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		// набранное уводило на «Главное», и списки раздела было не найти
 		// сам выбор экрана вынесен в buildSettingsBody (settings_body.go): его же
 		// зовёт индекс настроек, собирая экраны без оболочки
-		if viewer.desk && screenName == deskHealthSettings {
+		if baseScreen(screenName) == deskMemorySettings {
+			_, tab := splitSubtab(screenName)
+			err = s.buildDeskMemorySettings(doc, tab)
+		} else if viewer.desk && screenName == deskHealthSettings {
 			err = s.buildHealth(doc, "", limit, false)
 			if err == nil {
 				s.deskHealth(doc, true)
