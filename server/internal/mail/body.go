@@ -84,10 +84,10 @@ func (s *Session) fetchRichSelected(uids []uint32) (map[uint32]RichBody, error) 
 		if m.BodyStructure == nil {
 			continue
 		}
-		var plain, html pick
+		var plain, html, calendar pick
 		m.BodyStructure.Walk(func(path []int, part imap.BodyStructure) bool {
 			sp, ok := part.(*imap.BodyStructureSinglePart)
-			if !ok || sp.Filename() != "" || !strings.EqualFold(sp.Type, "text") {
+			if !ok || !strings.EqualFold(sp.Type, "text") {
 				return true
 			}
 			charset := ""
@@ -97,6 +97,12 @@ func (s *Session) fetchRichSelected(uids []uint32) (map[uint32]RichBody, error) 
 				}
 			}
 			p := pick{path: append([]int(nil), path...), encoding: strings.ToLower(sp.Encoding), charset: charset, found: true}
+			if strings.EqualFold(sp.Subtype, "calendar") && !calendar.found && sp.Size <= 512<<10 && (sp.Extended == nil || sp.Extended.Disposition == nil || !strings.EqualFold(sp.Extended.Disposition.Value, "attachment")) {
+				calendar = p
+			}
+			if sp.Filename() != "" {
+				return true
+			}
 			if strings.EqualFold(sp.Subtype, "plain") && !plain.found {
 				plain = p
 			}
@@ -124,6 +130,11 @@ func (s *Session) fetchRichSelected(uids []uint32) (map[uint32]RichBody, error) 
 				if rb.Text == "" || lettersIn(text)*2 >= lettersIn(rb.Text) {
 					rb.Text = text
 				}
+			}
+		}
+		if calendar.found && rb.Text == "" && rb.HTML == "" {
+			if raw, ok := fetchPart(m.UID, calendar); ok {
+				rb.Text = ParseCalendarReply(raw).Text
 			}
 		}
 		if rb.Text != "" || rb.HTML != "" {

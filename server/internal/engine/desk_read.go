@@ -63,6 +63,7 @@ func (e *Engine) DeskReadLetter(pos MailPosition, entry mail.FolderEntry) (mail.
 				msg.Parts = append(msg.Parts, mail.DeskPart{ID: f.ID.ID, Name: name, Type: f.Type, CID: cid, Location: f.Location, Size: f.Size, Inline: f.Inline})
 				msg.FileNames = append(msg.FileNames, name)
 			}
+			msg.Body.ShowCalendarReply("")
 			msg.Body.HTML = mail.BindLetterImages(msg.Body.HTML, "", msg.Parts)
 			refs := mail.ReferencedImages(msg.Body.HTML)
 			for i, p := range msg.Parts {

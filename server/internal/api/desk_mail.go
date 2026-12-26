@@ -70,10 +70,22 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		accounts = s.eng.DeskMailConfigs()
 	}
 	var current *store.Message
+	var calendarText string
 	for i, m := range messages {
 		if i == limit {
 			doc.Panel = append(doc.Panel, PanelItem{ID: deskLetterAddress(offset+limit, 0, account), Title: "Старые письма ›", Kind: "page"})
 			break
+		}
+		m.Subject = mail.DecodeHeader(m.Subject)
+		m.FromName = mail.DecodeHeader(m.FromName)
+		if reply := mail.ParseCalendarReply(m.Snippet); reply.Text != "" {
+			m.Snippet = reply.Text
+			if selected == m.ID {
+				calendarText = reply.Text
+			}
+			if m.FromName == "" && m.FromAddr == "" {
+				m.FromName = reply.Participant
+			}
 		}
 		from := strings.TrimSpace(m.FromName)
 		if from == "" {
@@ -126,6 +138,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	body := bodies[m.ID]
 	entry := mail.FolderMessage{Body: mail.RichBody{Text: body.Text, HTML: body.HTML}}
 	s.archivedDeskPictures(m.ID, &entry)
+	entry.Body.ShowCalendarReply(calendarText)
 	subject := strings.TrimSpace(m.Subject)
 	if subject == "" {
 		subject = "Без темы"

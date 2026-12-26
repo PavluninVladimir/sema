@@ -246,7 +246,14 @@ func (s *Session) FetchByUIDs(uids []imap.UID) ([]*Fetched, error) {
 				continue
 			}
 			f := fetchedEnvelope(m)
-			f.Snippet = cleanSnippet(string(m.FindBodySection(section)))
+			raw := string(m.FindBodySection(section))
+			if reply := ParseCalendarReply(raw); reply.Text != "" {
+				if f.FromName == "" && f.FromAddr == "" {
+					f.FromName = reply.Participant
+				}
+				raw = reply.Text
+			}
+			f.Snippet = cleanSnippet(raw)
 			f.Refs, f.ListUnsub = parseHeader(string(m.FindBodySection(header)))
 			out = append(out, f)
 		}
@@ -258,12 +265,12 @@ func fetchedEnvelope(m *imapclient.FetchMessageBuffer) *Fetched {
 	f := &Fetched{
 		UID:       uint32(m.UID),
 		MessageID: m.Envelope.MessageID,
-		Subject:   m.Envelope.Subject,
+		Subject:   DecodeHeader(m.Envelope.Subject),
 		Date:      m.Envelope.Date,
 	}
 	if len(m.Envelope.From) > 0 {
 		f.FromAddr = m.Envelope.From[0].Addr()
-		f.FromName = m.Envelope.From[0].Name
+		f.FromName = DecodeHeader(m.Envelope.From[0].Name)
 	}
 	f.InReplyTo = cleanIDs(m.Envelope.InReplyTo)
 	f.To = addrList(m.Envelope.To)

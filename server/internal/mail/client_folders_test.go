@@ -106,7 +106,8 @@ func TestClientFoldersIMAP(t *testing.T) {
 		const raw = "From: sender@example.test\r\nTo: to@example.test\r\nMessage-ID: <desk@test>\r\nSubject: Mixed\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=test\r\n\r\n" +
 			"--test\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<b>Hello</b><img src=\"cid:logo@test\">\r\n" +
 			"--test\r\nContent-Type: image/png; name=logo.png\r\nContent-ID: <logo@test>\r\nContent-Disposition: inline; filename=logo.png\r\n\r\nbadimage\r\n" +
-			"--test\r\nContent-Type: text/plain; name=notes.txt\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nMUST_NOT_FETCH\r\n--test--\r\n"
+			"--test\r\nContent-Type: text/plain; name=notes.txt\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nMUST_NOT_FETCH\r\n" +
+			"--test\r\nContent-Type: text/calendar; charset=utf-8; name=reply.ics\r\nContent-Disposition: attachment; filename=reply.ics\r\n\r\n" + calendarFixture + "--test--\r\n"
 		cmd := s.c.Append("Archive", int64(len(raw)), nil)
 		if _, err := fmt.Fprint(cmd, raw); err != nil {
 			t.Fatal(err)
@@ -122,7 +123,7 @@ func TestClientFoldersIMAP(t *testing.T) {
 		start := debug.buf.Len()
 		debug.mu.Unlock()
 		msg, err := s.DeskOpen("Archive", uint32(info.UID), info.UIDValidity)
-		if err != nil || !strings.Contains(msg.Body.HTML, "<b>Hello</b>") || !strings.Contains(msg.Body.Text, "Hello") || len(msg.Parts) != 2 || !msg.Parts[0].Inline || msg.Parts[1].Name != "notes.txt" || msg.Parts[1].Inline || len(msg.Pictures) != 0 {
+		if err != nil || !strings.Contains(msg.Body.HTML, "<b>Hello</b>") || !strings.Contains(msg.Body.Text, "Hello") || len(msg.Parts) != 3 || msg.Parts[2].Name != "reply.ics" || !msg.Parts[0].Inline || msg.Parts[1].Name != "notes.txt" || msg.Parts[1].Inline || len(msg.Pictures) != 0 {
 			t.Fatalf("%+v %v", msg, err)
 		}
 		_, entries, err := s.FolderEntries("Archive", 5)
@@ -131,7 +132,7 @@ func TestClientFoldersIMAP(t *testing.T) {
 		}
 		debug.mu.Lock()
 		defer debug.mu.Unlock()
-		if strings.Contains(debug.buf.String()[start:], "MUST_NOT_FETCH") {
+		if strings.Contains(debug.buf.String()[start:], "MUST_NOT_FETCH") || strings.Contains(debug.buf.String()[start:], "BEGIN:VCALENDAR") {
 			t.Fatal("downloaded attachment on open")
 		}
 	})
@@ -264,6 +265,36 @@ func TestClientFoldersIMAP(t *testing.T) {
 
 	})
 
+	t.Run("календарный ответ без text/plain", func(t *testing.T) {
+		raw := "From: anna@example.org\r\nSubject: =?koi8-r?B?RGVjbGluZWQ6IPDMwc4=?=\r\n =?koi8-r?Q?s2.0?=\r\nMIME-Version: 1.0\r\nContent-Type: text/calendar; charset=utf-8; method=REPLY\r\n\r\n" + calendarFixture
+		cmd := s.c.Append("Sent", int64(len(raw)), nil)
+		if _, err := fmt.Fprint(cmd, raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Close(); err != nil {
+			t.Fatal(err)
+		}
+		info, err := cmd.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := s.DeskOpen("Sent", uint32(info.UID), info.UIDValidity)
+		if err != nil || msg.Subject != "Declined: Планs2.0" || !strings.Contains(msg.Body.Text, "Отклонено · Анна Иванова") || strings.Contains(msg.Body.Text, "VCALENDAR") {
+			t.Fatalf("DeskOpen: %+v %v", msg, err)
+		}
+		rich, err := s.FetchRichIn("Sent", []uint32{uint32(info.UID)})
+		if err != nil || rich[uint32(info.UID)].Text != msg.Body.Text {
+			t.Fatal(err, rich)
+		}
+		rows, err := s.FetchByUIDs([]imap.UID{info.UID})
+		if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Snippet, "Отклонено") || rows[0].Subject != msg.Subject {
+			t.Fatal(err, rows)
+		}
+		_, entries, err := s.FolderEntries("Sent", 5)
+		if err != nil || len(entries) == 0 || entries[0].Seen || entries[0].Subject != msg.Subject {
+			t.Fatal(err, entries)
+		}
+	})
 }
 
 type imapTestTranscript struct {

@@ -28,7 +28,8 @@ func (e *Engine) DraftFromArchive(id int64, mode string) (store.MailDraft, error
 	if err != nil {
 		return draft, err
 	}
-	draft.Account, draft.Subject = e.accountOr(m.Account), m.Subject
+	draft.Account, draft.Subject = e.accountOr(m.Account), mail.DecodeHeader(m.Subject)
+	m.FromName = mail.DecodeHeader(m.FromName)
 	account, err := e.mailClientAccount(draft.Account, false)
 	if err != nil {
 		return draft, err
@@ -37,13 +38,15 @@ func (e *Engine) DraftFromArchive(id int64, mode string) (store.MailDraft, error
 	if err != nil {
 		return draft, err
 	}
+	b := bodies[id]
+	display := mail.RichBody{Text: b.Text, HTML: b.HTML}
+	display.ShowCalendarReply(mail.ParseCalendarReply(m.Snippet).Text)
 	if mode != "forward" {
 		setReplyContent(&draft, m, account.Username, mode)
-		b := bodies[id]
-		draft.Content.Text = replyQuote(m, mail.ReplyText(b.Text, b.HTML))
+		draft.Content.Text = replyQuote(m, mail.ReplyText(display.Text, display.HTML))
 		return draft, nil
 	}
-	body := bodies[id].Text
+	body := display.Text
 	if body == "" {
 		body = m.Snippet
 	}

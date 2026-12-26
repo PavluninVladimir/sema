@@ -2,8 +2,9 @@ package mail
 
 import (
 	"fmt"
-	"github.com/emersion/go-imap/v2"
 	"strings"
+
+	"github.com/emersion/go-imap/v2"
 )
 
 // DeskOpen uses a single structure/envelope fetch followed by one batched
@@ -80,6 +81,11 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 				return true
 			}
 			imageBytes += size
+		} else if kind == "text/calendar" {
+			if found[kind] || disp == "attachment" || sp.Size > 512<<10 {
+				return true
+			}
+			size = 512 << 10
 		} else if (kind != "text/plain" && kind != "text/html") || found[kind] || disp == "attachment" || name != "" && disp != "inline" {
 			return true
 		}
@@ -108,7 +114,7 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 	if len(data) == 0 {
 		return msg, fmt.Errorf("письмо больше недоступно")
 	}
-	var document string
+	var document, calendarText string
 	var htmlGroup int
 	for _, p := range picks {
 		if !strings.HasPrefix(p.kind, "text/") {
@@ -119,7 +125,13 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 			continue
 		}
 		body := decodeCharset(raw, p.charset)
-		if p.kind == "text/html" {
+		if p.kind == "text/calendar" {
+			reply := ParseCalendarReply(body)
+			calendarText = reply.Text
+			if msg.FromName == "" && msg.FromAddr == "" {
+				msg.FromName = reply.Participant
+			}
+		} else if p.kind == "text/html" {
 			msg.Body.HTML = body
 			document = p.location
 			htmlGroup = p.group
@@ -130,6 +142,7 @@ func (s *Session) DeskOpen(folder string, uid, validity uint32) (FolderMessage, 
 	if msg.Body.Text == "" {
 		msg.Body.Text = TextFromHTML(msg.Body.HTML)
 	}
+	msg.Body.ShowCalendarReply(calendarText)
 	pictures := make([]DeskPart, len(picks))
 	for i, p := range picks {
 		if strings.HasPrefix(p.kind, "image/") && p.group == htmlGroup {

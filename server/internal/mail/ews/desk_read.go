@@ -81,6 +81,11 @@ func (c *Client) deskReadItem(ctx context.Context, id string, appointment bool) 
 				return it.Body, it.Attachments.Files, nil
 			}
 			if !appointment && it.ID.ID == id && len(it.Attachments.Other) == 0 {
+				// A calendar-only reply can have an empty EWS Body. Let the
+				// caller read its MIME representation through the usual gateway.
+				if it.XMLName.Local == "MeetingResponse" && strings.TrimSpace(it.Body.Text) == "" && len(it.Attachments.Files) == 0 {
+					return DeskBody{}, nil, nil
+				}
 				return it.Body, it.Attachments.Files, nil
 			}
 		}

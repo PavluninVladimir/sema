@@ -119,9 +119,9 @@ func (s *Session) beforeSequence(before, total uint32) (uint32, error) {
 func folderEntry(row *imapclient.FetchMessageBuffer) FolderEntry {
 	result := FolderEntry{Fetched: Fetched{UID: uint32(row.UID)}}
 	if env := row.Envelope; env != nil {
-		result.MessageID, result.Subject, result.Date = env.MessageID, env.Subject, env.Date
+		result.MessageID, result.Subject, result.Date = env.MessageID, DecodeHeader(env.Subject), env.Date
 		if len(env.From) > 0 {
-			result.FromName = env.From[0].Name
+			result.FromName = DecodeHeader(env.From[0].Name)
 			if env.From[0].Mailbox != "" && env.From[0].Host != "" {
 				result.FromAddr = env.From[0].Addr()
 			}
