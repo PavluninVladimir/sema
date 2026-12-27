@@ -35,7 +35,7 @@ func (e *Engine) SetLearnJev(on bool) error {
 }
 
 func (e *Engine) reviewLearningWithJev(ctx context.Context, d *store.SkillDraft) string {
-	if !e.LearnJevOn() || !e.LearnOn() {
+	if e.protectedProfile() || !e.LearnJevOn() || !e.LearnOn() {
 		return ""
 	}
 	chat, err := e.store.Chat(d.Chat)
@@ -72,9 +72,9 @@ func (e *Engine) reviewLearningWithJev(ctx context.Context, d *store.SkillDraft)
 	ref := "learn:" + store.DraftPrint(fmt.Sprintf("%d:%s:%s", d.Chat, learningReview.CriteriaVersion, policy.Model), d.Print)
 	reserved := false
 	current := func() bool {
-		return allowed(ctx) && e.JevPolicy() == policy && e.ProviderKey(TypeSafeProvider) == key
+		return !e.protectedProfile() && allowed(ctx) && e.JevPolicy() == policy && e.ProviderKey(TypeSafeProvider) == key
 	}
-	result, sent, err := llm.ChooseTypeSafe(ctx, e.jevTransport, key, policy.Model, learningReview, learningReviewInstruction,
+	result, sent, err := llm.ChooseTypeSafe(e.profileModelContext(ctx), e.jevTransport, key, policy.Model, learningReview, learningReviewInstruction,
 		map[string]string{"draft": clip(text, 3000), "experience": experience}, func() error {
 			if !current() {
 				return fmt.Errorf("оценка Jev отключена или передача запрещена")

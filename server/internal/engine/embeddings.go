@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/embed"
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 )
 
 const (
@@ -110,7 +111,7 @@ func embeddingName(id string) bool {
 func (e *Engine) askEmbedModels(base string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
+	req, err := http.NewRequestWithContext(e.profileModelContext(ctx), http.MethodGet, base+"/models", nil)
 	if err != nil {
 		return nil
 	}
@@ -120,7 +121,7 @@ func (e *Engine) askEmbedModels(base string) []string {
 		}
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
+	resp, err := llm.DoModelRequest(client, req)
 	if err != nil {
 		return []string{e.EmbedModel()}
 	}

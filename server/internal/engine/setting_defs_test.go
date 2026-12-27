@@ -145,12 +145,20 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		"assign.step_turns": func() string { return strconv.Itoa(e.AssignLimits().StepTurns) },
 		"assign.days":       func() string { return strconv.Itoa(e.AssignLimits().Days) },
 
-		"skills.max_tokens":       func() string { return strconv.Itoa(e.SkillsMaxTokens()) },
-		"learn.max_per_day":       func() string { return strconv.Itoa(e.LearnMaxPerDay()) },
-		LearnJevKey:               func() string { return flagString(e.LearnJevOn()) },
-		"learn.min_score":         func() string { return strconv.Itoa(e.LearnMinScore()) },
-		FederationEnabled.Key:     func() string { return flagString(e.FederationOn()) },
-		DevelopmentEnabled.Key:    func() string { return flagString(e.DevelopmentOn()) },
+		"skills.max_tokens":    func() string { return strconv.Itoa(e.SkillsMaxTokens()) },
+		"learn.max_per_day":    func() string { return strconv.Itoa(e.LearnMaxPerDay()) },
+		LearnJevKey:            func() string { return flagString(e.LearnJevOn()) },
+		"learn.min_score":      func() string { return strconv.Itoa(e.LearnMinScore()) },
+		FederationEnabled.Key:  func() string { return flagString(e.FederationOn()) },
+		DevelopmentEnabled.Key: func() string { return flagString(e.DevelopmentOn()) },
+		store.ProfileMode.Key:  st.ProfileMode,
+		"agenda.preferences": func() string {
+			prefs, _, err := st.AgendaSettings()
+			if err != nil || prefs.Visibility != "hidden" || prefs.Tasks || len(prefs.Routes) != 0 {
+				t.Fatalf("пустая настройка повестки не закрыла общий доступ: %+v, %v", prefs, err)
+			}
+			return ""
+		},
 		"agents.listen":           func() string { return e.AgentListen() },
 		"agents.off_notify_s":     func() string { return strconv.Itoa(int(e.agentOffWait() / time.Second)) },
 		"agents.gateway":          func() string { return e.GatewayAddr() },

@@ -10,7 +10,7 @@ import (
 // RefreshClientModels reads the installed program only on an explicit
 // connection or refresh. No provider secrets or model prompts are involved.
 func (e *Engine) RefreshClientModels(ctx context.Context, cmd string) (int, error) {
-	ids, err := llm.ClientModels(ctx, cmd)
+	ids, err := llm.ClientModels(e.profileModelContext(ctx), cmd)
 	if err != nil {
 		return 0, err
 	}

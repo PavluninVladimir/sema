@@ -46,6 +46,9 @@ func (l *link) answerAgent(parent context.Context, e *Engine, name string, id in
 	if ctx.Err() != nil {
 		return
 	}
+	if err == nil && agentReplyContainsProfile(method) && e.protectedProfile() {
+		err = errAgentProfileData
+	}
 	// As with ping, a successful heartbeat is not a user operation.
 	status, managed := res.(store.ExecutorStatus)
 	if method != CanExecutor+".managed.v1" || err != nil || !managed || status.Run || status.ID != 0 && status.Goal != "" {
@@ -70,6 +73,9 @@ func (l *link) answerAgent(parent context.Context, e *Engine, name string, id in
 func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, params json.RawMessage) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if agentReplyContainsProfile(method) && e.protectedProfile() {
+		return nil, errAgentProfileData
 	}
 	can, _, ok := strings.Cut(method, ".")
 	if method == "обмен.v1" {

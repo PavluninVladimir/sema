@@ -510,6 +510,7 @@ func (e *Engine) Configured() (mail, model bool) {
 // LocalModelServer — поднят ли на этой машине сервер моделей: если да,
 // первый запуск сводится к одному нажатию.
 func (e *Engine) LocalModelServer(ctx context.Context) string {
+	ctx = e.profileModelContext(ctx)
 	for _, url := range []string{"http://127.0.0.1:1234/v1", "http://127.0.0.1:11434/v1"} {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/models", nil)
@@ -517,7 +518,7 @@ func (e *Engine) LocalModelServer(ctx context.Context) string {
 			cancel()
 			continue
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := llm.DoModelRequest(http.DefaultClient, req)
 		cancel()
 		if err == nil {
 			resp.Body.Close()
@@ -630,6 +631,9 @@ func (e *Engine) ModelIsTrusted(name string) bool {
 // по доверию. Нужно очереди для пауз под нагрузку процессора; к тому,
 // что модели можно показывать, отношения не имеет.
 func (e *Engine) ModelOnThisMachine(name string) bool {
+	if e.protectedProfile() {
+		return e.modelOnLoopback(name)
+	}
 	for _, c := range e.userModels() {
 		if c.Name == name {
 			return c.Type != "cli" && llm.HostIsHome(c.BaseURL)

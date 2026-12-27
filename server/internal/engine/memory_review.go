@@ -248,6 +248,9 @@ func (e *Engine) noteReviewRun(n int) {
 // ноутбук может спать, папка — переехать; снять координату по молчанию
 // значило бы стереть разметку памяти на первой же неудачной проверке.
 func (e *Engine) verifyPlacesWithCode(ctx context.Context) {
+	if e.protectedProfile() {
+		return
+	}
 	place := e.store.PlacesToVerify(time.Now().AddDate(0, 0, -e.settingInt(memPlaceCheckDays, 7)), 10)
 	if len(place) == 0 {
 		return
@@ -261,6 +264,9 @@ func (e *Engine) verifyPlacesWithCode(ctx context.Context) {
 		return
 	}
 	for _, m := range place {
+		if e.protectedProfile() {
+			return
+		}
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		args := map[string]any{"корни": roots, "файл": placePath(m), "символ": m.Symbol}
 		if m.Symbol == "" && m.Dir != "" {

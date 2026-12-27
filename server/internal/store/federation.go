@@ -42,8 +42,10 @@ CREATE TABLE IF NOT EXISTS federation_memberships (grp TEXT, peer TEXT, role TEX
 CREATE TABLE IF NOT EXISTS federation_grants (id TEXT PRIMARY KEY, grp TEXT, peer TEXT, direction TEXT, operation TEXT, resource TEXT, mode TEXT, rule TEXT, revision TEXT, remaining INTEGER, balance INTEGER, UNIQUE(grp,peer,direction,operation,resource));
 CREATE TABLE IF NOT EXISTS federation_attempts (sender TEXT, id TEXT, expires INTEGER, stamp INTEGER, PRIMARY KEY(sender,id));
 CREATE INDEX IF NOT EXISTS federation_attempt_time ON federation_attempts(expires);
+CREATE TABLE IF NOT EXISTS federation_reservations (key TEXT PRIMARY KEY, generation INTEGER NOT NULL, digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS federation_retries (id TEXT PRIMARY KEY, failures INTEGER);
 CREATE TABLE IF NOT EXISTS federation_requests (id TEXT PRIMARY KEY, corr TEXT, peer TEXT, grp TEXT, direction TEXT, operation TEXT, digest TEXT, grant_id TEXT, revision TEXT, status TEXT, deadline INTEGER, cost INTEGER, body TEXT, result TEXT DEFAULT '', stamp INTEGER);
+CREATE INDEX IF NOT EXISTS federation_agenda_correlation ON federation_requests(direction, peer, grp, corr) WHERE operation='calendar.reserve';
 CREATE TABLE IF NOT EXISTS federation_subscriptions (peer TEXT, grp TEXT, kind TEXT, resource TEXT, fields TEXT, expires INTEGER, PRIMARY KEY(peer,grp,kind,resource));
 CREATE TABLE IF NOT EXISTS federation_versions (peer TEXT, grp TEXT, kind TEXT, resource TEXT, record TEXT, version INTEGER, data TEXT, expires INTEGER, tombstone INTEGER, conflict TEXT DEFAULT '', PRIMARY KEY(peer,grp,kind,resource,record));
 CREATE TABLE IF NOT EXISTS federation_audit (id INTEGER PRIMARY KEY, stamp INTEGER, peer TEXT, grp TEXT, corr TEXT, operation TEXT, status TEXT, cost INTEGER, bytes INTEGER, delay INTEGER);

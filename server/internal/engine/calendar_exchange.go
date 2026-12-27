@@ -40,6 +40,10 @@ func (e *Engine) ExchangeEvents(ctx context.Context, name string, from, to time.
 		ev := calendar.Event{ID: fmt.Sprintf("ews-%x", id[:16]), Calendar: "ews:" + name, Title: strings.TrimSpace(r.Subject), Place: r.Location, AllDay: r.AllDay}
 		ev.RemoteID, ev.RemoteVersion = r.ID.ID, r.ID.ChangeKey
 		ev.InviteUID = r.UID
+		ev.ReservationKey = r.ReservationKey()
+		ev.AgendaFree = r.FreeBusy == "Free" || r.Response == "Decline"
+		ev.AgendaUnconfirmed = r.Meeting && r.Response != "Organizer" && r.Response != "Accept"
+
 		ev.ExchangeOrganizer = r.Response == "Organizer"
 		ev.ExchangeMeeting = r.Meeting
 		if r.Meeting && !ev.ExchangeOrganizer {

@@ -118,6 +118,14 @@ func (s *Store) Enqueue(kind, ref, payload string, priority int) error {
 
 // TakeWork берёт работы в аренду: пока аренда не истекла, их никто не возьмёт.
 func (s *Store) TakeWork(limit int, lease time.Duration) ([]*WorkItem, error) {
+	return s.takeWork(limit, lease, false)
+}
+
+// TakeAgendaWork не затрагивает остальную очередь ненастроенного экземпляра.
+func (s *Store) TakeAgendaWork(limit int, lease time.Duration) ([]*WorkItem, error) {
+	return s.takeWork(limit, lease, true)
+}
+func (s *Store) takeWork(limit int, lease time.Duration, agendaOnly bool) ([]*WorkItem, error) {
 	now := time.Now()
 	nowStr := now.Format(time.RFC3339)
 	// у аренды точность до наносекунды, а не до секунды, как у остальных
@@ -126,10 +134,17 @@ func (s *Store) TakeWork(limit int, lease time.Duration) ([]*WorkItem, error) {
 	nowNano := now.Format(time.RFC3339Nano)
 	// брошенные аренды (сервер перезапустили или убили) возвращаются в
 	// очередь сами, без участия того, кто их брал: он мог уже не жить
-	_, _ = s.db.Exec(`UPDATE work_queue SET state = 'waiting', lease = '' WHERE state = 'running' AND lease < ?`, nowNano)
+	filter := ""
+	args := []any{nowNano}
+	if agendaOnly {
+		filter = " AND kind = ? AND ref IN (SELECT id FROM federation_requests WHERE operation = ?)"
+		args = append(args, WorkFederation, AgendaReserve)
+	}
+	_, _ = s.db.Exec(`UPDATE work_queue SET state = 'waiting', lease = '' WHERE state = 'running' AND lease < ?`+filter, args...)
+	args[0] = nowStr
 	rows, err := s.db.Query(`SELECT `+workCols+` FROM work_queue
 		WHERE state = 'waiting' AND (not_before = '' OR not_before <= ?)
-		ORDER BY priority DESC, id LIMIT ?`, nowStr, limit)
+		`+filter+` ORDER BY priority DESC, id LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}

@@ -18,6 +18,7 @@ type Capability struct {
 	Confirm                                      bool
 }
 type Request struct {
+	Interval                                                                                         *BusyInterval `json:",omitempty"`
 	ID, Correlation, Group, Operation, Version, Resource, User, Purpose, Class, Model, Query, Record string
 	Deadline                                                                                         int64
 	Cost                                                                                             int
@@ -47,7 +48,7 @@ type FedCode struct {
 var fedName = regexp.MustCompile(`^[a-zA-Z0-9._:/-]{1,128}$`)
 
 func (f *Federation) Catalog() []Capability {
-	var list []Capability
+	list := []Capability{{Name: AgendaReserve, Version: "1", Schema: "calendar/interval", Effect: "write", Class: "project", Method: "agent-link", Fields: []string{"status"}, Limit: 1}}
 	for op, fields := range map[string]string{
 		"tasks.count": "count", "tasks.get": "title", "tasks.search": "title",
 		"memory.get": "text", "memory.search": "text", "model.count": "count", "tasks.create": "title",
@@ -150,6 +151,9 @@ func (f *Federation) Grant(r FedRule) (string, error) {
 	if !f.Enabled() || !ok || r.Version != c.Version || !validID(r.Group) || !validID(r.Peer) || !slices.Contains([]string{"in", "out"}, r.Direction) || !slices.Contains([]string{"deny", "ask", "allow"}, r.Mode) || r.Resource == "" || len(r.Resource) > 180 || !fedName.MatchString(r.User) || !fedName.MatchString(r.Purpose) || r.Class != "project" || !slices.Equal(c.Fields, r.Fields) || r.Remaining < 1 || r.Balance < 0 || r.Balance > f.Limit("budget") || r.Bytes < 1 || r.Bytes > f.Limit("bytes") || r.Until <= time.Now().Unix() {
 		return "", ErrFederation
 	}
+	if r.Operation == AgendaReserve && (r.Resource != "local" || r.User != "owner" || r.Purpose != "agenda") {
+		return "", ErrFederation
+	}
 	if (r.Operation == "model.count") != (r.Model != "") {
 		return "", ErrFederation
 	}
@@ -207,7 +211,7 @@ func (f *Federation) DropGrant(id string) error {
 	if e = clearFedCache(tx, r); e != nil {
 		return e
 	}
-	if _, e = tx.Exec("UPDATE federation_requests SET body='',result='',status=CASE WHEN status='running' THEN 'reconciliation_required' ELSE 'revoked' END WHERE grant_id=?", id); e != nil {
+	if _, e = tx.Exec("UPDATE federation_requests SET body='',result='',status=CASE WHEN operation=? AND status IN ('rejected','cancelled') THEN status WHEN status='running' THEN 'reconciliation_required' ELSE 'revoked' END WHERE grant_id=?", AgendaReserve, id); e != nil {
 		return e
 	}
 	if e = tx.Commit(); e == nil {
@@ -240,6 +244,9 @@ func (f *Federation) authorize(peer, dir string, q Request) (FedRule, error) {
 	var raw, role string
 	e = f.s.db.QueryRow("SELECT g.rule,m.role FROM federation_grants g JOIN federation_memberships m ON m.grp=g.grp AND m.peer=g.peer WHERE g.grp=? AND g.peer=? AND g.direction=? AND g.operation=? AND g.resource=?", q.Group, peer, dir, q.Operation, q.Resource).Scan(&raw, &role)
 	if e != nil || json.Unmarshal([]byte(raw), &r) != nil || r.Mode == "deny" || r.Version != q.Version || r.User != q.User || r.Model != q.Model || r.Purpose != q.Purpose || r.Class != q.Class || q.Deadline > r.Until || len(encode(q)) > r.Bytes || !slices.Equal(r.Fields, q.Fields) || role != "member" && !(role == "reader" && c.Effect == "read") {
+		return r, ErrFederation
+	}
+	if !f.allowProfileRequest(dir, q, r) {
 		return r, ErrFederation
 	}
 	if dir == "in" && (q.Operation == "memory.get" || q.Operation == "memory.search") {
@@ -287,6 +294,9 @@ func (f *Federation) Visible(peer, group, user, resource string) []Capability {
 		return nil
 	}
 	for _, r := range f.Rules() {
+		if mode := f.s.ProfileMode(); mode == ProfileLocal || (mode == ProfileHybrid && r.Operation != AgendaReserve) {
+			continue
+		}
 		if r.Peer != peer || r.Group != group || r.User != user || r.Resource != resource || r.Direction != "in" || r.Mode == "deny" || r.Until <= time.Now().Unix() {
 			continue
 		}

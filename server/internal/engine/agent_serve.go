@@ -427,6 +427,9 @@ func (e *Engine) noteCapabilities(name string, can []string) {
 
 // AskAgent — вызов способности агента. Неразрешённая не вызывается вовсе.
 func (e *Engine) AskAgent(ctx context.Context, name, can, method string, params any) (json.RawMessage, error) {
+	if (can == CanMemory || can == CanExecutor || method == notifyShowMethod) && e.protectedProfile() {
+		return nil, errAgentProfileData
+	}
 	if !e.AgentAllowed(name, can) {
 		return nil, fmt.Errorf("способность «%s» агенту «%s» не разрешена", can, name)
 	}
@@ -457,9 +460,20 @@ func (l *link) failWaiting(why string) {
 // уснувший мак перестаёт вычитывать, буфер наполняется, и запись висит
 // вечно — вместе с ней висел бы замок, а на нём весь экран «Агенты».
 func (l *link) write(body []byte) error {
+	return l.writeContext(context.Background(), body)
+}
+
+func (l *link) writeContext(ctx context.Context, body []byte) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_ = l.conn.SetWriteDeadline(time.Now().Add(linkWriteWait))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(linkWriteWait)
+	if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
+		deadline = end
+	}
+	_ = l.conn.SetWriteDeadline(deadline)
 	defer l.conn.SetWriteDeadline(time.Time{})
 	if _, err := fmt.Fprintf(l.out, "Content-Length: %d\r\n\r\n%s", len(body), body); err != nil {
 		return err
@@ -471,6 +485,9 @@ func (l *link) write(body []byte) error {
 const linkWriteWait = 10 * time.Second
 
 func (l *link) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	l.waitMu.Lock()
 	l.id++
 	id := l.id
@@ -487,7 +504,7 @@ func (l *link) call(ctx context.Context, method string, params any) (json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	werr := l.write(body)
+	werr := l.writeContext(ctx, body)
 	if werr != nil {
 		l.waitMu.Lock()
 		delete(l.waiting, id)

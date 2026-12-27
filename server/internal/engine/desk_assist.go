@@ -73,7 +73,7 @@ func (e *Engine) DeskSearch(ctx context.Context, account, query string) ([]store
 	client, model := e.coreModel()
 	if client != nil {
 		short, cancel := context.WithTimeout(ctx, 4*time.Second)
-		v, err := client.EmbedOne(short, query)
+		v, err := client.EmbedOne(e.profileModelContext(short), query)
 		cancel()
 		if _, current := e.coreModel(); err == nil && current == model {
 			vec = v

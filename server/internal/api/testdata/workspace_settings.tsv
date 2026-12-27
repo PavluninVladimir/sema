@@ -1,4 +1,7 @@
 key	kind	careful	Владелец определения	Хранилище	Читатели и привязки	Доступ
+agenda.poll_s	positive	false	api/agenda_reservations.go:16 agendaPollSeconds	SQLite/settings	api/agenda_reservations.go runAgendaReservations	S
+agenda.preferences	text	true	store/agenda_settings.go:11 agendaPreferences	SQLite/settings	store/agenda_settings.go AgendaSettings, api/desk_agenda_private.go handleDeskAgenda	S
+agenda.retry_s	positive	false	api/agenda_reservations.go:15 agendaRetrySeconds	SQLite/settings	api/agenda_reservations.go runAgendaReservations	S
 agents.development_enabled	flag	true	engine/development.go:18 DevelopmentEnabled	SQLite/settings	engine/development.go:20, api/agents.go:104, api/settings_agents.go:768	S
 agents.federation	flag	true	engine/federation.go:13 FederationEnabled	SQLite/settings	engine/federation.go:15, api/federation_actions.go:23, api/settings_agents.go:765	S
 agents.gateway	text	true	engine/setting_defs.go:183 gatewayAddrDef	SQLite/settings	engine/agent_gateway.go:75, api/agents.go:106, api/settings_agents.go:514	S
@@ -67,6 +70,7 @@ phone.auto	flag	true	engine/phone.go:18 PhoneAuto	SQLite/settings	api/settings_p
 phone.cloud	flag	true	engine/phone.go:19 PhoneCloud	SQLite/settings	api/settings_phone_calls.go:36, api/settings_phone_calls.go:191, engine/phone.go:30	S
 phone.facts	text	true	engine/phone.go:20 PhoneFacts	SQLite/settings	api/settings_phone_calls.go:38, api/settings_phone_calls.go:191, engine/phone.go:31	S
 prices.skip_sections	text	false	engine/setting_defs.go:82 priceSkipDef	SQLite/settings	engine/price_watch.go:816, engine/price_watch.go:825, api/settings_provider.go:219	S
+profile.mode	text	true	store/profile_mode.go:14 ProfileMode	SQLite/settings	store/profile_mode.go ProfileMode, engine/profile_mode.go, api/desk_agenda_private.go handleDeskAgenda	S
 push.sticky_alert	flag	false	engine/setting_defs.go:104 pushStickyDef	SQLite/settings	engine/push.go:327, api/notifications_push.go:255, api/notifications_push.go:354	S
 push.subject	text	false	engine/setting_defs.go:101 pushSubjectDef	SQLite/settings	engine/push.go:104, api/notifications_push.go:250, api/notifications_push.go:333, api/notifications_push.go:335	S
 push.ttl_alert_min	positive	false	engine/setting_defs.go:103 pushTTLAlertDef	SQLite/settings	engine/push.go:339, api/notifications_push.go:253, api/notifications_push.go:337	S

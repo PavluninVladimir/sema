@@ -5,24 +5,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"net"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/embed"
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"github.com/PavluninVladimir/sema/server/internal/script"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 func coreLoopback(base string) bool {
-	u, err := url.Parse(base)
-	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
-		return false
-	}
-	return u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
+	return llm.LoopbackModelURL(base)
 }
 
 // Core projections include private mail. Only an explicitly trusted local
@@ -55,7 +50,7 @@ func (e *Engine) indexCoreBatch(ctx context.Context) (bool, error) {
 	for i, r := range rows {
 		texts[i] = r.Title + "\n" + r.Body
 	}
-	vectors, err := client.Embed(ctx, texts)
+	vectors, err := client.Embed(e.profileModelContext(ctx), texts)
 	if err != nil {
 		return false, err
 	}
@@ -114,7 +109,7 @@ func (e *Engine) coreLookup(ctx context.Context, filter store.CoreFilter, query 
 	client, model := e.coreModel()
 	if client != nil {
 		short, cancel := context.WithTimeout(ctx, 1300*time.Millisecond)
-		vec, _ = client.EmbedOne(short, query)
+		vec, _ = client.EmbedOne(e.profileModelContext(short), query)
 		cancel()
 	}
 	return e.store.SearchCore(ctx, filter, query, model, vec, limit)

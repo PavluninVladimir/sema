@@ -43,6 +43,9 @@ func (b *catalogBuffer) Write(p []byte) (int, error) {
 }
 
 func ClientModels(ctx context.Context, client string) ([]string, error) {
+	if LocalModelsOnly(ctx) {
+		return nil, ErrLocalModelsOnly
+	}
 	var args []string
 	switch client {
 	case "codex":
@@ -67,6 +70,9 @@ func ClientModels(ctx context.Context, client string) ([]string, error) {
 	var out, diagnostic catalogBuffer
 	cmd.Stdout, cmd.Stderr = &out, &diagnostic
 	cmd.WaitDelay = time.Second
+	if LocalModelsOnly(ctx) {
+		return nil, ErrLocalModelsOnly
+	}
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("не удалось получить модели %s. Проверьте версию программы и вход в аккаунт", client)
 	}

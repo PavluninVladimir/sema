@@ -1266,7 +1266,7 @@ func notificationMessage(n *store.Notification) int64 {
 // deliver рассылает по включённым каналам: Mac — через ленту клиента (ничего
 // не шлёт), модуль-канал — функция deliver(n) с правом notify_channel.
 func (e *Engine) deliver(n *store.Notification) {
-	if n.State != store.NotifyOpen || n.Level == "ok" {
+	if n.State != store.NotifyOpen || n.Level == "ok" || e.protectedProfile() {
 		return
 	}
 	chans, _ := e.store.NotifyChannels()
@@ -1290,6 +1290,9 @@ func (e *Engine) deliver(n *store.Notification) {
 			// считается только после его ответа «показал»
 			go e.deliverMac(n)
 		case strings.HasPrefix(c.Kind, "module:"):
+			if e.protectedProfile() {
+				return
+			}
 			name := strings.TrimPrefix(c.Kind, "module:")
 			payload, _ := json.Marshal(map[string]any{"id": n.ID, "title": n.Title, "level": n.Level, "summary": n.Summary, "fields": n.Fields, "channel": c.Config})
 			_, err := e.RunModuleFor(context.Background(), name, "deliver("+string(payload)+")", "канал «"+c.Title+"»")
@@ -1377,6 +1380,7 @@ func (e *Engine) DeliveryChecker(list []*store.Notification) func(*store.Notific
 // DeliveryCheckerAt — то же на заданный момент: тихие часы зависят от часа,
 // и экран спрашивает по своим часам (стенд снимков их закрепляет).
 func (e *Engine) DeliveryCheckerAt(list []*store.Notification, now time.Time) func(*store.Notification) string {
+	protected := e.protectedProfile()
 	chans, _ := e.store.NotifyChannels()
 	var ids []int64
 	for _, n := range list {
@@ -1389,6 +1393,9 @@ func (e *Engine) DeliveryCheckerAt(list []*store.Notification, now time.Time) fu
 	return func(n *store.Notification) string {
 		if n == nil || n.State != store.NotifyOpen || n.Level == "ok" || !n.Undelivered() {
 			return ""
+		}
+		if protected {
+			return "содержание доступно здесь: режим профиля закрывает внешнюю доставку"
 		}
 		if len(chans) == 0 {
 			return "не доставлено: каналов доставки нет — запись ждёт только здесь"
@@ -1440,6 +1447,9 @@ func (e *Engine) DeliveryCheckerAt(list []*store.Notification, now time.Time) fu
 // сколько не дошло ни одним. Порог — самый низкий среди включённых
 // каналов: то, что каналы не берут нарочно, недоставкой не считается.
 func (e *Engine) DeliveryWeek() (undelivered, total int, note string) {
+	if e.protectedProfile() {
+		return 0, 0, "режим профиля оставляет уведомления на экране"
+	}
 	chans, _ := e.store.NotifyChannels()
 	min := e.deliveryMinLevel(chans)
 	if min == "" {
@@ -1455,6 +1465,9 @@ func (e *Engine) DeliveryWeek() (undelivered, total int, note string) {
 // канал — и запись молчала навсегда. Раз в час пробуем ещё раз то, что не
 // дошло ни одним каналом и не успело устареть.
 func (e *Engine) resendUndelivered(now time.Time) int {
+	if e.protectedProfile() {
+		return 0
+	}
 	// то, что устройствам с пушами не ушло в их тихие часы, уходит после них
 	pending := e.resendPushPending(now)
 	chans, _ := e.store.NotifyChannels()

@@ -50,7 +50,7 @@ func (e *Embedder) Embed(ctx context.Context, texts []string) ([][]float32, erro
 	if e.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+e.APIKey)
 	}
-	resp, err := e.client.Do(req)
+	resp, err := llm.DoModelRequest(e.client, req)
 	if err != nil {
 		return nil, err
 	}

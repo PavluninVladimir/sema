@@ -22,6 +22,9 @@ type executorLinkKey struct{}
 func (e *Engine) executorAsk(ctx context.Context, agent, method string, raw json.RawMessage) (any, error) {
 	e.agentMu.Lock()
 	defer e.agentMu.Unlock()
+	if e.protectedProfile() {
+		return nil, errAgentProfileData
+	}
 	a, ok := e.store.Agent(agent)
 	if !ok || a.State != store.AgentOK || AgentRole(a) != RoleResident || a.Fingerprint == "" || !slices.Contains(a.Can, CanExecutor) || !slices.Contains(a.Allowed, CanExecutor) {
 		return nil, errors.New("станции не разрешены поручения. Проверьте раздел «Агенты»")

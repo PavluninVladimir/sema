@@ -100,6 +100,10 @@ func (s *Server) agentsActions(req actionRequest) (string, error) {
 		s.lastAgentCheck = agentCheck{Name: req.Target, Text: text}
 		s.mu.Unlock()
 		return stayOnAgents(req, agentsScreen), nil
+	case "set_agenda_profile":
+		return stayOnAgents(req, exchangeScreen), s.saveAgendaProfile(req)
+	case "set_agenda_timing":
+		return stayOnAgents(req, exchangeScreen), s.saveSettings(req, settingParam{"retry", agendaRetrySeconds.Key, "Проверка очереди"}, settingParam{"poll", agendaPollSeconds.Key, "Сверка календарей"})
 	case "set_development_enabled":
 		return stayOnAgents(req, agentsScreen), st.SaveSetting(engine.DevelopmentEnabled, req.Params["development_enabled"])
 	case "revoke_development_rule":

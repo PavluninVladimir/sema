@@ -92,26 +92,50 @@ func (s *Store) CalendarEvents(from, to time.Time) ([]calendar.Event, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) SaveCalendarEvent(event calendar.Event) error {
+func (s *Store) SaveCalendarEvent(event calendar.Event, updates ...AgendaSourceUpdate) error {
 	previous := event.Revision
 	event.Revision++
 	start, end, content, err := calendarFields(event)
 	if err != nil {
 		return err
 	}
-	if previous == 0 {
-		return calendarChange(s.db.Exec(`INSERT INTO calendar_events
-			(id, calendar, remote_id, invite_uid, revision, date_only, start_at, end_at, content)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
-			event.ID, event.Calendar, event.RemoteID, event.InviteUID, event.Revision, event.AllDay, start, end, content))
-	}
-	return calendarChange(s.db.Exec(`UPDATE calendar_events SET calendar=?, remote_id=?, invite_uid=?,
-		revision=?, date_only=?, start_at=?, end_at=?, content=? WHERE id=? AND revision=?`,
-		event.Calendar, event.RemoteID, event.InviteUID, event.Revision, event.AllDay, start, end, content, event.ID, previous))
+	return s.writeCalendarAndAgenda(updates, func(db agendaExec) error {
+		if previous == 0 {
+			return calendarChange(db.Exec(`INSERT INTO calendar_events
+				(id, calendar, remote_id, invite_uid, revision, date_only, start_at, end_at, content)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+				event.ID, event.Calendar, event.RemoteID, event.InviteUID, event.Revision, event.AllDay, start, end, content))
+		}
+		return calendarChange(db.Exec(`UPDATE calendar_events SET calendar=?, remote_id=?, invite_uid=?,
+			revision=?, date_only=?, start_at=?, end_at=?, content=? WHERE id=? AND revision=?`,
+			event.Calendar, event.RemoteID, event.InviteUID, event.Revision, event.AllDay, start, end, content, event.ID, previous))
+	})
 }
 
-func (s *Store) DeleteCalendarEvent(id string, revision int64) error {
-	return calendarChange(s.db.Exec(`DELETE FROM calendar_events WHERE id=? AND revision=?`, id, revision))
+func (s *Store) DeleteCalendarEvent(id string, revision int64, updates ...AgendaSourceUpdate) error {
+	return s.writeCalendarAndAgenda(updates, func(db agendaExec) error {
+		return calendarChange(db.Exec(`DELETE FROM calendar_events WHERE id=? AND revision=?`, id, revision))
+	})
+}
+
+func (s *Store) writeCalendarAndAgenda(updates []AgendaSourceUpdate, write func(agendaExec) error) error {
+	if len(updates) == 0 {
+		return write(s.db)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := write(tx); err != nil {
+		return err
+	}
+	for _, update := range updates {
+		if err := recordAgendaUpdate(tx, update); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func calendarChange(result sql.Result, err error) error {
@@ -160,7 +184,7 @@ func (s *Store) CalendarCursor(id string) (string, time.Time, error) {
 }
 
 // ApplyCalendarChanges обновляет записи и курсор одним коммитом.
-func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full bool, lastFull time.Time) error {
+func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full bool, lastFull time.Time, agendaTargets ...string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -182,6 +206,9 @@ func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full b
 				return err
 			}
 			event.ID = before.ID
+			if before.ReservationKey != "" && event.ReservationKey == "" {
+				event.ReservationKey = before.ReservationKey
+			}
 			event.Revision = before.Revision
 			if event.RemoteVersion != before.RemoteVersion {
 				event.Revision++
@@ -205,8 +232,19 @@ func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full b
 			event.ID, id, event.RemoteID, event.InviteUID, event.Revision, event.AllDay, start, end, content); err != nil {
 			return err
 		}
+		if len(agendaTargets) > 0 {
+			if err := recordAgendaUpdate(tx, AgendaSourceUpdate{Event: event, Targets: agendaTargets}); err != nil {
+				return err
+			}
+		}
 	}
 	for _, remote := range changes.Cancelled {
+		if len(agendaTargets) > 0 {
+			event := calendar.Event{Calendar: id, RemoteID: remote}
+			if err := recordAgendaUpdate(tx, AgendaSourceUpdate{Event: event, Targets: agendaTargets, Remove: true}); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(`DELETE FROM calendar_events WHERE calendar=? AND remote_id=?`, id, remote); err != nil {
 			return err
 		}

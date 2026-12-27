@@ -3,31 +3,62 @@ package ews
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 )
 
 // Appointment — один экземпляр встречи. CalendarView раскрывает серии на стороне Exchange.
 type Appointment struct {
-	Organizer        string    `xml:"Organizer>Mailbox>Name"`
-	OrganizerAddress string    `xml:"Organizer>Mailbox>EmailAddress"`
-	ID               idAttr    `xml:"ItemId"`
-	Subject          string    `xml:"Subject"`
-	Location         string    `xml:"Location"`
-	Start            time.Time `xml:"Start"`
-	End              time.Time `xml:"End"`
-	AllDay           bool      `xml:"IsAllDayEvent"`
-	Cancelled        bool      `xml:"IsCancelled"`
-	Kind             string    `xml:"CalendarItemType"`
-	Response         string    `xml:"MyResponseType"`
-	UID              string    `xml:"UID"`
-	Meeting          bool      `xml:"IsMeeting"`
+	Extended         []appointmentExtendedProperty `xml:"ExtendedProperty"`
+	FreeBusy         string                        `xml:"LegacyFreeBusyStatus"`
+	Sensitivity      string                        `xml:"Sensitivity"`
+	Reminder         bool                          `xml:"ReminderIsSet"`
+	Organizer        string                        `xml:"Organizer>Mailbox>Name"`
+	OrganizerAddress string                        `xml:"Organizer>Mailbox>EmailAddress"`
+	ID               idAttr                        `xml:"ItemId"`
+	Subject          string                        `xml:"Subject"`
+	Location         string                        `xml:"Location"`
+	Start            time.Time                     `xml:"Start"`
+	End              time.Time                     `xml:"End"`
+	AllDay           bool                          `xml:"IsAllDayEvent"`
+	Cancelled        bool                          `xml:"IsCancelled"`
+	Kind             string                        `xml:"CalendarItemType"`
+	Response         string                        `xml:"MyResponseType"`
+	UID              string                        `xml:"UID"`
+	Meeting          bool                          `xml:"IsMeeting"`
 }
 
-const appointmentShape = `<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>` +
+type appointmentExtendedProperty struct {
+	Field struct {
+		Set  string `xml:"DistinguishedPropertySetId,attr"`
+		GUID string `xml:"PropertySetId,attr"`
+		Name string `xml:"PropertyName,attr"`
+		Type string `xml:"PropertyType,attr"`
+	} `xml:"ExtendedFieldURI"`
+	Value string `xml:"Value"`
+}
+
+const reservationProperty = `<t:ExtendedFieldURI DistinguishedPropertySetId="PublicStrings" PropertyName="SemaAgendaReservation" PropertyType="String"/>`
+
+func (a Appointment) ReservationKey() string {
+	for _, p := range a.Extended {
+		public := p.Field.Set == "PublicStrings" ||
+			strings.EqualFold(strings.Trim(p.Field.GUID, "{}"), "00020329-0000-0000-c000-000000000046")
+		if public && p.Field.Name == "SemaAgendaReservation" && p.Field.Type == "String" {
+			return p.Value
+		}
+	}
+	return ""
+}
+
+const appointmentProperties = `<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>` +
 	`<t:FieldURI FieldURI="item:Subject"/><t:FieldURI FieldURI="calendar:Start"/><t:FieldURI FieldURI="calendar:End"/>` +
 	`<t:FieldURI FieldURI="calendar:Location"/><t:FieldURI FieldURI="calendar:IsAllDayEvent"/><t:FieldURI FieldURI="calendar:IsCancelled"/>` +
-	`<t:FieldURI FieldURI="calendar:CalendarItemType"/><t:FieldURI FieldURI="calendar:MyResponseType"/><t:FieldURI FieldURI="calendar:IsMeeting"/><t:FieldURI FieldURI="calendar:Organizer"/><t:FieldURI FieldURI="calendar:UID"/>` +
-	`</t:AdditionalProperties></m:ItemShape>`
+	`<t:FieldURI FieldURI="calendar:CalendarItemType"/><t:FieldURI FieldURI="calendar:MyResponseType"/><t:FieldURI FieldURI="calendar:IsMeeting"/><t:FieldURI FieldURI="calendar:Organizer"/><t:FieldURI FieldURI="calendar:UID"/>`
+const appointmentShape = appointmentProperties + `</t:AdditionalProperties></m:ItemShape>`
+const reservationShape = appointmentProperties +
+	`<t:FieldURI FieldURI="calendar:LegacyFreeBusyStatus"/><t:FieldURI FieldURI="item:Sensitivity"/><t:FieldURI FieldURI="item:ReminderIsSet"/>` +
+	reservationProperty + `</t:AdditionalProperties></m:ItemShape>`
 
 func (c *Client) Appointments(ctx context.Context, from, to time.Time) ([]Appointment, error) {
 	return c.calendarItems(ctx, from, to, false)
@@ -54,7 +85,7 @@ func (c *Client) calendarItems(ctx context.Context, from, to time.Time, includeC
 		if budget < 0 {
 			return fmt.Errorf("слишком много встреч, выберите меньший период")
 		}
-		body := `<m:FindItem Traversal="Shallow">` + appointmentShape +
+		body := `<m:FindItem Traversal="Shallow">` + reservationShape +
 			`<m:CalendarView MaxEntriesReturned="500" StartDate="` + a.UTC().Format(time.RFC3339) + `" EndDate="` + b.UTC().Format(time.RFC3339) + `"/>` +
 			`<m:ParentFolderIds><t:DistinguishedFolderId Id="calendar"/></m:ParentFolderIds></m:FindItem>`
 		var env envelope

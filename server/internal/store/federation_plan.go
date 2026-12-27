@@ -180,7 +180,7 @@ func (f *Federation) View() FedView {
 	v.Copies = f.Copies()
 	v.Limits = map[string]int{}
 	now := time.Now().Unix()
-	_, _ = f.s.db.Exec("UPDATE federation_requests SET body='',result='',status='expired' WHERE deadline<=? AND status NOT IN ('expired','reconciliation_required','effect_confirmed','running')", now)
+	_, _ = f.s.db.Exec("UPDATE federation_requests SET body='',result='',status=CASE WHEN operation=? AND status IN ('rejected','cancelled') THEN status ELSE 'expired' END WHERE deadline<=? AND status NOT IN ('expired','reconciliation_required','effect_confirmed','running') AND NOT (operation=? AND status IN ('rejected','cancelled') AND body='' AND result='')", AgendaReserve, now, AgendaReserve)
 	_, _ = f.s.db.Exec("DELETE FROM federation_audit WHERE stamp<?", now-int64(f.Limit("retention")))
 	rows, e := f.s.db.Query("SELECT id,title,leader FROM federation_groups ORDER BY title")
 	if e == nil {

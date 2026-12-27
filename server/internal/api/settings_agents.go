@@ -762,6 +762,9 @@ func (s *Server) buildExchange(doc *Document) error {
 	doc.Layout = "wide"
 	doc.ToolbarActions = []Action{{Action: "$goto", Target: agentsScreen, Label: "Агенты"}}
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
+	for _, c := range s.agendaControls() {
+		add(c)
+	}
 	add(Component{Type: "form", ID: "federation-switch", Style: formRows, Title: "Другие Сёмы", Fields: []Field{s.settingField(engine.FederationEnabled.Key, "federation", "Обмен через агента", "Нужны два подтверждения и отдельные разрешения проектов.", "")}, Submit: &Action{Action: "set_federation", Label: "Сохранить"}})
 	add(Component{Type: "row", Title: "Другие Сёмы", Caption: "Связи, права, поручения и общая память", Actions: []Action{{Action: "$goto", Target: fedAddr("1"), Label: "Открыть"}}})
 	add(Component{Type: "form", ID: "development-enabled", Title: "Обмен через агента", Style: formRows,
