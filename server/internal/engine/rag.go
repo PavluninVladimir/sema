@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/embed"
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -140,6 +141,10 @@ func (e *Engine) ragExamplesExcept(vec []float32, excluded map[int64]bool) strin
 // backfillEmbeddings векторизует письма, попавшие в базу до включения RAG.
 func (e *Engine) backfillEmbeddings(ctx context.Context) {
 	if e.embedder == nil {
+		return
+	}
+	ctx = e.profileModelContext(ctx)
+	if llm.LocalModelsOnly(ctx) && !llm.LoopbackModelURL(e.embedder.BaseURL) {
 		return
 	}
 	for {
@@ -311,6 +316,10 @@ func (e *Engine) VectorsNotBuilt() (int64, string) {
 func (e *Engine) embedIfAllowed(ctx context.Context, text string) ([]float32, error) {
 	if e.embedder == nil {
 		return nil, fmt.Errorf("RAG не настроен")
+	}
+	ctx = e.profileModelContext(ctx)
+	if llm.LocalModelsOnly(ctx) && !llm.LoopbackModelURL(e.embedder.BaseURL) {
+		return nil, llm.ErrLocalModelsOnly
 	}
 	if !e.EmbedTrusted() {
 		if give, why := e.outsideCut(true, sentClass(text), ""); !give {

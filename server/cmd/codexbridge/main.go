@@ -24,6 +24,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 )
 
 type chatReq struct {
@@ -61,12 +63,17 @@ func main() {
 	}
 	addr := os.Getenv("CODEX_BRIDGE_ADDR")
 	if addr == "" {
-		addr = "0.0.0.0:8791"
+		addr = "0.0.0.0:" + llm.CodexBridgePort
 	}
 	if _, err := exec.LookPath("codex"); err != nil {
 		log.Fatal("клиент codex не найден в PATH")
 	}
+	log.Printf("мост к Codex слушает %s", addr)
+	srv := &http.Server{Addr: addr, Handler: bridgeHandler(token), ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(srv.ListenAndServe())
+}
 
+func bridgeHandler(token string) http.Handler {
 	mux := http.NewServeMux()
 	guard := func(w http.ResponseWriter, r *http.Request) bool {
 		if r.Header.Get("Authorization") != "Bearer "+token {
@@ -80,11 +87,15 @@ func main() {
 			return
 		}
 		writeJSON(w, map[string]any{"object": "list", "data": []map[string]any{
-			{"id": "codex", "object": "model", "owned_by": "openai"},
+			{"id": llm.CodexBridgeModel, "object": "model", "owned_by": "openai"},
 		}})
 	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		if !guard(w, r) {
+			return
+		}
+		if r.Header.Get(llm.LocalModelOnlyHeader) != "" {
+			http.Error(w, "мост к Codex требует подключения к провайдеру", http.StatusUnprocessableEntity)
 			return
 		}
 		var req chatReq
@@ -115,7 +126,7 @@ func main() {
 			return
 		}
 		out := chatResp{ID: "codex-" + fmt.Sprint(time.Now().UnixNano()), Object: "chat.completion",
-			Created: time.Now().Unix(), Model: firstNonEmpty(req.Model, "codex")}
+			Created: time.Now().Unix(), Model: firstNonEmpty(req.Model, llm.CodexBridgeModel)}
 		out.Choices = append(out.Choices, struct {
 			Index   int `json:"index"`
 			Message struct {
@@ -134,9 +145,7 @@ func main() {
 		writeJSON(w, map[string]any{"ok": true})
 	})
 
-	log.Printf("мост к Codex слушает %s", addr)
-	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	return mux
 }
 
 // runCodex — один вызов клиента. Только чтение и без следов на диске:
@@ -151,7 +160,7 @@ func runCodex(prompt, model string) (string, error) {
 
 	args := []string{"exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
 		"--color", "never", "-o", last}
-	if model != "" && model != "codex" {
+	if model != "" && model != llm.CodexBridgeModel {
 		args = append(args, "--model", model)
 	}
 	args = append(args, prompt)

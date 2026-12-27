@@ -84,7 +84,7 @@ func (p *perplexity) ask(ctx context.Context, prompt string) (string, Usage, err
 	if p.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+p.apiKey)
 	}
-	resp, err := p.client.Do(req)
+	resp, err := DoModelRequest(p.client, req)
 	if err != nil {
 		return "", Usage{}, err
 	}

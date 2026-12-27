@@ -191,7 +191,7 @@ func (o *openAI) post(ctx context.Context, build func() map[string]any, sse bool
 		if o.apiKey != "" {
 			req.Header.Set("Authorization", "Bearer "+o.apiKey)
 		}
-		resp, err := o.client.Do(req)
+		resp, err := DoModelRequest(o.client, req)
 		if err != nil {
 			return nil, err
 		}
@@ -418,7 +418,7 @@ func (o *openAI) search(ctx context.Context, prompt string) (string, error) {
 	if o.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+o.apiKey)
 	}
-	resp, err := o.client.Do(req)
+	resp, err := DoModelRequest(o.client, req)
 	if err != nil {
 		return "", err
 	}

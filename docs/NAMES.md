@@ -579,6 +579,7 @@
 | настройка вне индекса | `outsideIndexKeys` | параметры экрана «Модули → Пределы»: индекс его не обходит, а журналу имя нужно |
 | сохранение формы со своими кнопками | `formSubmit` | единственная кнопка `save_`/`set_` у формы без `Submit` |
 | осторожная настройка | `SettingDef.Careful`, `store.Careful`, `indexEntry.Careful`, `pinnable` | вход и доступ, доверие, самостоятельность серверов, «Опасное», секреты: «Под рукой» их не берёт никогда |
+| режим обработки профиля | `store.ProfileMode`, `profile.mode` | обычная, локальная или гибридная политика обработки и обмена |
 | имя параметра (журнал) | `settingName`, `nameOf`, `ruleName`, `splitSource`, `settings_names.go` | по порядку: ключ реестра, вид ключа (`ssh.rules.*`, `mcp.rules.*`), экран и действие, сам ключ |
 | «Ваши правки» / «Служебные» / «Все» | `store.SettingsLogMine` / `SettingsLogService` / `SettingsLogAll`, `SettingsLogView`, `CountSettingsLogView`, `changesFilter` | отбор журнала настроек; по умолчанию — ваши |
 | служебная отметка | `store.SettingsLogMarks` (`settings_log.marks`), `IsServiceMark`, `ParseSettingMarks`, `settingsLogMarksSeed` | курсор, счётчик, «когда в прошлый раз», последняя ошибка: пишется как раньше, по умолчанию спрятана; список — настройка, не код |

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,7 +30,7 @@ func TypeSafeModels(ctx context.Context, transport http.RoundTripper, key string
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
-	resp, err := typeSafeClient(transport).Do(req)
+	resp, err := DoModelRequest(typeSafeClient(transport), req)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +119,10 @@ func ChooseTypeSafe(ctx context.Context, transport http.RoundTripper, key, model
 	if err := beforeSend(); err != nil {
 		return result, false, err
 	}
-	resp, err := typeSafeClient(transport).Do(req)
+	resp, err := DoModelRequest(typeSafeClient(transport), req)
+	if errors.Is(err, ErrLocalModelsOnly) {
+		return result, false, err
+	}
 	if err != nil {
 		return result, true, err
 	}

@@ -41,7 +41,7 @@ func strictDevelopmentJSON(raw []byte, v any) bool {
 // Для передачи между узлами нужны ещё правила конкретной пары и проекта.
 func (e *Engine) developmentNote(agent string, raw json.RawMessage) (any, error) {
 	denied := errors.New("обмен заметками для проекта не разрешён")
-	if !e.DevelopmentOn() {
+	if e.protectedProfile() || !e.DevelopmentOn() {
 		return nil, denied
 	}
 	var v developmentEvent
@@ -107,6 +107,9 @@ func (e *Engine) developmentNote(agent string, raw json.RawMessage) (any, error)
 		}
 	}
 	if v.Stage == "process" && rule.Export && text != "" {
+		if e.protectedProfile() {
+			return reply, nil
+		}
 		for _, area := range o.Consumer.Areas {
 			a, ok := e.store.MemoryArea(area)
 			if !ok || !a.Outbound {

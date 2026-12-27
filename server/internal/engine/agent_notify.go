@@ -171,6 +171,9 @@ func (e *Engine) MacChannelNote() string {
 // NotifyFeedFor — что житель машины пропустил, пока был без связи. Тот же
 // отбор, что у доставки: порог канала, источники, тихие часы.
 func (e *Engine) NotifyFeedFor(after int64, limit int) []NotifyCard {
+	if e.protectedProfile() {
+		return nil
+	}
 	mac := e.macChannel()
 	if mac == nil || inQuietHours(mac, time.Now()) {
 		return nil

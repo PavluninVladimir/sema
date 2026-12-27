@@ -37,7 +37,7 @@ func (e *Engine) RefreshJevCatalog(ctx context.Context) error {
 	if key == "" {
 		return fmt.Errorf("задайте ключ API в карточке TypeSafe")
 	}
-	ids, err := llm.TypeSafeModels(ctx, e.jevTransport, key)
+	ids, err := llm.TypeSafeModels(e.profileModelContext(ctx), e.jevTransport, key)
 	if err != nil {
 		return err
 	}
@@ -221,7 +221,7 @@ func jevMailText(m *store.Message) string {
 }
 
 func (e *Engine) jevMailAllowed(m *store.Message, text string) bool {
-	if e.MailboxReadOnly(m.Account) || e.mailboxClosedForCloud(m.Account) {
+	if e.protectedProfile() || e.MailboxReadOnly(m.Account) || e.mailboxClosedForCloud(m.Account) {
 		return false
 	}
 	class := e.ClassOfMessage(m)
@@ -251,7 +251,7 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 	start := time.Now()
 	deadline, _ := ctx.Deadline()
 	reserved := false
-	result, sent, err := llm.ClassifyTypeSafeSpam(ctx, e.jevTransport, key, policy.Model, letter, func() error {
+	result, sent, err := llm.ClassifyTypeSafeSpam(e.profileModelContext(ctx), e.jevTransport, key, policy.Model, letter, func() error {
 		if !e.jevMailAllowed(m, text) || e.JevPolicy() != policy || e.ProviderKey(TypeSafeProvider) != key {
 			return skipped
 		}

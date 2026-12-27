@@ -606,6 +606,9 @@ func pushEffective(c *store.NotifyChannel, d *store.PushSubscription) *store.Not
 // сразу, а не копится отказами. Сменившийся ключ — не отказ службы, а наша
 // беда, и о ней говорится человеку.
 func (e *Engine) deliverWeb(ctx context.Context, n *store.Notification, c *store.NotifyChannel) {
+	if e.protectedProfile() {
+		return
+	}
 	if _, _, err := e.VAPIDKeys(); err != nil {
 		if channelTakes(c, n, NotifySourceGroup(n), time.Now()) == "" {
 			e.store.MarkDelivered(n.ID, c.Kind, err.Error())
@@ -639,6 +642,9 @@ func (e *Engine) deliverWeb(ctx context.Context, n *store.Notification, c *store
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				if e.protectedProfile() {
+					return
+				}
 				r := e.pushOne(ctx, s, payload, topic, n.Level)
 				if r.OK() {
 					// ушло сейчас — ждать конца тихих часов нечего: иначе
@@ -694,6 +700,9 @@ func (e *Engine) pushSummary(list []*store.Notification) pushPayload {
 // накопилось: одну запись пушем, несколько — одним общим пушем. Зовётся
 // тем же часовым проходом, что и повтор недоставленного.
 func (e *Engine) resendPushPending(now time.Time) int {
+	if e.protectedProfile() {
+		return 0
+	}
 	chans, _ := e.store.NotifyChannels()
 	var web *store.NotifyChannel
 	for _, c := range chans {
@@ -736,6 +745,9 @@ func (e *Engine) resendPushPending(now time.Time) int {
 		var done []int64
 		for _, n := range live {
 			done = append(done, n.ID)
+		}
+		if e.protectedProfile() {
+			return sent
 		}
 		if len(live) == 1 {
 			res = e.pushOne(context.Background(), s, e.pushPayload(live[0]), pushTopic(live[0]), live[0].Level)

@@ -112,6 +112,9 @@ func newCLI(name string, p config.Provider) *cliProvider {
 func (c *cliProvider) Name() string { return c.name }
 
 func (c *cliProvider) Complete(ctx context.Context, prompt string) (string, error) {
+	if LocalModelsOnly(ctx) {
+		return "", ErrLocalModelsOnly
+	}
 	if c.modelErr != nil {
 		return "", c.modelErr
 	}
@@ -131,6 +134,9 @@ func (c *cliProvider) Complete(ctx context.Context, prompt string) (string, erro
 	var out, errBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errBuf
 	started := time.Now()
+	if LocalModelsOnly(ctx) {
+		return "", ErrLocalModelsOnly
+	}
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if msg == "" {

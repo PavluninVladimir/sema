@@ -190,6 +190,7 @@ func (s *Server) buildFederation(doc *Document, tab string) error {
 			ops = append(ops, c.Name)
 		}
 		form("rule", "Правило для одного ресурса", "Сохранить правило", group, peer, fedPick("direction", "Направление", "Входящие", "Исходящие"), fedPick("operation", "Операция", ops...), fedText("resource", "Номер чата задач или область памяти", ""), fedText("user", "Пользователь", "owner"), fedText("purpose", "Цель", "review"), fedPick("mode", "Решение", "Запретить", "Спрашивать", "Разрешить"), fedText("model", "Локальная модель для подсчёта", ""), fedText("ttl", "Срок в секундах", "3600"), fedText("calls", "Вызовы", "1"), fedText("budget", "Бюджет в копейках", "0"), fedText("bytes", "Предел байт", "16384"))
+		row("Резервирование времени · calendar.reserve", "Для календаря Сёмы укажите ресурс local, пользователя owner и цель agenda. Разрешите направление отдельно на обеих сторонах. Время встречи станет видно получателю.")
 		row("Смена правила отменяет прежний допуск", "Проверьте ожидающие поручения перед сохранением.", fedGo(8), fedGo(10))
 	case 7:
 		for _, c := range f.Catalog() {
@@ -247,6 +248,13 @@ func (s *Server) buildFederation(doc *Document, tab string) error {
 				}
 				key := j.ID + "/" + j.Digest
 				row("Ресурс "+q.Resource+" · "+q.User, q.Purpose+" · "+strings.Join(q.Fields, ", ")+" · "+q.Record)
+				if v := q.Interval; v != nil {
+					if v.Remove {
+						row("Снять резерв времени", v.Key)
+					} else {
+						row("Занять время без приглашений", time.Unix(v.Start, 0).UTC().Format("02.01.2006 15:04")+" — "+time.Unix(v.End, 0).UTC().Format("02.01.2006 15:04")+" UTC · "+v.Key)
+					}
+				}
 				if q.Query != "" {
 					row("Текст запроса", q.Query)
 				}

@@ -9,6 +9,9 @@ import (
 const ClockFormat = "15:04"
 
 type Event struct {
+	ReservationKey                        string `json:",omitempty"`
+	AgendaFree, AgendaUnconfirmed         bool   `json:",omitempty"`
+	AgendaUID, AgendaOccurrence           string `json:",omitempty"`
 	InviteStatus, InviteOrganizer         string `json:",omitempty"`
 	ExchangeOrganizer, ExchangeMeeting    bool   `json:",omitempty"`
 	ID, Calendar, RemoteID, RemoteVersion string

@@ -274,7 +274,9 @@ func loadPerCPU() (float64, bool) {
 }
 
 // queuePass — проход очереди: работы по одной, с паузой между ними.
-func (e *Engine) queuePass(ctx context.Context) string {
+func (e *Engine) queuePass(ctx context.Context) string { return e.queuePassFor(ctx, false) }
+
+func (e *Engine) queuePassFor(ctx context.Context, agendaOnly bool) string {
 	if e.QueuePaused() {
 		return "очередь на паузе"
 	}
@@ -291,11 +293,18 @@ func (e *Engine) queuePass(ctx context.Context) string {
 			return fmt.Sprintf("машине тесно: свободно %d МБ из нужных %d — проход пропущен", free, needFree)
 		}
 	}
-	items, err := e.store.TakeWork(e.QueueBatch(), queueLeaseMins*time.Minute)
+	take := e.store.TakeWork
+	if agendaOnly {
+		take = e.store.TakeAgendaWork
+	}
+	items, err := take(e.QueueBatch(), queueLeaseMins*time.Minute)
 	if err != nil {
 		return "очередь: " + err.Error()
 	}
 	if len(items) == 0 {
+		if agendaOnly {
+			return "нет поручений календаря"
+		}
 		if n := e.store.PurgeWorkDone(time.Now().AddDate(0, 0, -e.QueueKeepDays()).Format(time.RFC3339)); n > 0 {
 			return fmt.Sprintf("работы нет · убрано старого %d", n)
 		}

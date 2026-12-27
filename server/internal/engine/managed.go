@@ -168,6 +168,9 @@ func (e *Engine) ChangeExecutorBuild(ctx context.Context, id, rev int64, build s
 func (e *Engine) StartManagedPlan(ctx context.Context, key, request, goal, criteria, build string, budget int) (store.ExecutorStatus, error) {
 	e.agentMu.Lock()
 	defer e.agentMu.Unlock()
+	if e.protectedProfile() {
+		return store.ExecutorStatus{}, errAgentProfileData
+	}
 	p := e.managed[key]
 	if !e.validManaged(p) {
 		return store.ExecutorStatus{}, errManaged

@@ -210,6 +210,21 @@ func (f *Federation) exchange(ctx context.Context, p FedPeer, m FedMessage) (Rep
 
 	c, cancel := context.WithDeadline(c, time.Unix(packet.Expires, 0))
 	defer cancel()
+	if err := c.Err(); err != nil {
+		return Reply{}, err
+	}
+	if m.Operation == "rpc" && m.Request.Operation == AgendaReserve {
+		q := m.Request
+		r, err := f.authorize(p.ID, "out", q)
+		if err != nil {
+			return Reply{}, err
+		}
+		var current int
+		err = f.s.db.QueryRowContext(c, "SELECT 1 FROM federation_requests WHERE id=? AND peer=? AND direction='out' AND status='running' AND grant_id=? AND revision=? AND deadline>?", q.ID, p.ID, r.ID, r.Revision, time.Now().Unix()).Scan(&current)
+		if err != nil || current != 1 {
+			return Reply{}, ErrFederation
+		}
+	}
 	ans, err := f.Relay(c, p.Agent, packet)
 	if err != nil || c.Err() != nil {
 		return Reply{}, errors.New("нет ответа от узла")
@@ -295,6 +310,9 @@ func (f *Federation) Receive(ctx context.Context, agent string, p Packet) (Packe
 				return Packet{}, ErrFederation
 			}
 			r, err = f.Accept(c, peer.ID, m.Request)
+			if err == nil && m.Request.Operation == AgendaReserve {
+				_, err = f.authorize(peer.ID, "in", m.Request)
+			}
 		default:
 			return Packet{}, ErrFederation
 		}

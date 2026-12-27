@@ -35,6 +35,7 @@ type Server struct {
 	screenNow         func() time.Time // nil — системные часы; см. Server.now
 	deskData          deskSources
 	calendarMu        sync.Mutex
+	agendaGoogleSync  sync.Map // календарь → время последней успешной проверки в этом процессе
 	calendarPending   *calendarOAuthLink
 	calendarProviders map[string]calendar.Provider
 	eng               *engine.Engine
@@ -135,6 +136,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
 	s.registerWorkspace(mux)
 	mux.HandleFunc("GET /api/ui", s.timedAPI("/api/ui", s.handleUI))
+	mux.HandleFunc("GET /api/desk/agenda", s.timedAPI("/api/desk/agenda", s.handleDeskAgenda))
+	mux.HandleFunc("PUT /api/desk/agenda", s.timedAPI("/api/desk/agenda", s.handleDeskAgenda))
 	mux.HandleFunc("POST /api/desk/assist", s.timedAPI("/api/desk/assist", s.handleDeskAssist))
 	mux.HandleFunc("POST "+deskDoorPath, s.handleDeskDoor)
 	mux.HandleFunc("GET "+jumpPath, s.handleJump)
@@ -1500,6 +1503,17 @@ func Serve(ctx context.Context, addr string, eng *engine.Engine) error {
 	srv.ConnContext = connContext
 	s.door.inner = handler
 	defer s.door.close()
+	agendaCtx, cancelAgenda := context.WithCancel(ctx)
+	agendaDone := make(chan struct{})
+	go func() {
+		defer close(agendaDone)
+		s.runAgendaReservations(agendaCtx)
+	}()
+	defer func() {
+		cancelAgenda()
+		<-agendaDone
+	}()
+
 	if path, ok := host.SocketPath(addr); ok {
 		log.Printf("Sema API on unix:%s", path)
 	} else {

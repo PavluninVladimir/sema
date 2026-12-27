@@ -98,7 +98,9 @@ type googleMoment struct {
 }
 
 type googleGuest struct {
-	Email string `json:"email"`
+	Email          string `json:"email"`
+	Self           bool   `json:"self,omitempty"`
+	ResponseStatus string `json:"responseStatus,omitempty"`
 }
 
 type googleReminder struct {
@@ -111,19 +113,29 @@ type googleReminders struct {
 	Overrides  []googleReminder `json:"overrides,omitempty"`
 }
 
+type googleExtendedProperties struct {
+	Private map[string]string `json:"private,omitempty"`
+}
+
 type googleEvent struct {
-	ID             string           `json:"id,omitempty"`
-	Etag           string           `json:"etag,omitempty"`
-	Status         string           `json:"status,omitempty"`
-	Summary        string           `json:"summary"`
-	Description    string           `json:"description"`
-	Location       string           `json:"location"`
-	Start          googleMoment     `json:"start"`
-	End            googleMoment     `json:"end"`
-	RecurringEvent string           `json:"recurringEventId,omitempty"`
-	Attendees      *[]googleGuest   `json:"attendees,omitempty"`
-	Reminders      *googleReminders `json:"reminders,omitempty"`
-	Recurrence     []string         `json:"recurrence,omitempty"`
+	ICalUID       string        `json:"iCalUID,omitempty"`
+	OriginalStart *googleMoment `json:"originalStartTime,omitempty"`
+
+	ExtendedProperties *googleExtendedProperties `json:"extendedProperties,omitempty"`
+	Transparency       string                    `json:"transparency,omitempty"`
+	Visibility         string                    `json:"visibility,omitempty"`
+	ID                 string                    `json:"id,omitempty"`
+	Etag               string                    `json:"etag,omitempty"`
+	Status             string                    `json:"status,omitempty"`
+	Summary            string                    `json:"summary"`
+	Description        string                    `json:"description"`
+	Location           string                    `json:"location"`
+	Start              googleMoment              `json:"start"`
+	End                googleMoment              `json:"end"`
+	RecurringEvent     string                    `json:"recurringEventId,omitempty"`
+	Attendees          *[]googleGuest            `json:"attendees,omitempty"`
+	Reminders          *googleReminders          `json:"reminders,omitempty"`
+	Recurrence         []string                  `json:"recurrence,omitempty"`
 }
 
 func googlePath(id string) string { return "/calendars/" + url.PathEscape(id) + "/events" }
@@ -259,12 +271,31 @@ func (item googleEvent) event(collection Collection) (Event, error) {
 		Title: item.Summary, Notes: item.Description, Place: item.Location, Zone: item.Start.TimeZone,
 		StartDate: item.Start.Date, EndDate: item.End.Date, AllDay: item.Start.Date != "",
 		RecurringID: item.RecurringEvent, Recurrence: item.Recurrence}
+	e.AgendaFree = item.Transparency == "transparent"
+	e.AgendaUnconfirmed = item.Status == "tentative"
+	e.AgendaUID = item.ICalUID
+	if original := item.OriginalStart; original != nil {
+		if stamp, err := time.Parse(time.RFC3339, original.DateTime); err == nil {
+			e.AgendaOccurrence = stamp.UTC().Format(time.RFC3339)
+		} else if stamp, err := time.Parse(time.DateOnly, original.Date); err == nil {
+			e.AgendaOccurrence = stamp.Format(time.DateOnly)
+		}
+	}
+	if item.ExtendedProperties != nil {
+		e.ReservationKey = item.ExtendedProperties.Private[googleReservationProperty]
+	}
 	if e.Title == "" {
 		e.Title = "(без названия)"
 	}
 	if item.Attendees != nil {
 		for _, guest := range *item.Attendees {
 			e.Attendees = append(e.Attendees, guest.Email)
+			if guest.Self && guest.ResponseStatus == "declined" {
+				e.AgendaFree = true
+			}
+			if guest.Self && guest.ResponseStatus != "" && guest.ResponseStatus != "accepted" {
+				e.AgendaUnconfirmed = true
+			}
 		}
 	}
 	if item.Reminders != nil {

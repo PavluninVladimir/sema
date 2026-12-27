@@ -71,7 +71,7 @@ func (a *anthropic) send(ctx context.Context, body []byte) (string, Usage, error
 	req.Header.Set("x-api-key", a.apiKey)
 	req.Header.Set("anthropic-version", "2023-06-01")
 
-	resp, err := a.client.Do(req)
+	resp, err := DoModelRequest(a.client, req)
 	if err != nil {
 		return "", Usage{}, err
 	}

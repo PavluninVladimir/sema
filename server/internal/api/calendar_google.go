@@ -270,7 +270,14 @@ func (s *Server) saveCalendarGoogleConfig(account string, params map[string]stri
 	return nil
 }
 
-func (s *Server) syncGoogleCalendar(ctx context.Context, provider calendar.Provider, col calendar.Collection, cursor string, fullAt time.Time) error {
+func (s *Server) syncGoogleCalendar(ctx context.Context, provider calendar.Provider, col calendar.Collection, cursor string, fullAt time.Time) (result error) {
+	defer func() {
+		if result != nil {
+			s.agendaGoogleSync.Delete(col.Key())
+			return
+		}
+		s.agendaGoogleSync.Store(col.Key(), time.Now())
+	}()
 	now := time.Now()
 	if now.Sub(fullAt) >= 30*24*time.Hour {
 		cursor = ""
@@ -286,7 +293,7 @@ func (s *Server) syncGoogleCalendar(ctx context.Context, provider calendar.Provi
 	if cursor == "" {
 		fullAt = now
 	}
-	return s.eng.Store().ApplyCalendarChanges(col.Key(), changes, cursor == "", fullAt)
+	return s.eng.Store().ApplyCalendarChanges(col.Key(), changes, cursor == "", fullAt, s.agendaTargets(col.Key())...)
 }
 
 func (s *Server) googleCalendarCollections() ([]calendar.Collection, error) {

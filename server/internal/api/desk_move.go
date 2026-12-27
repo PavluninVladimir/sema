@@ -69,7 +69,7 @@ func (s *Server) deskMoveKind(e calendar.Event) string {
 	return moveKind(e, s.eng.MailboxReadOnly)
 }
 func moveKind(e calendar.Event, readOnly func(string) bool) string {
-	if e.AllDay || e.Start.IsZero() || !e.Start.Before(e.End) || e.Start.Second() != 0 || e.End.Second() != 0 {
+	if e.ReservationKey != "" || e.AllDay || e.Start.IsZero() || !e.Start.Before(e.End) || e.Start.Second() != 0 || e.End.Second() != 0 {
 		return ""
 	}
 	if name, ok := strings.CutPrefix(e.Calendar, "ews:"); ok {
@@ -102,6 +102,9 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 		}
 	}
 	p := req.Params
+	if e.ReservationKey != "" {
+		return "", fmt.Errorf("техническая запись управляется исходной встречей")
+	}
 	if e.ID == "" || p["version"] != meetingStamp(e) {
 		return "", fmt.Errorf("встреча изменилась. Обновите календарь")
 	}
@@ -157,7 +160,8 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 		}
 		// Keep the accepted time visible while the next CalendarView obtains fresh change keys.
 		s.deskData.projectAcceptedMove(scope, e, start, end, series)
-		return "", nil
+		e.Start, e.End = start, end
+		return "", s.eng.Store().RecordAgendaUpdates(s.agendaSourceUpdate(e, false)...)
 	}
 	e.Start, e.End = start, end
 	if strings.HasPrefix(e.Calendar, "google:") {
@@ -174,7 +178,7 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 			return "", err
 		}
 	}
-	if err := s.eng.Store().SaveCalendarEvent(e); err != nil {
+	if err := s.eng.Store().SaveCalendarEvent(e, s.agendaSourceUpdate(e, false)...); err != nil {
 		return "", err
 	}
 	if e.RemoteID == "" {

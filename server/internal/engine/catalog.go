@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 )
 
 type CatalogModel struct {
@@ -73,7 +75,7 @@ func (e *Engine) Catalog(ctx context.Context, p ProviderConf, key string) ([]Cat
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(e.profileModelContext(ctx), http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +88,7 @@ func (e *Engine) Catalog(ctx context.Context, p ProviderConf, key string) ([]Cat
 			req.Header.Set("Authorization", "Bearer "+key)
 		}
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := llm.DoModelRequest(http.DefaultClient, req)
 	if err != nil {
 		return nil, fmt.Errorf("не отвечает: %w", err)
 	}

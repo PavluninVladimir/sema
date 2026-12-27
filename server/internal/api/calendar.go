@@ -336,6 +336,11 @@ func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 		doc.Heading = event.Title
 	}
 	doc.Components = append(doc.Components, backCrumb(calendarScreen, "Календарь", doc.Heading))
+	if event.ReservationKey != "" {
+		doc.Components = append(doc.Components, Component{Type: "row",
+			Subtitle: "Техническая запись управляется исходной встречей", Caption: dayTitle(eventDay(event)) + " · " + eventSpan(event)})
+		return
+	}
 	if doc.deskLive && event.Revision > 0 {
 		addMeetingLinks(doc, event.Place, event.Notes, nil)
 	}
@@ -419,6 +424,9 @@ func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 }
 
 func (s *Server) deleteCalendarEvent(req actionRequest, event calendar.Event) error {
+	if event.ReservationKey != "" {
+		return fmt.Errorf("техническая запись управляется исходной встречей")
+	}
 	if event.RemoteID != "" {
 		col, err := s.googleCalendarCollection(event.Calendar)
 		if err != nil {
@@ -432,7 +440,7 @@ func (s *Server) deleteCalendarEvent(req actionRequest, event calendar.Event) er
 			return err
 		}
 	}
-	if err := s.eng.Store().DeleteCalendarEvent(event.ID, event.Revision); err != nil {
+	if err := s.eng.Store().DeleteCalendarEvent(event.ID, event.Revision, s.agendaSourceUpdate(event, true)...); err != nil {
 		return err
 	}
 	s.eng.CloseNotification("calendar:"+event.ID, store.NotifyDone, "календарь")
@@ -475,6 +483,9 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 	}
 	if err != nil {
 		return "", err
+	}
+	if event.ReservationKey != "" {
+		return "", fmt.Errorf("техническая запись управляется исходной встречей")
 	}
 	if event.Revision != revision {
 		return "", store.ErrCalendarRevision
@@ -537,7 +548,7 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 			return "", err
 		}
 	}
-	if err := s.eng.Store().SaveCalendarEvent(event); err != nil {
+	if err := s.eng.Store().SaveCalendarEvent(event, s.agendaSourceUpdate(event, false)...); err != nil {
 		return "", err
 	}
 	if event.RemoteID == "" {

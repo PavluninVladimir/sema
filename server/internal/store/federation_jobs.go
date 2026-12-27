@@ -116,7 +116,22 @@ func (f *Federation) submit(ctx context.Context, peer, dir string, q Request) (o
 		if e != nil || j.Peer != peer || j.Direction != dir || j.Digest != digest || j.Revision != r.Revision {
 			return out, ErrFConflict
 		}
+		if q.Operation == AgendaReserve && dir == "in" && j.Status == "reconciliation_required" {
+			if err := f.retryBusy(ctx, j); err != nil && !errors.Is(err, ErrFWait) {
+				return out, err
+			}
+		}
 		return f.Result(q.ID)
+	}
+	if q.Operation == AgendaReserve && dir == "in" {
+		var refused string
+		err := tx.QueryRowContext(ctx, "SELECT status FROM federation_requests WHERE corr=? AND direction='in' AND peer=? AND grp=? AND operation=? AND status IN ('rejected','cancelled') LIMIT 1", q.Correlation, peer, q.Group, q.Operation).Scan(&refused)
+		if err == nil {
+			return Reply{ID: q.ID, Status: refused}, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return out, err
+		}
 	}
 	if status == "queued" {
 		if !debit(tx, r.ID, r.Revision, q.Cost) {
@@ -168,7 +183,7 @@ func (f *Federation) Approve(id, digest string, yes bool) error {
 	return tx.Commit()
 }
 func (f *Federation) Cancel(id string) error {
-	if !changed(f.s.db.Exec("UPDATE federation_requests SET status=CASE WHEN status='running' THEN 'reconciliation_required' ELSE 'cancelled' END WHERE id=? AND status IN ('queued','running','awaiting_confirmation','waiting')", id)) {
+	if !changed(f.s.db.Exec("UPDATE federation_requests SET status=CASE WHEN status='running' AND operation<>? THEN 'reconciliation_required' ELSE 'cancelled' END WHERE id=? AND (status IN ('queued','running','awaiting_confirmation','waiting') OR (operation=? AND status='reconciliation_required'))", AgendaReserve, id, AgendaReserve)) {
 		return ErrFederation
 	}
 	f.mu.Lock()
@@ -182,7 +197,7 @@ func (f *Federation) Cancel(id string) error {
 		if p, e := f.peer(j.Peer); e == nil && p.Active() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			if ack, err := f.exchange(ctx, p, FedMessage{Operation: "cancel", Request: Request{ID: id}}); err != nil || ack.ID != id || ack.Status != "cancelled" {
+			if ack, err := f.exchange(ctx, p, FedMessage{Operation: "cancel", Request: Request{ID: id}}); j.Operation != AgendaReserve && (err != nil || ack.ID != id || ack.Status != "cancelled") {
 				_, _ = f.s.db.Exec("UPDATE federation_requests SET status='reconciliation_required' WHERE id=? AND status='cancelled'", id)
 			}
 		}
@@ -242,15 +257,16 @@ func (f *Federation) Run(ctx context.Context, id string) error {
 	if e != nil {
 		return nil
 	}
-	if j.Status == "running" {
+	if j.Status == "running" && q.Operation != AgendaReserve {
 		_, _ = f.s.db.Exec("UPDATE federation_requests SET status='reconciliation_required' WHERE id=? AND status='running'", id)
 		return nil
 	}
-	if j.Status != "queued" && j.Status != "waiting" {
+	recoverAgenda := q.Operation == AgendaReserve && (j.Status == "running" || (j.Direction == "in" && j.Status == "reconciliation_required"))
+	if j.Status != "queued" && j.Status != "waiting" && !recoverAgenda {
 		return nil
 	}
 	if q.Deadline <= time.Now().Unix() {
-		_, _ = f.s.db.Exec("UPDATE federation_requests SET status='expired' WHERE id=?", id)
+		_, _ = f.s.db.Exec("UPDATE federation_requests SET status='expired' WHERE id=? AND status=?", id, j.Status)
 		return nil
 	}
 	if !f.Enabled() {
@@ -258,7 +274,7 @@ func (f *Federation) Run(ctx context.Context, id string) error {
 	}
 	r, e := f.authorize(j.Peer, j.Direction, q)
 	if e != nil || r.Revision != j.Revision {
-		_, _ = f.s.db.Exec("UPDATE federation_requests SET status='revoked' WHERE id=? AND status IN ('queued','waiting')", id)
+		_, _ = f.s.db.Exec("UPDATE federation_requests SET status='revoked' WHERE id=? AND status=?", id, j.Status)
 		return nil
 	}
 	c, leave, e := f.enter(ctx, j.Peer, id)
@@ -268,7 +284,7 @@ func (f *Federation) Run(ctx context.Context, id string) error {
 	defer leave()
 	c, cancel := context.WithDeadline(c, time.Unix(j.Deadline, 0))
 	defer cancel()
-	if !changed(f.s.db.Exec("UPDATE federation_requests SET status='running' WHERE id=? AND status IN ('queued','waiting') AND EXISTS(SELECT 1 FROM federation_grants WHERE id=? AND revision=?)", id, r.ID, r.Revision)) {
+	if !changed(f.s.db.Exec("UPDATE federation_requests SET status='running' WHERE id=? AND status=? AND EXISTS(SELECT 1 FROM federation_grants WHERE id=? AND revision=?)", id, j.Status, r.ID, r.Revision)) {
 		return nil
 	}
 	start := time.Now()
@@ -286,7 +302,8 @@ func (f *Federation) Run(ctx context.Context, id string) error {
 				return nil
 			}
 		}
-		if e != nil || result.Status == "queued" || result.Status == "running" || result.Status == "awaiting_confirmation" {
+		if e != nil || result.Status == "queued" || result.Status == "running" || result.Status == "awaiting_confirmation" ||
+			(q.Operation == AgendaReserve && (result.Status == "waiting" || result.Status == "reconciliation_required")) {
 			if changed(f.s.db.Exec("UPDATE federation_requests SET status='waiting' WHERE id=? AND status='running'", id)) {
 				return ErrFWait
 			}
@@ -294,12 +311,19 @@ func (f *Federation) Run(ctx context.Context, id string) error {
 		}
 	} else {
 		result, e = f.execute(c, q, j.Peer)
+		if q.Operation == AgendaReserve && e == nil {
+			f.log(q, j.Peer, "completed", j.Cost, start)
+			return nil
+		}
 	}
 	status := "completed"
 	sealed := ""
 	current, ok := f.authorize(j.Peer, j.Direction, q)
 	if ok != nil || r.Revision != current.Revision || c.Err() != nil {
 		status = "revoked"
+	} else if q.Operation == AgendaReserve && j.Direction == "out" && result.ID == id &&
+		(result.Status == "rejected" || result.Status == "cancelled" || result.Status == "expired") {
+		status = result.Status
 	} else if e != nil || !f.validOutput(q, result, r.Bytes) {
 		status = "failed"
 	} else {
@@ -326,6 +350,8 @@ func (f *Federation) execute(ctx context.Context, q Request, peer string) (Reply
 	var rows *sql.Rows
 	var err error
 	switch q.Operation {
+	case AgendaReserve:
+		return out, f.applyBusy(ctx, peer, q)
 	case "tasks.count":
 		var count int
 		err = f.s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE chat_id=? AND system='' AND root=0", q.Resource).Scan(&count)
@@ -388,6 +414,12 @@ func (f *Federation) Reconcile(id string) error {
 		return ErrFederation
 	}
 	if j.Direction == "out" {
+		if q.Operation == AgendaReserve {
+			r, err := f.authorize(j.Peer, j.Direction, q)
+			if err != nil || r.Revision != j.Revision {
+				return ErrFederation
+			}
+		}
 		p, e := f.peer(j.Peer)
 		if e != nil || !p.Active() {
 			return ErrFederation
@@ -417,6 +449,11 @@ func (f *Federation) Reconcile(id string) error {
 			return ErrFederation
 		}
 		return nil
+	}
+	if q.Operation == AgendaReserve {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		return f.Run(ctx, id)
 	}
 	if q.Operation != "tasks.create" {
 		return ErrFederation

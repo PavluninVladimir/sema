@@ -277,6 +277,10 @@ func (e *Engine) runTask(ctx context.Context, t *store.Task, scheduled bool) {
 	// ненастроенная система — не поломка: задача ждёт ящика и модели
 	if t.System != "" && t.System != "heartbeat" {
 		if mail, model := e.Configured(); !mail || !model {
+			if t.System == WorkerQueue && e.FederationOn() {
+				_ = e.store.TaskRan(t.ID, e.queuePassFor(ctx, true))
+				return
+			}
 			what := "ящика"
 			if mail {
 				what = "модели"

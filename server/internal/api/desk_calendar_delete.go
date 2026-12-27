@@ -9,7 +9,7 @@ import (
 )
 
 func deskDeleteAction(e calendar.Event, readOnly func(string) bool, writable bool) (Action, bool) {
-	if e.ID == "" || len(e.Recurrence) > 0 {
+	if e.ID == "" || e.ReservationKey != "" || len(e.Recurrence) > 0 {
 		return Action{}, false
 	}
 	mode := "personal"
@@ -100,5 +100,5 @@ func (s *Server) deleteDeskEvent(req actionRequest, e calendar.Event) (string, e
 		}
 		r.items = kept
 	}
-	return req.Screen, nil
+	return req.Screen, s.eng.Store().RecordAgendaUpdates(s.agendaSourceUpdate(e, true)...)
 }

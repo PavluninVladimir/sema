@@ -10,6 +10,7 @@ import (
 
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 	"log"
@@ -130,8 +131,9 @@ func (e *Engine) Roles() []Role {
 
 // localModelOrNone — первая локальная модель из подключённых или «нет».
 func (e *Engine) localModelOrNone() string {
+	protected := e.protectedProfile()
 	for _, c := range e.userModels() {
-		if !e.ModelIsCloud(c.Name) {
+		if !e.ModelIsCloud(c.Name) && (!protected || e.modelOnLoopback(c.Name)) {
 			return c.Name
 		}
 	}
@@ -397,7 +399,7 @@ func (e *Engine) MakeSpareMain(roleName string) error {
 func (e *Engine) countRoleFail(roleName, model string, err error) {
 	// нет связи — модель ни при чём: передышка и карточка «поменяйте
 	// модель» только сбили бы с толку, когда починить надо Wi-Fi
-	if llm.IsNetworkErr(err) {
+	if llm.IsNetworkErr(err) || errors.Is(err, llm.ErrLocalModelsOnly) {
 		return
 	}
 	key := "role.fails." + roleName

@@ -117,6 +117,7 @@ type gate struct {
 }
 
 func (d *gate) Complete(ctx context.Context, prompt string) (string, error) {
+	ctx = d.e.profileModelContext(ctx)
 	if err := d.check(ctx, prompt); err != nil {
 		return "", err
 	}
@@ -124,6 +125,7 @@ func (d *gate) Complete(ctx context.Context, prompt string) (string, error) {
 }
 
 func (d *gate) CompleteStream(ctx context.Context, prompt string, onDelta func(string)) (string, error) {
+	ctx = d.e.profileModelContext(ctx)
 	if err := d.check(ctx, prompt); err != nil {
 		return "", err
 	}
@@ -144,6 +146,7 @@ func (d *gate) CompleteImage(ctx context.Context, prompt string, image []byte, m
 	if !ok {
 		return "", llm.ErrNoImages
 	}
+	ctx = d.e.profileModelContext(ctx)
 	if err := d.check(ctx, prompt); err != nil {
 		return "", err
 	}
@@ -163,6 +166,10 @@ func (d *gate) Transcribe(ctx context.Context, audio []byte, mime, lang string) 
 	if !ok {
 		return "", llm.ErrNoTranscribe
 	}
+	ctx = d.e.profileModelContext(ctx)
+	if err := d.checkProfile(ctx); err != nil {
+		return "", err
+	}
 	if allow, why := d.e.speechAllowed(ctx, d.name); !allow {
 		llm.Report(ctx, d.name, "gate", "аудио", "", llm.Usage{}, time.Now(), errGateAudio)
 		log.Printf("дверь: %s не получил голосовое — %s", d.name, why)
@@ -172,6 +179,9 @@ func (d *gate) Transcribe(ctx context.Context, audio []byte, mime, lang string) 
 }
 
 func (d *gate) check(ctx context.Context, prompt string) error {
+	if err := d.checkProfile(ctx); err != nil {
+		return err
+	}
 	r := d.e.BeforeModel(ctx, d.name, prompt)
 	if r.Allow {
 		return nil
@@ -181,6 +191,13 @@ func (d *gate) check(ctx context.Context, prompt string) error {
 	llm.Report(ctx, d.name, "gate", clip(prompt, 400), "", llm.Usage{}, time.Now(), errGateDenial)
 	log.Printf("дверь: %s не получил промпт — %s (%s)", d.name, r.Denial, r.Reason)
 	return fmt.Errorf("%s", GateDenial(r))
+}
+
+func (d *gate) checkProfile(ctx context.Context) error {
+	if llm.LocalModelsOnly(ctx) && (!llm.ProviderOnLoopback(d.Provider) || llm.WebSearchOf(ctx)) {
+		return llm.ErrLocalModelsOnly
+	}
+	return nil
 }
 
 var errGateDenial = fmt.Errorf("не пущено дверью: секретное недоверенной модели")

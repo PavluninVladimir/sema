@@ -96,7 +96,7 @@ func falGet(ctx context.Context, key, addr string, v any) error {
 		return err
 	}
 	req.Header.Set("Authorization", "Key "+key)
-	resp, err := falHTTP.Do(req)
+	resp, err := llm.DoModelRequest(falHTTP, req)
 	if err != nil {
 		return err
 	}
@@ -164,6 +164,10 @@ func (e *Engine) ImageModelNow(ctx context.Context) (ImageModel, error) {
 // выбрать самую дешёвую. Модели, которые уже отказали нашему запросу
 // (images.unfit), пропускаем.
 func (e *Engine) PickImageModel(ctx context.Context) (ImageModel, error) {
+	ctx = e.profileModelContext(ctx)
+	if llm.LocalModelsOnly(ctx) {
+		return ImageModel{}, llm.ErrLocalModelsOnly
+	}
 	key, err := e.falKey("ядро · подбор модели картинок")
 	if err != nil {
 		return ImageModel{}, err
@@ -269,6 +273,9 @@ type ImageReady struct {
 // поэтому проходит ту же проверку, что отправка модели: секретное не
 // уходит никогда, а сама отправка видна в «Что ушло».
 func (e *Engine) DrawImage(ctx context.Context, description string) (*ImageReady, error) {
+	if e.protectedProfile() {
+		return nil, llm.ErrLocalModelsOnly
+	}
 	description = strings.TrimSpace(description)
 	if description == "" {
 		return nil, fmt.Errorf("пустое описание картинки")
@@ -297,7 +304,7 @@ func (e *Engine) DrawImage(ctx context.Context, description string) (*ImageReady
 			return nil, err
 		}
 		start := time.Now()
-		data, mime, addr, err := falDraw(ctx, key, model.Endpoint, description)
+		data, mime, addr, err := falDraw(e.profileModelContext(ctx), key, model.Endpoint, description)
 		row := &store.UsageRow{Consumer: consumer, Kind: "image", Model: "fal:" + model.Endpoint,
 			Seconds: time.Since(start).Seconds(), OK: err == nil, Cost: model.Price, Currency: model.Currency}
 		sent := &store.SentRow{At: time.Now().Format(time.RFC3339), Consumer: consumer, Model: "fal:" + model.Endpoint,
@@ -391,7 +398,7 @@ func falDraw(ctx context.Context, key, endpoint, description string) ([]byte, st
 	}
 	req.Header.Set("Authorization", "Key "+key)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := falHTTP.Do(req)
+	resp, err := llm.DoModelRequest(falHTTP, req)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -444,7 +451,7 @@ func falDraw(ctx context.Context, key, endpoint, description string) ([]byte, st
 	if err != nil {
 		return nil, "", "", err
 	}
-	reply, err := falHTTP.Do(image)
+	reply, err := llm.DoModelRequest(falHTTP, image)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("картинку нарисовали, но не скачать: %w", err)
 	}

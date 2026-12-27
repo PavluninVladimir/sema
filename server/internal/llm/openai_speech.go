@@ -65,7 +65,7 @@ func (o *openAI) Transcribe(ctx context.Context, audio []byte, mime, lang string
 	if o.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+o.apiKey)
 	}
-	resp, err := o.client.Do(req)
+	resp, err := DoModelRequest(o.client, req)
 	if err != nil {
 		return fail(err)
 	}
