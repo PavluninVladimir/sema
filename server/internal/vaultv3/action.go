@@ -2,6 +2,7 @@ package vaultv3
 
 import (
 	"bytes"
+	"context"
 	"strconv"
 	"time"
 
@@ -107,13 +108,20 @@ func (s *Session) describe(req Request, owner string) (Prompt, bool) {
 // Run has no generic command, raw secret result or retry. A failed
 // delivery leaves the approval spent, including an uncertain outcome.
 func (b *Broker) Run(req Request) error {
+	return b.RunContext(context.Background(), req)
+}
+func (b *Broker) RunContext(ctx context.Context, req Request) error {
+	deadline := time.Now().Add(vaultapproval.MaxTTL)
+	if ctx.Err() != nil {
+		return vaultapproval.ErrDenied
+	}
 	p, ok := b.session.describe(req, b.owner)
 	if !ok {
 		return vaultapproval.ErrDenied
 	}
 	success := false
 	defer func() { b.gate.Audit(p.Action, success) }()
-	if !allowed(p, b.gate.Check(p)) || !b.gate.Confirm(p) {
+	if !allowed(p, b.gate.Check(p)) || !b.gate.Confirm(p) || ctx.Err() != nil || !time.Now().Before(deadline) {
 		return vaultapproval.ErrDenied
 	}
 	op := vaultapproval.Operation{SpaceID: p.Space, InitiatorID: b.owner, TargetID: p.Target, OperationID: string(p.Action), SecretRef: p.Ref, SecretVersion: strconv.FormatUint(p.Version, 10)}
@@ -121,12 +129,17 @@ func (b *Broker) Run(req Request) error {
 	if e != nil {
 		return vaultapproval.ErrDenied
 	}
-	return b.session.use(token, op, func(data []byte) error {
+	if !allowed(p, b.gate.Check(p)) || ctx.Err() != nil {
+		_ = b.session.approvals.Consume(token, op)
+		return vaultapproval.ErrDenied
+	}
+	var value []byte
+	defer func() { clear(value) }()
+	err := b.session.use(token, op, func(data []byte) error {
 		rows, e := unpack(data)
-		if e != nil || rows[p.Ref].Version != p.Version || !allowed(p, b.gate.Check(p)) {
+		if e != nil || rows[p.Ref].Version != p.Version {
 			return vaultapproval.ErrDenied
 		}
-		var value []byte
 		if p.Action == GenerateCode {
 			value, e = currentCode(rows[p.Ref].Value, time.Now())
 			if e != nil {
@@ -135,11 +148,17 @@ func (b *Broker) Run(req Request) error {
 		} else {
 			value = bytes.Clone(rows[p.Ref].Value)
 		}
-		defer clear(value)
-		if !time.Now().Before(b.session.deadline) || !b.gate.Deliver(p, value) {
-			return vaultapproval.ErrDenied
-		}
-		success = true
 		return nil
 	})
+	if err != nil || ctx.Err() != nil || !time.Now().Before(deadline) {
+		return vaultapproval.ErrDenied
+	}
+	b.session.mu.Lock()
+	active := b.session.activeLocked(p.Space)
+	b.session.mu.Unlock()
+	if !active || !b.gate.Deliver(p, value) {
+		return vaultapproval.ErrDenied
+	}
+	success = true
+	return nil
 }

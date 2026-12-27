@@ -1,0 +1,37 @@
+name: Vault v3
+on:
+  pull_request:
+    paths:
+      - 'server/internal/vault*/**'
+      - 'server/internal/engine/vault*.go'
+      - 'server/go.mod'
+      - '.github/workflows/vault.yml'
+permissions:
+  contents: read
+jobs:
+  qualification:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Проверить зависимости и стандартные векторы
+        run: |
+          go mod verify
+          go test github.com/cloudflare/circl/sign/mldsa/mldsa87 github.com/cloudflare/circl/kem/mlkem -run '^TestACVP$' -count=1
+      - name: Проверить архив, перенос и границы доступа
+        run: |
+          go test -race ./internal/vault... -count=1
+          go test -race ./internal/engine -run '^Test(VaultLocal|ModuleSecretAccess|MCPTokensNeverGoToModules)$' -count=1

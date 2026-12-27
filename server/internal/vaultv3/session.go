@@ -11,6 +11,8 @@ import (
 // Session owns the decrypted snapshot. Only trusted, synchronous local code
 // may borrow its bytes. No password, recovery key or KEK is kept here.
 type Session struct {
+	archive   *Archive
+	receipt   Receipt
 	mu        sync.Mutex
 	space, id string
 	data      []byte
@@ -52,6 +54,13 @@ func (s *Session) closeLocked() {
 	s.id = ""
 }
 func (s *Session) activeLocked(space string) bool {
+	if s.archive != nil {
+		r, e := s.archive.Head()
+		if e != nil || r != s.receipt {
+			s.closeLocked()
+			return false
+		}
+	}
 	if s.id == "" || space != s.space || !time.Now().Before(s.deadline) {
 		s.closeLocked()
 		return false
