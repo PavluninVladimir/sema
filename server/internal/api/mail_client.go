@@ -74,9 +74,13 @@ func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 		}
 		return s.buildClientCompose(doc, draft, part)
 	case "new", "reply", "all", "forward", "live-reply", "live-all", "live-forward":
-		draft, err := s.initialMailDraft(page, true)
+		draft, err := s.initialMailDraft(page, doc.desk)
 		if err != nil {
 			return err
+		}
+		// В веб-редакторе ответ начинается с пустого поля. В Desk цитата редактируется вместе с подписью.
+		if !doc.desk && (part == "reply" || part == "all") {
+			draft.Content.Text = ""
 		}
 		draft.ID = rand.Text()
 		doc.ActiveTab = mailClientScreen + "drafts"

@@ -136,7 +136,7 @@ func (s *Server) buildModelsSection(doc *Document, tab, filter, search string, l
 		if doc.desk {
 			add(Component{Type: "section", ID: "desk-client-entry", Title: "Клиенты ИИ", Children: []Component{{Type: "row", Subtitle: "Codex, Pi и Claude Code", Caption: "Подключить через установленную программу", Actions: []Action{{Action: "$goto", Target: deskClientsScreen, Label: "Открыть"}}}}})
 		}
-		s.providersTab(add, cards)
+		s.providersTab(add, cards, doc.desk)
 	case modelsTabIssues:
 		s.issuesTab(add, findings)
 	default:

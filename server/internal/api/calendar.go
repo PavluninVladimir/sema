@@ -69,6 +69,10 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 			s.deskAppointment(doc, value)
 			return nil
 		}
+		// Веб-календарь передаёт день, Desk также поддерживает выбор часа.
+		if !desk && part == "calendar:new" && len(value) == len(time.DateOnly) && value != time.Now().Format(time.DateOnly) {
+			value += "T09:00"
+		}
 		event, err := s.initialCalendarEvent(part, value)
 		if err != nil {
 			return err

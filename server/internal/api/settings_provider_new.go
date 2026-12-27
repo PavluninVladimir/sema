@@ -75,43 +75,57 @@ func (s *Server) buildProviderNew(doc *Document) error {
 	}
 
 	// шаг первый: выбрать провайдера и ввести ключ
-	hint := "Выберите готового провайдера или укажите свой адрес API"
-	if known && p.Hint != "" {
-		hint = p.Hint
-	}
-	if doc.desk {
+	if !doc.desk {
+		hint := "адрес подставится сам — вписывать не нужно"
+		if known && p.Hint != "" {
+			hint = p.Hint
+		}
+		add(Component{Type: "form", ID: "connect", Style: formRows, Fields: []Field{
+			{Type: "picker", Name: "provider", Label: "Провайдер", Hint: hint,
+				Value: cat.Provider, Options: s.eng.ProviderNamesList()},
+			{Type: "secure", Name: "key", Label: "Ключ",
+				Hint: "При повторном подключении оставьте поле пустым, чтобы использовать сохранённый ключ"},
+		}, Submit: &Action{Action: "load_catalog", Label: "Подключить и получить список", Style: "primary"}})
+	} else {
+		hint := "Выберите готового провайдера или укажите свой адрес API"
+		if known && p.Hint != "" {
+			hint = p.Hint
+		}
 		doc.Subheading = "Подключите сервис по API или выберите установленный клиент."
 		add(Component{Type: "row", Subtitle: "Клиенты ИИ", Caption: "Codex, Pi и Claude Code", Actions: []Action{{Action: "$goto", Target: deskClientsScreen, Label: "Открыть"}}})
-	}
-	var ids, labels []string
-	for _, entry := range s.eng.Providers() {
-		if doc.desk && entry.Kind == "cli" && deskClients[entry.BaseURL] != "" {
-			continue
+		var ids, labels []string
+		for _, entry := range s.eng.Providers() {
+			if entry.Kind == "cli" && deskClients[entry.BaseURL] != "" {
+				continue
+			}
+			ids = append(ids, entry.Name)
+			label := entry.Label
+			if label == "" {
+				label = entry.Name
+			}
+			labels = append(labels, label)
 		}
-		ids = append(ids, entry.Name)
-		label := entry.Label
-		if label == "" {
-			label = entry.Name
-		}
-		labels = append(labels, label)
+		add(Component{Type: "form", ID: "connect", Style: formRows, Fields: []Field{
+			{Type: "picker", Name: "provider", Label: "Провайдер", Hint: hint,
+				Value: cat.Provider, Options: ids, OptionLabels: labels},
+			{Type: "text", Name: "provider_label", Label: "Название провайдера", Hint: "Для своего адреса, например oMLX. Если оставить пустым, останется текущее название или адрес."},
+			{Type: "text", Name: "base_url", Label: "Адрес API", Hint: "Для «Свой адрес» укажите базовый URL, например http://127.0.0.1:8000/v1"},
+			{Type: "text", Name: "custom_model", Label: "Идентификатор модели", Hint: "Для своего адреса без списка моделей. Оставьте пустым, чтобы загрузить список."},
+			{Type: "secure", Name: "key", Label: "Ключ",
+				Hint: "При повторном подключении оставьте поле пустым, чтобы использовать сохранённый ключ"},
+		}, Submit: &Action{Action: "load_catalog", Label: "Подключить и получить список", Style: "primary"}})
 	}
-	add(Component{Type: "form", ID: "connect", Style: formRows, Fields: []Field{
-		{Type: "picker", Name: "provider", Label: "Провайдер", Hint: hint,
-			Value: cat.Provider, Options: ids, OptionLabels: labels},
-		{Type: "text", Name: "provider_label", Label: "Название провайдера", Hint: "Для своего адреса, например oMLX. Если оставить пустым, останется текущее название или адрес."},
-		{Type: "text", Name: "base_url", Label: "Адрес API", Hint: "Для «Свой адрес» укажите базовый URL, например http://127.0.0.1:8000/v1"},
-		{Type: "text", Name: "custom_model", Label: "Идентификатор модели", Hint: "Для своего адреса без списка моделей. Оставьте пустым, чтобы загрузить список."},
-		{Type: "secure", Name: "key", Label: "Ключ",
-			Hint: "При повторном подключении оставьте поле пустым, чтобы использовать сохранённый ключ"},
-	}, Submit: &Action{Action: "load_catalog", Label: "Подключить и получить список", Style: "primary"}})
 	if cat.Err != "" {
 		add(Component{Type: "text", Style: "secondary", Text: "Провайдер: " + cat.Err})
 	}
 	// доверие пачкой не выдаётся: оно утверждение человека про конкретную модель
 	add(Component{Type: "text", Style: "secondary", ID: "connect-trust",
 		Text: "Модели подключаются внешними: получают только обычное. Доверие выдаётся каждой модели отдельно на её экране."})
-	add(Component{Type: "text", Style: "secondary",
-		Text: "Для своего шлюза укажите адрес и при необходимости название модели. Для подписки название вводится на втором шаге. " +
-			"fal.ai рисует картинки к постам: ему нужен только ключ, самую дешёвую модель Сёма подберёт сам."})
+	hint := "Провайдер без списка (свой шлюз, подписка) ведёт ко второму шагу, где название модели пишется руками. "
+	if doc.desk {
+		hint = "Для своего шлюза укажите адрес и при необходимости название модели. Для подписки название вводится на втором шаге. "
+	}
+	add(Component{Type: "text", Style: "secondary", Text: hint +
+		"fal.ai рисует картинки к постам: ему нужен только ключ, самую дешёвую модель Сёма подберёт сам."})
 	return nil
 }

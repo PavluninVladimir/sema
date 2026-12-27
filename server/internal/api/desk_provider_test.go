@@ -11,22 +11,24 @@ import (
 
 func TestDeskProviderAddress(t *testing.T) {
 	s, _ := testServer(t)
-	var doc Document
-	if err := s.buildProviderNew(&doc); err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, c := range doc.Components {
-		if c.ID == "connect" {
-			for _, f := range c.Fields {
-				if f.Name == "base_url" && f.Type == "text" {
-					found = true
+	for _, desk := range []bool{false, true} {
+		doc := Document{desk: desk}
+		if err := s.buildProviderNew(&doc); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, c := range doc.Components {
+			if c.ID == "connect" {
+				for _, f := range c.Fields {
+					if f.Name == "base_url" && f.Type == "text" {
+						found = true
+					}
 				}
 			}
 		}
-	}
-	if !found {
-		t.Fatal("missing address")
+		if found != desk {
+			t.Fatalf("desk=%v, поле адреса=%v", desk, found)
+		}
 	}
 	run := func(addr, key, id string) error {
 		_, err := s.modelsActions(actionRequest{Action: "load_catalog", Params: map[string]string{"provider": "Свой адрес", "base_url": addr, "key": key, "custom_model": id}})
