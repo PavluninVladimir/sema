@@ -202,6 +202,9 @@ func (s *Server) settingsFrame(doc *Document, screen string, phone bool) {
 	}
 
 	group, section, ok := settingsSectionOf(screen)
+	if doc.deskLive && screen == developmentScreen {
+		group, section, ok = settingsGroup{ID: developmentScreen, Name: "Разработка"}, developmentScreen, true
+	}
 	if doc.deskLive && baseScreen(screen) == deskMemorySettings {
 		group, section, ok = settingsGroup{ID: deskMemorySettings, Name: "Память"}, deskMemorySettings, true
 	}
@@ -223,7 +226,7 @@ func (s *Server) settingsFrame(doc *Document, screen string, phone bool) {
 	}
 	doc.Panel = settingsPanel()
 	if doc.deskLive {
-		doc.Panel = append(doc.Panel, PanelItem{ID: deskMemorySettings, Title: "Память", Icon: "brain"})
+		doc.Panel = append(doc.Panel, PanelItem{ID: deskMemorySettings, Title: "Память", Icon: "brain"}, PanelItem{ID: developmentScreen, Title: "Разработка", Icon: "code"})
 	}
 	if group.ID == "" || section == group.ID {
 		return

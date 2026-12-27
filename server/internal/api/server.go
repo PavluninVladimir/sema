@@ -414,7 +414,7 @@ func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
 		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
-		s.deskSaveHours, s.deskRefresh, s.calendarActions, s.personalActions, s.saveWiki,
+		s.developmentAction, s.deskSaveHours, s.deskRefresh, s.calendarActions, s.personalActions, s.saveWiki,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
 		redirect, err := group(req)
@@ -921,7 +921,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		// набранное уводило на «Главное», и списки раздела было не найти
 		// сам выбор экрана вынесен в buildSettingsBody (settings_body.go): его же
 		// зовёт индекс настроек, собирая экраны без оболочки
-		if baseScreen(screenName) == deskMemorySettings {
+		if screenName == developmentScreen {
+			err = s.deskDevelopment(doc)
+		} else if baseScreen(screenName) == deskMemorySettings {
 			_, tab := splitSubtab(screenName)
 			err = s.buildDeskMemorySettings(doc, tab)
 		} else if viewer.desk && screenName == deskHealthSettings {
