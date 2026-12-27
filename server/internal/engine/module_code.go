@@ -130,7 +130,7 @@ func (e *Engine) toolNeeds() map[string]string {
 	}
 	// наборы, которые кладутся в песочницу отдельно (см. сборку модуля)
 	empty := &Module{}
-	for _, set := range [][]script.Tool{e.memoryTools(empty, ""), e.sshTools(empty, ""), e.mcpTools(nil, "")} {
+	for _, set := range [][]script.Tool{e.coreTools(""), e.memoryTools(empty, ""), e.sshTools(empty, ""), e.mcpTools(nil, "")} {
 		for _, t := range set {
 			out[t.Name] = t.Need
 		}
@@ -343,7 +343,7 @@ func (c ModuleCode) Outline() string {
 // и первая часть сама по себе инструментом не является.
 func knownNamespace(base string) bool {
 	switch base {
-	case "files", "data", "http", "memory", "ssh", "mcp", "store", "notify", "web", "crypto":
+	case "mail", "calendar", "wiki", "personal", "files", "data", "http", "memory", "ssh", "mcp", "store", "notify", "web", "crypto":
 		return true
 	}
 	return false

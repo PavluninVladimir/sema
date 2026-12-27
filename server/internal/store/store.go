@@ -202,6 +202,26 @@ CREATE TABLE IF NOT EXISTS chat_msgs (
 	content    TEXT NOT NULL,
 	created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS personal_projects (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS wiki_pages (
+    id TEXT PRIMARY KEY NOT NULL,
+    project TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wiki_pages_project ON wiki_pages(project,updated);
+CREATE TABLE IF NOT EXISTS personal_tasks (
+    id TEXT PRIMARY KEY NOT NULL,
+    title TEXT NOT NULL,
+    due TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS tasks (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
 	title       TEXT NOT NULL,
@@ -219,6 +239,8 @@ CREATE TABLE IF NOT EXISTS tasks (
 		return err
 	}
 	// колонка-отметка «вложения этого письма уже просмотрены»
+	_, _ = s.db.Exec(`ALTER TABLE personal_tasks ADD COLUMN project TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE personal_tasks ADD COLUMN started INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE messages ADD COLUMN att_scanned INTEGER NOT NULL DEFAULT 0`)
 	// имя почтового ящика, из которого пришло письмо
 	_, _ = s.db.Exec(`ALTER TABLE messages ADD COLUMN account TEXT NOT NULL DEFAULT ''`)
@@ -307,6 +329,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 	// список служебных отметок журнала: новые образцы доезжают и до базы, где
 	// настройка уже сохранена (settings_log_view.go)
 	s.seedLogMarks()
+	if err := s.migrateDeskSettingVersions(); err != nil {
+		return err
+	}
 	// ключи и секреты плюс журнал обращений к ним
 	if err := s.migrateVault(); err != nil {
 		return err
@@ -435,6 +460,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 	s.migrateTranslations()
 	s.migrateVendors()
 	s.migrateMailSearch()
+	if err := s.migrateCoreIndex(); err != nil {
+		return err
+	}
 	s.migrateDeletions()
 	s.migrateFindings()
 	// Яндекс.Диск переехал с WebDAV на родное API 11 сентября 2026:

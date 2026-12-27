@@ -18,6 +18,7 @@ package api
 // ней больше нет.
 
 import (
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,6 +53,25 @@ func timeoutOptions(current int) []string {
 // rolesTab — «Роли».
 func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.ModelCard, roles []engine.Role) {
 	labels, label := s.modelLabels(cards)
+	if doc.desk {
+		// Different local servers can offer the same model. Keep the opaque
+		// model name as the value and show only the provider host, never its URL.
+		baseLabel := label
+		hosts := map[string]string{}
+		for _, c := range cards {
+			if c.Group == engine.GroupThisMachine && c.Type != "cli" {
+				if u, err := url.Parse(c.BaseURL); err == nil && u.Hostname() != "" {
+					hosts[c.Name] = u.Host
+				}
+			}
+		}
+		label = func(name string) string {
+			if host := hosts[name]; host != "" {
+				return name + " · API · " + host
+			}
+			return baseLabel(name)
+		}
+	}
 	// наборы вариантов отдаются один раз на документ, а не повторяются в каждой
 	// строке: девять ролей × два списка × полторы сотни моделей — это тысячи
 	// одинаковых строчек вариантов, больше трети всех узлов экрана
@@ -75,7 +95,12 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 		if r.Name == engine.RoleFilter {
 			row.Subtitle = mailClassifierTitle
 			row.Caption = "Определяет, спам ли входящее письмо"
-			row.Cells[0] = Cell{Action: Action{Action: "$goto", Target: mailClassifierScreen, Label: "Выбрать модель"}}
+			if !doc.desk {
+				row.Cells[0] = Cell{Action: Action{Action: "$goto", Target: mailClassifierScreen, Label: "Выбрать модель"}}
+			} else {
+				row.Cells[0].Select.OptionsRef = "запасные"
+				row.Children = []Component{{Type: "row", Subtitle: "Параметры классификации", Actions: []Action{{Action: "$goto", Target: mailClassifierScreen, Label: "Настроить"}}}}
+			}
 		}
 		rows = append(rows, row)
 		if r.LastErr != "" {
@@ -83,6 +108,17 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 				Subtitle: r.Name + " · " + r.Model + " не ответил",
 				Caption:  r.LastErr, Meta: "ответила запасная " + r.Spare})
 		}
+	}
+	if doc.desk {
+		rows = s.deskAssignments(doc, rows, label, cards)
+		add(Component{Type: "table", ID: "roles-table", Columns: []string{"Роль", "Основная", "Запасная", "Ожидание", "Последний ответ"}, Children: rows})
+		if len(fails) > 0 {
+			add(Component{Type: "section", ID: "role-fails", Title: "Ошибки моделей", Children: fails})
+		}
+		if doc.offline {
+			doc.partial = true
+		}
+		return
 	}
 	add(Component{Type: "table", ID: "roles-table",
 		Title:    "Кто отвечает, когда Сёме нужна модель · основная · запасная · сколько секунд ждём",

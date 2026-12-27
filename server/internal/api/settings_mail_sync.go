@@ -30,9 +30,15 @@ func supportsGoogleCalendar(conf *store.MailConf) bool {
 }
 
 func (s *Server) buildMailSync(doc *Document, acc config.Mail, conf *store.MailConf) error {
+	if doc.deskLive {
+		s.deskSyncForm(doc, acc.Name, conf)
+	}
 	rows := []Component{{Type: "row", Subtitle: "Письма", Caption: "IMAP",
 		Actions: []Action{{Action: "$goto", Target: "inbox@" + acc.Name, Label: "Открыть почту"}}}}
-	if supportsGoogleCalendar(conf) {
+	if doc.deskLive && conf.Auth == store.AuthEWS {
+		rows[0].Caption = "Exchange"
+		rows = append(rows, Component{Type: "row", Subtitle: "Календарь", Caption: "Exchange · основной календарь · только чтение", Actions: []Action{calendarLink(calendarScreen, "Открыть календарь")}})
+	} else if supportsGoogleCalendar(conf) {
 		rows = append(rows, Component{Type: "row", Subtitle: "Календарь", Caption: "Google Calendar",
 			Actions: []Action{calendarLink(calendarScreen, "Открыть календарь")}})
 	} else {

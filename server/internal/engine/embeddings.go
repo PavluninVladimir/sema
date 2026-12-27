@@ -23,7 +23,7 @@ const (
 )
 
 func (e *Engine) EmbedModel() string {
-	if m := e.Role(RoleEmbed).Model; m != "" && strings.Contains(m, "embed") {
+	if m := e.Role(RoleEmbed).Model; m != "" && embeddingName(m) {
 		return m
 	}
 	return e.store.Setting(embedModelKey, e.conf.Embeddings.Model)
@@ -102,6 +102,11 @@ func forgetEmbedModels() {
 }
 
 // askEmbedModels — спросить у сервера, что на нём поднято.
+func embeddingName(id string) bool {
+	id = strings.ToLower(id)
+	return strings.Contains(id, "embed") || strings.Contains(id, "bge-m3") || strings.Contains(id, "multilingual-e5-")
+}
+
 func (e *Engine) askEmbedModels(base string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -109,7 +114,13 @@ func (e *Engine) askEmbedModels(base string) []string {
 	if err != nil {
 		return nil
 	}
-	resp, err := http.DefaultClient.Do(req)
+	if coreLoopback(base) && e.conf != nil {
+		if key := e.conf.Embeddings.Key(); key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
 	if err != nil {
 		return []string{e.EmbedModel()}
 	}
@@ -124,7 +135,7 @@ func (e *Engine) askEmbedModels(base string) []string {
 	}
 	var models []string
 	for _, m := range out.Data {
-		if strings.Contains(strings.ToLower(m.ID), "embed") {
+		if embeddingName(m.ID) {
 			models = append(models, m.ID)
 		}
 	}

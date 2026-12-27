@@ -24,19 +24,39 @@ func calendarLink(target, label string) Action {
 	return Action{Action: "$goto", Target: target, Label: label}
 }
 
-func (s *Server) buildCalendar(doc *Document, screen string) error {
+func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 	doc.Active, doc.Layout, doc.Heading = calendarScreen, "read", "Календарь"
-	doc.Tabs = []Filter{{ID: calendarScreen, Title: "Неделя"},
-		{ID: "calendar:month", Title: "Месяц"}}
+	if !desk {
+		doc.Tabs = []Filter{{ID: calendarScreen, Title: "Неделя"},
+			{ID: "calendar:month", Title: "Месяц"}}
+	}
 	part, value, _ := strings.Cut(screen, "~")
 	doc.ActiveTab = calendarScreen
 	switch part {
+	case "calendar:colors":
+		if !doc.deskLive {
+			return fmt.Errorf("цвета встреч доступны в Desk")
+		}
+		s.deskColorForm(doc, value)
+		return nil
+	case "calendar:hours":
+		if !doc.deskLive {
+			return fmt.Errorf("рабочие часы доступны в Desk")
+		}
+		s.deskHoursForm(doc, value)
+		return nil
 	case "calendar:google":
 		doc.Heading = "Подключённые календари"
 		doc.Components = append(doc.Components, backCrumb(calendarScreen, "Календарь", "Подключённые календари"))
 		for _, account := range s.eng.Accounts() {
-			doc.Components = append(doc.Components, Component{Type: "row", Subtitle: account.Username,
-				Actions: []Action{calendarLink(entityAddr(mailScreen, account.Name, mailTabSync), "Синхронизация")}})
+			row := Component{Type: "row", Subtitle: account.Username,
+				Actions: []Action{calendarLink(entityAddr(mailScreen, account.Name, mailTabSync), "Синхронизация")}}
+			if doc.deskLive && s.eng.MailConf(account.Name).Auth == store.AuthEWS {
+				row.Subtitle = account.Name
+				row.Caption = "Exchange · основной календарь · только чтение"
+				row.Actions = append([]Action{calendarLink(calendarScreen, "Открыть календарь")}, row.Actions...)
+			}
+			doc.Components = append(doc.Components, row)
 		}
 		if len(s.eng.Accounts()) == 0 {
 			empty := emptyState("Календарей нет", "Календарь приходит вместе с ящиком: Google — через вход OAuth на экране ящика.", "calendar")
@@ -45,24 +65,55 @@ func (s *Server) buildCalendar(doc *Document, screen string) error {
 		}
 		return nil
 	case "calendar:new", "calendar:from-mail", "calendar:event":
+		if doc.deskLive && part == "calendar:event" && strings.HasPrefix(value, "ews-") {
+			s.deskAppointment(doc, value)
+			return nil
+		}
 		event, err := s.initialCalendarEvent(part, value)
 		if err != nil {
 			return err
 		}
 		s.calendarForm(doc, event)
 		return nil
+	case "calendar:agenda":
+		if !doc.deskLive {
+			return fmt.Errorf("неизвестный экран календаря")
+		}
+		return s.calendarRange(doc, part, value, desk)
+	case "calendar:three", "calendar:work", "calendar:seven":
+		if !doc.deskLive {
+			return fmt.Errorf("неизвестный экран календаря")
+		}
+		fallthrough
+	case "calendar:day", "calendar:year":
+		if !desk {
+			return fmt.Errorf("неизвестный экран календаря")
+		}
+		fallthrough
 	case calendarScreen, "calendar:week", "calendar:month":
-		return s.calendarRange(doc, part, value)
+		if part == "calendar:three" {
+			part = "calendar:day"
+		} // Закладки до 1.0.29.
+		if doc.deskLive {
+			doc.Tabs = []Filter{{ID: "calendar:day", Title: "День"}, {ID: "calendar:work", Title: "Рабочая неделя"}, {ID: "calendar:seven", Title: "Неделя"}, {ID: "calendar:month", Title: "Месяц"}, {ID: "calendar:year", Title: "Год"}}
+		} else if desk {
+			doc.Tabs = []Filter{{ID: "calendar:day", Title: "День"}, {ID: "calendar:week", Title: "Неделя"}, {ID: "calendar:month", Title: "Месяц"}, {ID: "calendar:year", Title: "Год"}}
+		}
+		return s.calendarRange(doc, part, value, desk)
 	default:
 		return fmt.Errorf("неизвестный экран календаря")
 	}
 }
 
-func (s *Server) calendarRange(doc *Document, part, value string) error {
-	now := time.Now()
+func (s *Server) calendarTime() time.Time {
 	if s.calendarNow != nil {
-		now = s.calendarNow()
+		return s.calendarNow()
 	}
+	return time.Now()
+}
+
+func (s *Server) calendarRange(doc *Document, part, value string, desk bool) error {
+	now := s.calendarTime()
 	from := now.In(time.Local)
 	if value != "" {
 		var err error
@@ -72,28 +123,67 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 		}
 	}
 	from = time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, from.Location())
+	chosen := from.Format(time.DateOnly)
 	var to, previous time.Time
-	if part == "calendar:month" {
+	switch part {
+	case "calendar:agenda":
+		from, to = meetingPeriod(now, from)
+	case "calendar:day":
+		previous, to = from.AddDate(0, 0, -1), from.AddDate(0, 0, 1)
+	case "calendar:year":
+		from = time.Date(from.Year(), time.January, 1, 0, 0, 0, 0, from.Location())
+		previous, to = from.AddDate(-1, 0, 0), from.AddDate(1, 0, 0)
+	case "calendar:month":
 		doc.ActiveTab = "calendar:month"
 		from = from.AddDate(0, 0, 1-from.Day())
 		previous, to = from.AddDate(0, -1, 0), from.AddDate(0, 1, 0)
-	} else {
-		part = "calendar:week"
+	default:
+		if part != "calendar:work" && part != "calendar:seven" {
+			part = "calendar:week"
+		}
 		from = from.AddDate(0, 0, -(int(from.Weekday())+6)%7)
 		previous, to = from.AddDate(0, 0, -7), from.AddDate(0, 0, 7)
+	}
+	if !desk {
+		chosen = from.Format(time.DateOnly)
+	} else {
+		doc.ActiveTab = part
+	}
+	workweek := part == "calendar:work" || (doc.deskLive && part == "calendar:week" && s.eng.Store().Setting(deskWeekdaysKey, "false") == "true")
+	if doc.deskLive && part == "calendar:week" {
+		doc.ActiveTab = "calendar:seven"
+		if workweek {
+			doc.ActiveTab = "calendar:work"
+		}
+	}
+	if desk && value != "" {
+		// При смене масштаба остаёмся на выбранной дате.
+		for i := range doc.Tabs {
+			if doc.Tabs[i].ID == doc.ActiveTab {
+				doc.ActiveTab += "~" + chosen
+			}
+			doc.Tabs[i].ID += "~" + chosen
+		}
 	}
 	doc.Subheading = periodText(from, to.AddDate(0, 0, -1))
 	// в шапке одно действие; второстепенное — в «···» (ux-audit-fixes 8.3:
 	// на телефоне три кнопки шапки съедали первый экран)
-	doc.ToolbarActions = []Action{calendarLink("calendar:new~"+from.Format(time.DateOnly), "Создать событие")}
+	doc.ToolbarActions = []Action{calendarLink("calendar:new~"+chosen, "Создать событие")}
 	doc.ToolbarActions[0].Style = "primary"
 	doc.ToolbarMenu = append(doc.ToolbarMenu, calendarLink("calendar:google", "Подключённые календари"))
 	if collections, err := s.googleCalendarCollections(); err == nil && len(collections) > 0 {
 		doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "calendar_google_refresh", Label: "Обновить события Google"})
 	}
 	span := "Неделя"
-	if part == "calendar:month" {
+	switch part {
+	case "calendar:day":
+		span, doc.Subheading = "День", dayTitle(from)
+	case "calendar:work":
+		span = "Рабочая неделя"
+	case "calendar:month":
 		span = "Месяц"
+	case "calendar:year":
+		span, doc.Subheading = "Год", strconv.Itoa(from.Year())
 	}
 	navigation := Component{Type: "button", Actions: []Action{
 		calendarLink(part+"~"+previous.Format(time.DateOnly), "‹ "+span+" назад"),
@@ -105,7 +195,8 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 		return err
 	}
 	selected := map[string]bool{"local": true}
-	if calendars, err := s.googleCalendarCollections(); err == nil {
+	calendars, calendarErr := s.googleCalendarCollections()
+	if calendarErr == nil {
 		for _, col := range calendars {
 			selected[col.Key()] = true
 		}
@@ -116,7 +207,58 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 			visible = append(visible, event)
 		}
 	}
-	doc.Components = append(doc.Components, calendarGrid(from, to, now, visible, part == "calendar:month"), navigation)
+	if desk {
+		if doc.deskLive {
+			visible = s.deskExchange(doc, from, to, visible, &navigation)
+		}
+		if part == "calendar:agenda" {
+			doc.Tabs = nil
+			doc.Components = []Component{deskAgenda(from, to, visible)}
+			return nil
+		}
+		navigation.Style = "calendar-nav"
+		if doc.deskLive {
+			s.deskPlanner(&navigation, part, chosen, from, to, now, visible, calendars)
+			if part == "calendar:year" {
+				navigation.Title = strconv.Itoa(from.Year())
+			}
+			doc.ToolbarMenu = append([]Action{calendarLink("calendar:hours~"+part+"~"+chosen, "Рабочая неделя и часы"), calendarLink("calendar:colors~"+part+"~"+chosen, "Цвета встреч")}, doc.ToolbarMenu...)
+		}
+		doc.Components = append(doc.Components, navigation)
+		if part == "calendar:year" {
+			year := calendarYear(from, now, visible)
+			if doc.deskLive && s.eng.Store().Setting(productionKey, "true") == "true" {
+				markProductionDays(&year, from.Year())
+			}
+			doc.Components = append(doc.Components, year)
+			return nil
+		}
+		if part != "calendar:month" {
+			// Only the time grid is shorter. Keep the agenda, data range and navigation on a full week.
+			gridEnd := to
+			if workweek {
+				gridEnd = from.AddDate(0, 0, 5)
+			}
+			hours := calendarHours(from, gridEnd, now, visible, chosen)
+			hours.Meta = s.workHours()
+			doc.Components = append(doc.Components, hours)
+			return nil
+		} else {
+			grid := calendarGrid(from, to, now, visible, true)
+			for i := range grid.Children {
+				day := &grid.Children[i]
+				if day.ID == "" {
+					continue
+				}
+				if day.ID == chosen && value != "" {
+					day.Level = "selected"
+				}
+			}
+			doc.Components = append(doc.Components, grid)
+		}
+	} else {
+		doc.Components = append(doc.Components, calendarGrid(from, to, now, visible, part == "calendar:month"), navigation)
+	}
 	if len(visible) == 0 {
 		doc.Components = append(doc.Components, emptyState("В этом периоде нет событий",
 			"Здесь события, созданные в Сёме, и события подключённых календарей. Новое — «Создать событие» в шапке.", "calendar"))
@@ -135,6 +277,8 @@ func (s *Server) calendarRange(doc *Document, part, value string) error {
 		place := event.Place
 		if event.RemoteID != "" {
 			place = strings.TrimSpace(place + " · Google")
+		} else if strings.HasPrefix(event.Calendar, "ews:") {
+			place = strings.Trim(strings.TrimSpace(place+" · Exchange"), " ·")
 		}
 		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: event.Title,
 			Caption: place, Meta: when, Actions: []Action{calendarLink("calendar:event~"+event.ID, "Открыть")}})
@@ -163,8 +307,14 @@ func (s *Server) initialCalendarEvent(part, value string) (calendar.Event, error
 		return s.calendarFromInvitation(event)
 	}
 	zone, _ := time.LoadLocation(event.Zone)
-	start := time.Now().In(zone).Truncate(time.Hour).Add(time.Hour)
-	if value != "" && value != start.Format(time.DateOnly) {
+	start := s.calendarTime().In(zone).Truncate(time.Hour).Add(time.Hour)
+	if strings.Contains(value, "T") {
+		at, err := time.ParseInLocation("2006-01-02T15:04", value, zone)
+		if err != nil || at.Format("2006-01-02T15:04") != value {
+			return event, fmt.Errorf("проверьте время начала события")
+		}
+		start = at
+	} else if value != "" && value != start.Format(time.DateOnly) {
 		day, err := time.ParseInLocation(time.DateOnly, value, zone)
 		if err != nil {
 			return event, err
@@ -182,6 +332,9 @@ func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 		doc.Heading = event.Title
 	}
 	doc.Components = append(doc.Components, backCrumb(calendarScreen, "Календарь", doc.Heading))
+	if doc.deskLive && event.Revision > 0 {
+		addMeetingLinks(doc, event.Place, event.Notes, nil)
+	}
 	if event.SourceMessage > 0 {
 		doc.ToolbarActions = append(doc.ToolbarActions,
 			calendarLink("msg:"+strconv.FormatInt(event.SourceMessage, 10), "Исходное письмо"))
@@ -261,6 +414,27 @@ func (s *Server) calendarForm(doc *Document, event calendar.Event) {
 	}
 }
 
+func (s *Server) deleteCalendarEvent(req actionRequest, event calendar.Event) error {
+	if event.RemoteID != "" {
+		col, err := s.googleCalendarCollection(event.Calendar)
+		if err != nil {
+			return err
+		}
+		provider, err := s.googleCalendar(col.Account)
+		if err != nil {
+			return err
+		}
+		if err := provider.Remove(req.ctx, col, event, len(event.Attendees) > 0); err != nil {
+			return err
+		}
+	}
+	if err := s.eng.Store().DeleteCalendarEvent(event.ID, event.Revision); err != nil {
+		return err
+	}
+	s.eng.CloseNotification("calendar:"+event.ID, store.NotifyDone, "календарь")
+	return nil
+}
+
 func (s *Server) calendarActions(req actionRequest) (string, error) {
 	if strings.HasPrefix(req.Action, "calendar_google_") {
 		return s.googleCalendarActions(req)
@@ -302,23 +476,9 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 		return "", store.ErrCalendarRevision
 	}
 	if req.Action == "calendar_delete" {
-		if event.RemoteID != "" {
-			col, err := s.googleCalendarCollection(event.Calendar)
-			if err != nil {
-				return "", err
-			}
-			provider, err := s.googleCalendar(col.Account)
-			if err != nil {
-				return "", err
-			}
-			if err := provider.Remove(req.ctx, col, event, len(event.Attendees) > 0); err != nil {
-				return "", err
-			}
-		}
-		if err := s.eng.Store().DeleteCalendarEvent(id, revision); err != nil {
+		if err := s.deleteCalendarEvent(req, event); err != nil {
 			return "", err
 		}
-		s.eng.CloseNotification("calendar:"+id, store.NotifyDone, "календарь")
 		return calendarScreen, nil
 	}
 	if revision == 0 && req.Params["collection"] != "" {

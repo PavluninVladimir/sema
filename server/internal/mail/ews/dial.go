@@ -42,7 +42,7 @@ func serve(c *Client, opts Options) net.Conn {
 		},
 		// UIDPLUS не объявляем: номер письма в папке назначения появится
 		// при её выборе, а не в ответе на перенос
-		Caps:         imap.CapSet{imap.CapIMAP4rev1: {}, imap.CapMove: {}},
+		Caps:         imap.CapSet{imap.CapIMAP4rev1: {}, imap.CapMove: {}, imap.CapListStatus: {}},
 		InsecureAuth: true, // соединение в памяти процесса, а не по сети
 		Logger:       prefixLogger{},
 	})

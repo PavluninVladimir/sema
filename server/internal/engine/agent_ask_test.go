@@ -51,7 +51,7 @@ func TestAgentAsksOnlyMemory(t *testing.T) {
 // областей папке не выдали — из памяти не приходит ничего; выданы одной
 // папке — из другой по-прежнему пусто.
 func TestAreaGrantedFolder(t *testing.T) {
-	e, st := newTestEngine(t, "модель", &fakeProvider{answer: "ладно"})
+	e, st := newMemoryTestEngine(t, "модель", &fakeProvider{answer: "ладно"})
 	if err := st.SaveAgent(&store.Agent{Name: "мак", Fingerprint: "aa", State: store.AgentOK,
 		Can: []string{CanMemory}, Allowed: []string{CanMemory}}); err != nil {
 		t.Fatal(err)

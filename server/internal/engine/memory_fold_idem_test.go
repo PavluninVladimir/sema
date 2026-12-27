@@ -13,7 +13,7 @@ import (
 // не даёт второй записи и второго похода к модели.
 func TestFoldIdempotentAfterFailure(t *testing.T) {
 	fp := &fakeProvider{answer: "Коротко: чинили вёрстку и выкатили."}
-	e, st := newTestEngine(t, "модель", fp)
+	e, st := newMemoryTestEngine(t, "модель", fp)
 	_ = e.SetRoleField(RoleMemory, "model", "модель")
 	c, err := st.MemoryConsumer(store.ConsumerChat, "Сёма", "")
 	if err != nil {
@@ -73,7 +73,7 @@ func TestFoldIdempotentAfterFailure(t *testing.T) {
 
 func TestSessionFoldRetriesOversizeCachedAnswer(t *testing.T) {
 	fp := &fakeProvider{answer: "этот ответ запрашивать не нужно"}
-	e, st := newTestEngine(t, "модель", fp)
+	e, st := newMemoryTestEngine(t, "модель", fp)
 	c, err := st.MemoryConsumer(store.ConsumerChat, "Сёма", "")
 	if err != nil {
 		t.Fatal(err)

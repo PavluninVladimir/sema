@@ -17,6 +17,10 @@ import (
 // MailConf — настройки ящика с подставленными значениями из config.yaml.
 func (e *Engine) MailConf(account string) *store.MailConf {
 	acct, _ := e.accountByName(account)
+	return e.mailConfFor(acct)
+}
+
+func (e *Engine) mailConfFor(acct config.Mail) *store.MailConf {
 	c := e.store.MailConf(acct.Name)
 	if c.Auth == "" {
 		switch acct.Auth {
@@ -58,6 +62,34 @@ func (e *Engine) MailConf(account string) *store.MailConf {
 		c.Secret = e.conf.Mail.Google.Secret()
 	}
 	return c
+}
+
+// DeskMailConfig не перечитывает настройки остальных ящиков при открытии письма.
+func (e *Engine) DeskMailConfig(name string) *store.MailConf {
+	acct, ok := e.accountByName(name)
+	if !ok {
+		return nil
+	}
+	return e.deskMailConfig(acct)
+}
+func (e *Engine) deskMailConfig(acct config.Mail) *store.MailConf {
+	conf := e.mailConfFor(acct)
+	if conf.Password == "" {
+		conf.Password = acct.Password
+	}
+	return conf
+}
+
+// DeskMailConfigs получает список учётных записей один раз на всё дерево.
+func (e *Engine) DeskMailConfigs() map[string]*store.MailConf {
+	configs := make(map[string]*store.MailConf)
+	for _, acct := range e.Accounts() {
+		if _, ok := configs[acct.Name]; ok {
+			continue
+		}
+		configs[acct.Name] = e.deskMailConfig(acct)
+	}
+	return configs
 }
 
 func (e *Engine) SaveMailConf(account string, c *store.MailConf) error {
