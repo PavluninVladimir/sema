@@ -149,6 +149,8 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		"learn.max_per_day":       func() string { return strconv.Itoa(e.LearnMaxPerDay()) },
 		LearnJevKey:               func() string { return flagString(e.LearnJevOn()) },
 		"learn.min_score":         func() string { return strconv.Itoa(e.LearnMinScore()) },
+		FederationEnabled.Key:     func() string { return flagString(e.FederationOn()) },
+		DevelopmentEnabled.Key:    func() string { return flagString(e.DevelopmentOn()) },
 		"agents.listen":           func() string { return e.AgentListen() },
 		"agents.off_notify_s":     func() string { return strconv.Itoa(int(e.agentOffWait() / time.Second)) },
 		"agents.gateway":          func() string { return e.GatewayAddr() },

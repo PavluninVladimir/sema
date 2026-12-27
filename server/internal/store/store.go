@@ -343,6 +343,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 		return err
 	}
 	// память: записи, граф, потребители, правила, журнал
+	if err := s.migrateFederation(); err != nil {
+		return err
+	}
 	if err := s.migrateMemory(); err != nil {
 		return err
 	}

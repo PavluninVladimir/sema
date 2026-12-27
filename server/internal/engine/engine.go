@@ -32,9 +32,11 @@ import (
 )
 
 type Engine struct {
-	phone       *phone.Service
-	wechatLogin wechatLoginState
-	maxQR       maxQRState
+	federationOnce sync.Once
+	federation     *store.Federation
+	phone          *phone.Service
+	wechatLogin    wechatLoginState
+	maxQR          maxQRState
 	// счётчикиДляТеста — подмена списка пар «сделано из всего».
 	//
 	// Настоящие пары приходят от живых воркеров, и поднять их в проверке

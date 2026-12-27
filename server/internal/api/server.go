@@ -28,6 +28,7 @@ import (
 )
 
 type Server struct {
+	fedInvite         *freshFederation
 	door              door             // временная дверь для браузера (door.go)
 	chatReadNow       func() time.Time // nil — системные часы
 	calendarNow       func() time.Time // nil — системные часы
@@ -310,6 +311,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		req.mailFiles = payload.Files
 	}
 	redirect, err := s.executeSigned(r, req)
+	if federationRefusal(w, err) {
+		return
+	}
 	if err != nil && draftReply(w, err) {
 		return
 	}

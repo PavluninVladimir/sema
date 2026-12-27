@@ -198,6 +198,9 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	}
 	acted := time.Now()
 	redirect, err := s.executeSigned(r, req)
+	if federationRefusal(w, err) {
+		return
+	}
 	t.action = time.Since(acted)
 	if err != nil && req.Action == "calendar_save" {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
