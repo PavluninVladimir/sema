@@ -32,6 +32,7 @@ import (
 )
 
 type Engine struct {
+	vaultDesk      *vaultChannel
 	federationOnce sync.Once
 	federation     *store.Federation
 	phone          *phone.Service

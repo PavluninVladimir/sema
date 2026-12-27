@@ -207,6 +207,18 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if deskToken != "" && os.Getenv("SEMA_VAULT_CHANNEL") == "1" {
+		os.Unsetenv("SEMA_VAULT_CHANNEL")
+		channel, err := net.FileConn(os.Stdin)
+		os.Stdin.Close()
+		if err == nil {
+			if _, ok := channel.(*net.UnixConn); ok {
+				eng.AttachVaultDesk(ctx, channel)
+			} else {
+				channel.Close()
+			}
+		}
+	}
 	go eng.Run(ctx)
 	// приём агентов: только если человек задал адрес на экране «Агенты»
 	// Telegram присылает сообщения сам: держим соединение, а не опрашиваем

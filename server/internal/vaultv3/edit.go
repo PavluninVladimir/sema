@@ -115,3 +115,11 @@ func (l *Lifecycle) Open(a *Archive, password []byte, ttl time.Duration) (*Sessi
 	l.active = s
 	return s, nil
 }
+
+// Owns проверяет принадлежность сеанса этому поколению. Срок и блокировку
+// сам сеанс повторно проверяет непосредственно перед выдачей.
+func (l *Lifecycle) Owns(s *Session) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return s != nil && l.active == s
+}
