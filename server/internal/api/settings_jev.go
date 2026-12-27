@@ -55,15 +55,7 @@ func (s *Server) mailClassifierJev(add func(Component)) {
 	decimal := func(group, name, label string, n float64) Field {
 		return Field{Type: "text", Name: name, Label: label, Value: strconv.FormatFloat(n, 'f', -1, 64), Group: group}
 	}
-	models := []string{"jev-latest", "jev-1.14.0", "jev-1.13.0"}
-	catalogNote := "Доступны начальные варианты. Обновите список, чтобы получить текущие модели TypeSafe."
-	if catalog, ok := s.eng.ProviderCatalog(engine.TypeSafeProvider); ok {
-		models = append(models, catalog.Names...)
-		catalogNote = "Список обновлён " + whenText(catalog.When)
-	}
-	models = append(models, p.Model)
-	slices.Sort(models)
-	models = slices.Compact(models)
+	models, catalogNote := s.decisionModels(p)
 	form := Component{Type: "form", ID: "jev-mail-policy", Title: "Настройки Jev", Style: formRows,
 		Caption: "Теневой режим сравнивает решения на письмах с разрешённой передачей. Для запуска укажите дневной бюджет и лимит на попытку.",
 		Fields: []Field{
@@ -85,17 +77,24 @@ func (s *Server) mailClassifierJev(add func(Component)) {
 			{Type: "toggle", Group: thresholdsGroup, Name: "agreed", Label: "Пороги согласованы до прогона", Value: strconv.FormatBool(p.ThresholdsAgreed)},
 		}, Submit: &Action{Action: "save_jev_policy", Label: "Сохранить", Style: "primary"}}
 
-	if !keySet {
+	if p.Connection != "" {
+		form.Title = "Настройки принятия решений"
+		form.Fields = form.Fields[1:]
+		form.Fields[0].Label = "Режим проверки писем"
+		add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "Принятие решений", Caption: p.Connection, Actions: []Action{{Action: "$goto", Target: modelsScreen, Label: "Выбрать модель"}}})
+		add(form)
+	} else if !keySet {
 		add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
 			Caption: "Можно подключить для теневой проверки и сравнения моделей.",
 			Actions: []Action{{Action: "$goto", Target: providerAddr(engine.TypeSafeProvider, providerTabKey), Label: "Подключить TypeSafe", Style: "plain"}}})
 		form.Title = ""
 		add(Component{Type: "section", ID: "mail-classifier-jev-setup", Title: "Настройки Jev", Collapsed: true, Children: []Component{form}})
 		return
+	} else {
+		add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
+			Caption: catalogNote, Actions: []Action{{Action: "refresh_jev_catalog", Label: "Обновить модели"}}})
+		add(form)
 	}
-	add(Component{Type: "row", Layout: "wide", ID: "mail-classifier-jev", Subtitle: "TypeSafe Jev",
-		Caption: catalogNote, Actions: []Action{{Action: "refresh_jev_catalog", Label: "Обновить модели"}}})
-	add(form)
 
 	add(Component{Type: "text", Style: "secondary",
 		Text: "Для сравнения подготовьте отдельную русскоязычную выборку с ручными метками. Запустите semacheck jev-evaluate с JSON-файлом выборки."})
@@ -147,6 +146,9 @@ func parseJevUSD(raw string) (int64, error) {
 
 func (s *Server) saveJevPolicy(params map[string]string) error {
 	p := engine.JevPolicy{Model: params["model"], ThresholdsAgreed: params["agreed"] == "true"}
+	if old := s.eng.JevPolicy(); old.Connection != "" {
+		p.Connection, p.Route, p.Model = old.Connection, old.Route, old.Model
+	}
 	invalid := formFieldErrors{}
 	switch params["mode"] {
 	case jevModes[0]:
@@ -228,4 +230,78 @@ func (s *Server) saveJevPolicy(params map[string]string) error {
 		invalid[name] = message
 	}
 	return invalid
+}
+
+func (s *Server) decisionModels(p engine.JevPolicy) ([]string, string) {
+	models := []string{"jev-latest", "jev-1.14.0", "jev-1.13.0"}
+	catalogNote := "Доступны начальные варианты. Обновите список, чтобы получить текущие модели TypeSafe."
+	if catalog, ok := s.eng.ProviderCatalog(engine.TypeSafeProvider); ok {
+		models = append(models, catalog.Names...)
+		catalogNote = "Список обновлён " + whenText(catalog.When)
+	}
+	models = append(models, p.Model)
+	slices.Sort(models)
+	models = slices.Compact(models)
+
+	return models, catalogNote
+}
+
+func (s *Server) decisionAssignment(text []string, label func(string) string) Component {
+	p := s.eng.JevPolicy()
+	models, _ := s.decisionModels(p)
+	for i := range models {
+		models[i] += " · TypeSafe"
+	}
+	models = append(models, text...)
+	value := p.Model + " · TypeSafe"
+	if p.Connection != "" {
+		value = label(p.Connection)
+	}
+	status := "Проверка почты выключена"
+	switch p.Mode {
+	case engine.JevShadow:
+		status = "Теневой режим"
+	case engine.JevActive:
+		status = "Активный режим"
+	}
+	if s.eng.LearnJevOn() {
+		status += " · Оценка навыков"
+	}
+	actions := []Action{{Action: "$goto", Target: mailClassifierScreen, Label: "Режим и лимиты"}}
+	if p.Connection != "" {
+		if !s.eng.DecisionReady(p) {
+			status = "Модель недоступна"
+		}
+	} else if _, ok := s.eng.ProviderKeySet(engine.TypeSafeProvider); ok {
+		actions = append(actions, Action{Action: "refresh_jev_catalog", Label: "Обновить модели"})
+	} else {
+		status = "Нет ключа TypeSafe"
+		actions = append(actions, Action{Action: "$goto", Target: providerAddr(engine.TypeSafeProvider, providerTabKey), Label: "Подключить TypeSafe"})
+	}
+	return Component{Type: "row", ID: "decision-model", Subtitle: "Принятие решений", Layout: "wide",
+		Cells:    []Cell{{Select: &Select{Name: "value", Options: models, Value: value, Action: Action{Action: "set_decision_model"}}}, {Text: "—"}, {Text: fmt.Sprintf("%d мс", p.TimeoutMS)}, {Text: "—"}},
+		Children: []Component{{Type: "row", Subtitle: status, Caption: "Модель для классификации писем и оценки черновиков навыков. Для каждого сценария действует своё разрешение.", Actions: actions}}}
+}
+func (s *Server) selectDecisionModel(value string) error {
+	p := s.eng.JevPolicy()
+	if !strings.HasSuffix(value, " · TypeSafe") {
+		cards := s.eng.ModelCards()
+		for _, c := range cards {
+			if !c.Gone && c.Name == modelName(value) {
+				return s.eng.SetDecisionConnection(c.Name)
+			}
+		}
+		return errors.New("обновите список доступных моделей")
+	}
+	options, _ := s.decisionModels(p)
+	name := strings.TrimSuffix(value, " · TypeSafe")
+	if !slices.Contains(options, name) {
+		return errors.New("обновите список моделей Jev")
+	}
+	if p.Mode == engine.JevActive && (name != p.Model || p.Connection != "") {
+		return errors.New("Сначала переведите Jev в теневой режим и проверьте новую модель.")
+	}
+	p.Connection, p.Route = "", ""
+	p.Model = name
+	return s.eng.SaveJevPolicy(p)
 }

@@ -291,6 +291,9 @@ func (e *Engine) DrawImage(ctx context.Context, description string) (*ImageReady
 	if err := e.budgetCheck(ctx); err != nil {
 		return nil, err
 	}
+	if name := e.ImageConnection(); name != "" {
+		return e.drawCompatible(ctx, name, description, consumer)
+	}
 	key, err := e.falKey(consumer)
 	if err != nil {
 		return nil, err
@@ -548,7 +551,10 @@ func (e *Engine) SetImageModel(id string) error {
 			if id == "Автоматически" {
 				id = ""
 			}
-			return e.store.SetSetting("images.model", id)
+			if err := e.store.SetSetting("images.model", id); err != nil {
+				return err
+			}
+			return e.store.SetSetting(imageConnection, "")
 		}
 	}
 	return fmt.Errorf("подключите fal.ai и выберите модель из списка")

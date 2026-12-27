@@ -301,7 +301,7 @@ func startEngine(conf *config.Config, st *store.Store, desk bool) (*Engine, erro
 	// со справочниками: настройка сильнее файла запуска.
 	if base := e.store.Setting(embedURLKey, conf.Embeddings.BaseURL); base != "" {
 		model := e.store.Setting(embedModelKey, conf.Embeddings.Model)
-		e.embedder = embed.New(hostAlias(base), model, conf.Embeddings.Key())
+		e.embedder = embed.New(hostAlias(base), model, e.embeddingKey(base))
 	}
 	e.importSeed(conf) // разовый перенос файла в базу
 	for name := range e.removedModels() {

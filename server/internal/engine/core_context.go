@@ -34,7 +34,7 @@ func (e *Engine) coreModel() (*embed.Embedder, string) {
 	if name == "" {
 		return nil, ""
 	}
-	return embed.New(base, name, e.conf.Embeddings.Key()), base + "\n" + name
+	return embed.New(base, name, e.embeddingKey(base)), base + "\n" + name
 }
 
 func (e *Engine) indexCoreBatch(ctx context.Context) (bool, error) {

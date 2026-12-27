@@ -49,6 +49,8 @@ func (e *Engine) RefreshJevCatalog(ctx context.Context) error {
 }
 
 type JevPolicy struct {
+	Connection           string `json:"connection,omitempty"`
+	Route                string `json:"route,omitempty"`
 	Mode                 string
 	Model                string
 	TimeoutMS            int
@@ -138,7 +140,10 @@ func (e *Engine) SaveJevPolicy(policy JevPolicy) error {
 	if len(invalid) > 0 {
 		return invalid
 	}
-	if policy.Mode != JevOff && e.ProviderKey(TypeSafeProvider) == "" {
+	if policy.Mode != JevOff && policy.Connection != "" && !e.DecisionReady(policy) {
+		return fmt.Errorf("проверьте подключение модели решений")
+	}
+	if policy.Mode != JevOff && !e.DecisionReady(policy) {
 		return fmt.Errorf("задайте ключ API в карточке TypeSafe")
 	}
 	if policy.Mode == JevActive && e.approvedJevModel(policy) == "" {
@@ -199,6 +204,9 @@ func (e *Engine) classifyMail(ctx context.Context, m *store.Message, examples st
 			}
 			m.Confidence = result.Confidence
 			m.Reason = "оценка спама TypeSafe Jev"
+			if policy.Connection != "" {
+				m.Reason = "оценка спама · " + policy.Connection
+			}
 			return
 		}
 		e.classify(ctx, e.filterModel(m), m, examples)
@@ -239,8 +247,8 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 		policy.TimeoutMS < 50 || policy.TimeoutMS > 5000 {
 		return result, 0, false, skipped
 	}
-	key := e.ProviderKey(TypeSafeProvider)
-	if key == "" {
+	key := e.decisionKey(policy)
+	if !e.DecisionReady(policy) {
 		return result, 0, false, skipped
 	}
 	letter := llm.Email{From: clip(m.FromAddr, 512), Subject: clip(m.Subject, 1024), Snippet: clip(m.Snippet, 2500)}
@@ -251,8 +259,8 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 	start := time.Now()
 	deadline, _ := ctx.Deadline()
 	reserved := false
-	result, sent, err := llm.ClassifyTypeSafeSpam(e.profileModelContext(ctx), e.jevTransport, key, policy.Model, letter, func() error {
-		if !e.jevMailAllowed(m, text) || e.JevPolicy() != policy || e.ProviderKey(TypeSafeProvider) != key {
+	result, sent, err := e.decideSpam(e.profileModelContext(ctx), policy, key, letter, func() error {
+		if !e.jevMailAllowed(m, text) || e.JevPolicy() != policy || !e.DecisionReady(policy) || e.decisionKey(policy) != key {
 			return skipped
 		}
 		if err := e.budgetCheck(ctx); err != nil {
@@ -263,7 +271,7 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 		if err != nil {
 			return err
 		}
-		if !reserved || !e.jevMailAllowed(m, text) || e.JevPolicy() != policy || e.ProviderKey(TypeSafeProvider) != key {
+		if !reserved || !e.jevMailAllowed(m, text) || e.JevPolicy() != policy || !e.DecisionReady(policy) || e.decisionKey(policy) != key {
 			return skipped
 		}
 		return ctx.Err()
@@ -290,11 +298,13 @@ func (e *Engine) askJevMail(ctx context.Context, m *store.Message, policy JevPol
 	if err := e.store.FinishJevAttempt(ref, outcome, result.Confidence, time.Since(start), cost); err != nil {
 		log.Printf("Jev: не удалось записать результат: %v", err)
 	}
-	usage := result.Usage
-	usage.Cost, usage.Currency, usage.CostEstimated = float64(cost)/1e6, "USD", true
-	sentText := letter.From + "\n" + letter.Subject + "\n" + letter.Snippet + "\n" + llm.TypeSafeSpamQuestion
-	callCtx := llm.WithClass(ctx, e.ClassOfMessage(m))
-	llm.Report(callCtx, TypeSafeProvider+" · "+policy.Model, "decide", sentText, outcome, usage, start, err)
+	if policy.Connection == "" {
+		usage := result.Usage
+		usage.Cost, usage.Currency, usage.CostEstimated = float64(cost)/1e6, "USD", true
+		sentText := letter.From + "\n" + letter.Subject + "\n" + letter.Snippet + "\n" + llm.TypeSafeSpamQuestion
+		callCtx := llm.WithClass(ctx, e.ClassOfMessage(m))
+		llm.Report(callCtx, TypeSafeProvider+" · "+policy.Model, "decide", sentText, outcome, usage, start, err)
+	}
 	return result, cost, true, err
 }
 

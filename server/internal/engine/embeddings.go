@@ -105,7 +105,7 @@ func forgetEmbedModels() {
 // askEmbedModels — спросить у сервера, что на нём поднято.
 func embeddingName(id string) bool {
 	id = strings.ToLower(id)
-	return strings.Contains(id, "embed") || strings.Contains(id, "bge-m3") || strings.Contains(id, "multilingual-e5-")
+	return strings.Contains(id, "embed") || strings.Contains(id, "bge-") || strings.Contains(id, "e5-")
 }
 
 func (e *Engine) askEmbedModels(base string) []string {
@@ -116,7 +116,7 @@ func (e *Engine) askEmbedModels(base string) []string {
 		return nil
 	}
 	if coreLoopback(base) && e.conf != nil {
-		if key := e.conf.Embeddings.Key(); key != "" {
+		if key := e.embeddingKey(base); key != "" {
 			req.Header.Set("Authorization", "Bearer "+key)
 		}
 	}
@@ -180,8 +180,21 @@ func (e *Engine) seedEmbedTrust() {
 // SetEmbeddings меняет модель и адрес сервера. Если модель другая — старые
 // векторы больше не сравнимы с новыми, и индекс считается заново.
 func (e *Engine) SetEmbeddings(model, baseURL string) (bool, error) {
-	changed := model != e.EmbedModel()
-	_ = e.SetRoleField(RoleEmbed, "model", model)
+	return e.setVector(model, baseURL, "")
+}
+func (e *Engine) setVector(model, baseURL, connection string) (bool, error) {
+	changed := model != e.EmbedModel() || baseURL != e.EmbedBaseURL()
+	if baseURL != e.EmbedBaseURL() {
+		if err := e.SetEmbedTrust(connection != "" && e.ModelIsTrusted(connection)); err != nil {
+			return false, err
+		}
+	}
+	if err := e.store.SetSetting(vectorConnection, connection); err != nil {
+		return false, err
+	}
+	if err := e.SetRoleField(RoleEmbed, "model", model); err != nil {
+		return false, err
+	}
 	if err := e.store.SetSetting(embedModelKey, model); err != nil {
 		return false, err
 	}
@@ -190,7 +203,7 @@ func (e *Engine) SetEmbeddings(model, baseURL string) (bool, error) {
 	}
 	forgetEmbedModels()
 	if baseURL != "" {
-		e.embedder = embed.New(hostAlias(baseURL), model, e.conf.Embeddings.Key())
+		e.embedder = embed.New(hostAlias(baseURL), model, e.embeddingKey(baseURL))
 	} else {
 		e.embedder = nil
 	}

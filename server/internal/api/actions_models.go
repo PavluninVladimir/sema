@@ -248,6 +248,28 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		return modelAddr(name), nil
 	case "dismiss_role_err":
 		return modelsScreen + "~" + modelsTabIssues, s.eng.ClearRoleErr(req.Target)
+	case "set_decision_model":
+		return "", s.selectDecisionModel(req.Params["value"])
+	case "set_default_spare":
+		return "", s.eng.SetDefaultSpare(modelName(req.Params["value"]))
+	case "choose_image_connection":
+		value := req.Params["value"]
+		if id, ok := strings.CutSuffix(value, " · fal.ai"); ok {
+			return "", s.eng.SetImageModel(id)
+		}
+		return "", s.eng.SelectImageConnection(modelName(value))
+	case "choose_vector_connection":
+		value := req.Params["model"]
+		if id, ok := strings.CutSuffix(value, " · Сервер эмбеддингов"); ok {
+			for _, available := range s.eng.EmbedModelsCached() {
+				if id != "" && available == id && s.eng.VectorConnection() == "" && s.eng.EmbedBaseURL() != "" {
+					_, err := s.eng.SetEmbeddings(id, s.eng.EmbedBaseURL())
+					return "", err
+				}
+			}
+			return "", fmt.Errorf("обновите список моделей эмбеддингов")
+		}
+		return "", s.eng.SelectVector(modelName(value))
 	case "set_image_model":
 		return "", s.eng.SetImageModel(req.Params["value"])
 	case "save_image_mode":

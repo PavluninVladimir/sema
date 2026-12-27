@@ -2,7 +2,6 @@ package api
 
 import (
 	"github.com/PavluninVladimir/sema/server/internal/engine"
-	"strings"
 )
 
 // Конкретные назначения в одной таблице. Дополнительные параметры принадлежат
@@ -52,23 +51,39 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 	}
 	for _, row := range settings {
 		if row.ID == "image-model" {
-			primary := Cell{Text: "Подключите fal.ai"}
-			if choices := s.eng.ImageChoices(); len(choices) > 0 {
-				model, _, pinned := s.eng.RememberedImageModel()
-				value := choices[0]
-				if pinned {
-					value = model.Endpoint
+			choices := []string{}
+			for _, c := range cards {
+				if !c.Gone && engine.CompatibleImage(c.Type, c.BaseURL, c.Model) {
+					choices = append(choices, label(c.Name))
 				}
-				primary = Cell{Select: &Select{Name: "value", Options: choices, Value: value, Action: Action{Action: "set_image_model"}}}
-			} else if len(row.Actions) > 0 {
-				primary = Cell{Action: row.Actions[0]}
 			}
-			row.Cells = []Cell{primary, {Text: "—"}, {Text: "—"}, {Text: "—"}}
-			if len(row.Actions) > 0 || len(row.Selects) > 0 {
-				row.Children = []Component{{Type: "row", Subtitle: "Автоматический подбор", Caption: row.Caption, Actions: row.Actions, Selects: row.Selects}}
+			value := label(s.eng.ImageConnection())
+			fal := s.eng.ImageChoices()
+			action, suffix := "choose_image_connection", " · fal.ai"
+			// Сохраняем контракт Desk для установок с единственным провайдером fal.
+			if len(choices) == 0 && len(fal) > 0 && s.eng.ImageConnection() == "" {
+				action, suffix = "set_image_model", ""
 			}
+			if len(fal) > 0 {
+				for _, id := range fal {
+					choices = append(choices, id+suffix)
+				}
+				if s.eng.ImageConnection() == "" {
+					m, _, pinned := s.eng.RememberedImageModel()
+					value = fal[0] + suffix
+					if pinned {
+						value = m.Endpoint + suffix
+					}
+				}
+			}
+			row.Caption = "Создание изображений по описанию"
 			row.Actions = nil
 			row.Selects = nil
+			primary := Cell{Select: &Select{Name: "value", Options: choices, Value: value, Action: Action{Action: action}}}
+			if len(choices) == 0 {
+				primary = Cell{Action: Action{Action: "$goto", Target: entityAddr(modelsScreen, modelsNew, ""), Label: "Добавить модель"}}
+			}
+			row.Cells = []Cell{primary, {Text: "—"}, {Text: "—"}, {Text: "—"}}
 			extra = append(extra, row)
 			continue
 		}
@@ -86,22 +101,53 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 			}
 		case "save_embed_model":
 			row.ID = "embed-model"
+			sel.Action.Confirm = "При смене модели или сервера Сёма пересчитает поисковый индекс. Продолжить?"
+			sel.Action.Action = "choose_vector_connection"
+			var options []string
+			for _, c := range cards {
+				if !c.Gone && engine.LocalVectorModel(c.Type, c.BaseURL, c.Model) {
+					options = append(options, label(c.Name))
+					if s.eng.VectorConnection() == c.Name {
+						sel.Value = label(c.Name)
+					}
+				}
+			}
+			for _, id := range sel.Options {
+				if id != "" && s.eng.VectorConnection() == "" && s.eng.EmbedBaseURL() != "" {
+					options = append(options, id+" · Сервер эмбеддингов")
+					if s.eng.VectorConnection() == "" && id == s.eng.EmbedModel() {
+						sel.Value = id + " · Сервер эмбеддингов"
+					}
+				}
+			}
+			sel.Options = options
 			if trust.Subtitle != "" {
 				row.Children = []Component{trust}
 			}
 		}
 		row.Cells = []Cell{{Select: &sel}, {Text: "—"}, {Text: "—"}, {Text: "—"}}
+		if sel.Action.Action == "save_settings" && sel.Name == "provider" {
+			row.ID = "default-model"
+			row.Cells[1] = Cell{Select: &Select{Name: "value", Value: label(s.eng.DefaultSpare()), OptionsRef: "резерв по умолчанию", Action: Action{Action: "set_default_spare"}}}
+		}
 		row.Selects = nil
 		extra = append(extra, row)
 	}
 	// ASR и векторные модели не должны подменять основной чат.
 	text := []string{}
+	reserve := []string{"нет"}
+	active := s.eng.ActiveProvider()
 	for _, card := range cards {
-		if card.Gone || card.Type == "cli" && (card.BaseURL == "pi" || card.BaseURL == "codex") && card.Model == card.BaseURL || speechOnly(card.Model) || embeddingOnly(card.Model) {
+		if card.Gone || !engine.TextCandidate(card.Type, card.BaseURL, card.Model) {
 			continue
 		}
 		text = append(text, label(card.Name))
+		if card.Name != active {
+			reserve = append(reserve, label(card.Name))
+		}
 	}
+	extra = append(extra, s.decisionAssignment(text, label))
+	doc.OptionSets["резерв по умолчанию"] = reserve
 	doc.OptionSets["модели"] = text
 	doc.OptionSets["запасные"] = append([]string{"нет"}, text...)
 	// The provider default always needs a model. Individual roles can be cleared.
@@ -113,12 +159,4 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 		}
 	}
 	return append(rows, extra...)
-}
-func speechOnly(id string) bool {
-	id = strings.ToLower(id)
-	return strings.Contains(id, "-asr") || strings.Contains(id, "whisper") || strings.Contains(id, "transcribe") || strings.HasPrefix(id, "asr-")
-}
-func embeddingOnly(id string) bool {
-	id = strings.ToLower(id)
-	return strings.Contains(id, "embed") || strings.Contains(id, "bge-") || strings.HasPrefix(id, "e5-")
 }
