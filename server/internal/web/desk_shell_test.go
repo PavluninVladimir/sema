@@ -11,7 +11,7 @@ import (
 )
 
 func TestDeskShellUsesActiveContextAndOneNotificationLink(t *testing.T) {
-	scr := Screen{Addr: "inbox@work", Tab: "mail-client:received", PanelKind: "mail", Items: []Item{
+	scr := Screen{Owner: "Ольга", Addr: "inbox@work", Tab: "mail-client:received", PanelKind: "mail", Items: []Item{
 		{Key: "ask", Addr: "ask", Name: "Чаты"},
 		{Key: "notifications", Addr: "notifications", Name: "Уведомления", Count: "171"},
 		{Key: "inbox", Go: "inbox", Name: "Почта", Children: []Item{{
@@ -23,7 +23,14 @@ func TestDeskShellUsesActiveContextAndOneNotificationLink(t *testing.T) {
 	}}
 	doc := renderDeskShellTestScreen(t, scr)
 	var roots, selected []string
+	spaces := 0
 	visitDeskShellTestNodes(doc, func(node *html.Node) {
+		if deskShellTestAttr(node, "aria-label") == "Пространства и профили" {
+			spaces++
+			if deskShellTestAttr(node, "aria-controls") != "desk-settings" || deskShellTestAttr(node, "data-centre-owner") != scr.Owner {
+				t.Error("кнопка пространства потеряла владельца или ссылку на панель")
+			}
+		}
 		if name := deskShellTestAttr(node, "data-desk-root"); name != "" {
 			roots = append(roots, name)
 			if deskShellTestAttr(node, "aria-current") == "page" {
@@ -34,6 +41,9 @@ func TestDeskShellUsesActiveContextAndOneNotificationLink(t *testing.T) {
 			}
 		}
 	})
+	if spaces != 1 {
+		t.Fatalf("ожидалась одна кнопка пространства, получено %d", spaces)
+	}
 	if !reflect.DeepEqual(roots, []string{"inbox", "calendar", "tasks:personal", "ask", "settings", "notifications"}) {
 		t.Fatalf("порядок основной полосы: %v", roots)
 	}
@@ -88,7 +98,7 @@ func TestDeskShellSharesTheContentContractAcrossSections(t *testing.T) {
 				}
 				for _, attr := range node.Attr {
 					hasExtension = hasExtension || tt.extension != "" && attr.Key == tt.extension
-					hasPrivateAction = hasPrivateAction || attr.Key == "data-centre-open" || attr.Key == "data-desk-root"
+					hasPrivateAction = hasPrivateAction || attr.Key == "data-centre-open" || attr.Key == "data-desk-root" || attr.Key == "data-desk-space"
 				}
 			})
 			if screen == nil || feed == nil || deskShellTestAttr(screen, "data-content-parity") != tt.kind ||

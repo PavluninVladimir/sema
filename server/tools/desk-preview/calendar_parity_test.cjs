@@ -1,0 +1,84 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { runInNewContext } = require('node:vm');
+const { scheduleRows, scheduleDate, quickEntry } = require('../../internal/web/static/calendar_parity.js');
+
+const day = '2026-12-27';
+const earlier = '2026-12-21';
+const row = (id, text, role = 'local', caption = '') => ({
+  title: id, text, role, caption,
+  actions: [{ action: '$goto', target: 'calendar:event~' + id }],
+});
+const items = [
+  row('Спорное время', '11:30–12:30', 'ews:work'),
+  row('Позднее событие', '15:00–15:30'),
+  row('День проекта', 'Весь день'),
+  row('Позднее событие', '15:00–15:30'),
+  row('Подготовка', '10:00–10:45', 'local', 'Переговорная «Север»'),
+];
+const agenda = { id: earlier, meta: '2026-12-28', children: [{ id: day, children: items }] };
+assert.deepEqual(scheduleRows(items, new Set(['ews:work'])).map(item => item.title),
+  ['День проекта', 'Подготовка', 'Позднее событие']);
+assert.equal(scheduleDate(agenda, earlier, day), day);
+assert.equal(scheduleDate(agenda, earlier, '2026-12-29'), earlier);
+assert.equal(quickEntry('Обед в субботу в 13', day, day).target, 'calendar:new~2027-01-02T13:00');
+
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.style = { setProperty() {} };
+    this.dataset = {};
+    this.classList = { add() {} };
+    this.attributes = new Map();
+    this.handlers = new Map();
+  }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  addEventListener(name, callback) { this.handlers.set(name, callback); }
+  setAttribute(name, value) { this.attributes.set(name, value); }
+  getAttribute(name) { return this.attributes.get(name); }
+}
+
+let source = fs.readFileSync('internal/web/static/calendar_parity.js', 'utf8');
+source = source.replace('  function mount() {', '  globalThis.Calendar = Calendar;\n  function mount() {');
+const scope = {
+  document: { createElement: tag => new Element(tag), addEventListener() {} },
+  location: { hash: '' },
+};
+runInNewContext(source, scope);
+const planner = Object.assign(Object.create(scope.Calendar.prototype), {
+  agenda, hidden: new Set(['ews:work']), nav: { id: earlier },
+  quickText: 'Обед в субботу в 13',
+  today: () => day, grid: { style: 'calendar-hours' },
+});
+const panel = planner.todayPanel();
+assert.equal(panel.getAttribute('aria-labelledby'), 'cp-today-title');
+assert.equal(panel.children[0].textContent, 'Сегодня, 27 декабря');
+assert.equal(panel.children[1].children.length, 3);
+const event = panel.children[1].children[1].children[1];
+assert.equal(event.children[0].href, '#screen=calendar%3Aevent~' + encodeURIComponent('Подготовка'));
+assert.equal(event.children[1].textContent, 'Переговорная «Север»');
+const grid = { meta: '09:00-18:00', columns: ['Вс'], children: [{ id: day, style: 'today' }] };
+const findLinks = node => [node.href || '', ...node.children.flatMap(findLinks)].filter(Boolean);
+planner.doc = { toolbarActions: [] };
+assert.equal(findLinks(planner.hours(grid, agenda)).some(href => href.includes('calendar%3Anew')), false);
+planner.doc.toolbarActions.push({ action: '$goto', target: 'calendar:new~' + day });
+assert.equal(findLinks(planner.hours(grid, agenda)).some(href => href.includes('calendar%3Anew')), true);
+const dock = new Element('div');
+planner.renderDock(dock);
+assert.equal(dock.children[0].className, 'cp-today');
+planner.selected = { screen: 'calendar:event~demo' };
+planner.renderDock(dock);
+assert.deepEqual(dock.children.map(node => node.className), ['cp-preview']);
+planner.selected = null;
+planner.showList = true;
+planner.renderDock(dock);
+assert.equal(dock.hidden, true);
+const quick = planner.quickForm({ target: 'calendar:new~' + day });
+assert.equal(quick.children[0].value, 'Обед в субботу в 13');
+assert.equal(quick.children[1].textContent, 'Подробнее');
+quick.handlers.get('submit')({ preventDefault() {} });
+assert.equal(scope.location.hash, '#screen=calendar%3Anew~2027-01-02T13%3A00');
+assert.equal(planner.quickText, '');
+console.log('Weekly calendar date, filtered schedule, shared preview slot and quick entry passed');

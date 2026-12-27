@@ -5,7 +5,7 @@
 ```sh
 umask 077
 fixture="$(mktemp -d)"
-SEMA_DESK_FIXTURE_OUT="$fixture/responses.json" go test ./internal/api -run '^TestDeskVisualFixtureExport$' -count=1
+SEMA_DESK_FIXTURE_NATIVE=1 SEMA_DESK_FIXTURE_OUT="$fixture/responses.json" go test ./internal/api -run '^TestDeskVisualFixtureExport$' -count=1
 python3 tools/desk-preview/server.py "$fixture"
 ```
 
@@ -22,3 +22,23 @@ python3 tools/desk-preview/server.py "$fixture"
 | Здоровье → Настройки → Система | Долгие запросы в диагностике, пороги и бюджеты в настройках |
 
 Сохранение, конфликты версий и попытки доступа проверяются в HTTP-тестах на временных базах. Для полноценной приёмки нужны одинаковые данные в GPUI и установленной PWA, сравнение макетов по темам и ширинам, проверка клавиатуры, голосового чтения, черновиков и переходов между двумя настоящими HTTPS-источниками. Рабочие учётные записи для тестового стенда не требуются.
+
+Сортировку расписания, фильтрацию источников, переход к карточке встречи и быстрый ввод проверяет команда `node tools/desk-preview/calendar_parity_test.cjs`.
+
+## Сравнение с нативным окном на macOS
+
+При `SEMA_DESK_FIXTURE_NATIVE=1` тест также создаёт файл `desk-seed.sqlite` до открытия веб-сессии. Параметры входа в этой копии закрыты, почтовый адрес вымышленный. Сервер стенда отдаёт только записи из JSON. Базу нельзя получить по HTTP.
+
+В другом терминале укажите тот же каталог в переменной `fixture`, путь к тестовому Desk в `desk` и к собранному из этой ветки бинарнику Сёмы в `server`. Запускайте команды из каталога `server`.
+
+```sh
+python3 tools/desk-preview/native.py "$fixture" "$desk" "$server" --screen calendar:week
+```
+
+Для снимка нужен отдельный бинарник, собранный в режиме отладки командой `cargo build --features gpui-kit/driver` в отдельной копии Desk. Сборка с драйвером требует дополнительных зависимостей. Укажите её в переменной `driver`.
+
+```sh
+python3 tools/desk-preview/native.py "$fixture" "$driver" "$server" --screen calendar:week --screenshot "$fixture/week.png"
+```
+
+Сценарий проверяет тестовый набор, создаёт временную копию, блокирует внешние соединения и удаляет копию по завершении. Проверка обновлений обращается к закрытому порту на этой машине. В журнале ожидается отказ соединения. Снимок создаёт сам GPUI в окне 1680 × 914. Существующий PNG не перезаписывается.

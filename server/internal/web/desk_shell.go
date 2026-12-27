@@ -6,6 +6,7 @@ import (
 )
 
 type deskNavigation struct {
+	Owner    string
 	Roots    []deskNavItem
 	Bell     *deskNavItem
 	Settings *deskNavItem
@@ -23,7 +24,7 @@ type deskNavItem struct {
 }
 
 func deskShellNavigation(scr Screen) deskNavigation {
-	out := deskNavigation{Footer: scr.Footer, Toggle: len(scr.Panel) != 0 || scr.PanelTitle != ""}
+	out := deskNavigation{Owner: scr.Owner, Footer: scr.Footer, Toggle: len(scr.Panel) != 0 || scr.PanelTitle != ""}
 	rootKeys := make(map[string]bool, len(scr.Items))
 	var active *Item
 	best := 0

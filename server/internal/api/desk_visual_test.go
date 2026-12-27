@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -39,6 +40,8 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 	}
 	zone, err := time.LoadLocation("Europe/Samara")
 	check(err)
+	// Both views use a reserved domain and an unreachable loopback mailbox.
+	check(st.SaveAccounts([]*store.Account{{Name: "проба", Email: "demo@example.test", Host: "127.0.0.1", Port: 1}}))
 	now := time.Now().In(zone)
 	day := now.Format(time.DateOnly)
 	morning := time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, zone)
@@ -89,6 +92,9 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 	check(err)
 	a.Mode, a.Visibility, a.Tasks = store.ProfileNormal, "details", true
 	check(st.SaveAgendaSettings(a, revision))
+	if os.Getenv("SEMA_DESK_FIXTURE_NATIVE") == "1" {
+		exportDeskSeed(t, st, filepath.Dir(out))
+	}
 	handler := s.Handler()
 	owner, err := s.auth.OpenSession(1, "стенд", "127.0.0.1", "визуальная проверка")
 	check(err)
@@ -209,6 +215,45 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 	check(err)
 	check(os.Rename(tmp.Name(), out))
 	t.Logf("exported %d synthetic responses in %s, date %s", len(result), out, day)
+}
+
+// Snapshot the same synthetic workspace before issuing any PWA sessions.
+// testServer opens local access to simplify HTTP tests. The native seed must
+// have fresh-install access rules even if someone starts it outside Desk.
+func exportDeskSeed(t *testing.T, st *store.Store, dir string) {
+	t.Helper()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(os.MkdirAll(dir, 0700))
+	tmp, err := os.CreateTemp(dir, ".desk-seed-*")
+	check(err)
+	check(tmp.Close())
+	defer os.Remove(tmp.Name())
+	check(st.SnapshotTo(tmp.Name()))
+	// Close the only writer before opening the finished, immutable file.
+	func() {
+		copyDB, err := store.Open(tmp.Name())
+		check(err)
+		defer func() { check(copyDB.Close()) }()
+		check(copyDB.SetSetting(store.AuthLocalOpen.Key, "false"))
+		check(copyDB.SetSetting(store.AuthLocalScope.Key, store.ScopeLoopback))
+	}()
+	u := &url.URL{Scheme: "file", Path: tmp.Name(), RawQuery: "mode=ro&immutable=1"}
+	db, err := sql.Open("sqlite", u.String())
+	check(err)
+	defer db.Close()
+	for _, table := range []string{"secrets", "sessions", "passkeys", "api_tokens", "agents", "work_queue", "workspace_devices"} {
+		var count int
+		check(db.QueryRow("SELECT count(*) FROM " + table).Scan(&count))
+		if count != 0 {
+			t.Fatalf("refusing to export native fixture with %d records in %s", count, table)
+		}
+	}
+	check(os.Rename(tmp.Name(), filepath.Join(dir, "desk-seed.sqlite")))
 }
 
 func TestDeskSettingsCentreSyntheticHTTP(t *testing.T) {

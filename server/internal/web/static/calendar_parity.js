@@ -79,7 +79,22 @@
     const title=words.join(' ').replace(/,$/,'');
     return title ? {target:'calendar:new~'+at+when,title,place} : null;
   }
-  if (typeof module !== 'undefined') module.exports = {minute, range, layout, gaps, quickEntry};
+  function scheduleRows(rows, hidden) {
+    const seen = new Set();
+    return (rows || []).filter(row => {
+      if (hidden.has(row.role)) return false;
+      const target = row.actions?.[0]?.target;
+      if (!target?.startsWith('calendar:event~')) return true;
+      if (seen.has(target)) return false;
+      seen.add(target);
+      return true;
+    }).sort((a, b) => (a.text === 'Весь день' ? -1 : range(a.text)?.[0] ?? 1440)
+      - (b.text === 'Весь день' ? -1 : range(b.text)?.[0] ?? 1440));
+  }
+  function scheduleDate(agenda, selected, today) {
+    return agenda?.id <= today && today < agenda?.meta ? today : selected;
+  }
+  if (typeof module !== 'undefined') module.exports = {minute, range, layout, gaps, quickEntry, scheduleRows, scheduleDate};
   if (typeof document === 'undefined') return;
 
   const modes = new Set(['calendar', 'calendar:day', 'calendar:three', 'calendar:week', 'calendar:work', 'calendar:seven', 'calendar:month', 'calendar:year', 'calendar:agenda']);
@@ -154,9 +169,10 @@
   }
 
   class Calendar {
-    constructor(node) {
+    constructor(node, quickText = '') {
       this.node = node;
       this.screen = node.dataset.screen || 'calendar';
+      this.quickText = quickText;
       this.hidden = new Set(memoryHidden);
       this.sourceKeys = new Map();
       this.sidebar = prefs.sidebar !== false;
@@ -251,7 +267,8 @@
       }, cls);
     }
     render(doc) {
-      if (this.node.querySelector('dialog[open]') || this.node.querySelector('form[data-typing]')) return;
+      if (this.node.querySelector('dialog[open], form[data-typing]:not(.cp-quick)')) return;
+      const quickFocus = this.node.querySelector('.cp-quick input') === document.activeElement;
       const scroll = this.node.querySelector('.cp-scroll');
       if (scroll) this.position = scroll.scrollTop;
       this.node.classList.add('cp-ready');
@@ -263,26 +280,65 @@
         this.node.replaceChildren(this.live, this.detail(doc));
       }
       const next = this.node.querySelector('.cp-scroll');
-      if (next) next.scrollTop = this.position ?? prefs.top ?? (minute(this.grid?.meta?.split('-')[0]) ?? 540) * 0.8;
+      if (next) next.scrollTop = this.position ?? prefs.top ?? Math.max(0, (minute(this.grid?.meta?.split('-')[0]) ?? 540) - 60) * 0.8;
+      if (quickFocus) this.node.querySelector('.cp-quick input')?.focus({preventScroll:true});
     }
     planner() {
       const [mini, sources, agenda] = this.nav.children || [];
       this.agenda = agenda;
       this.grid = this.doc.components.find(b => b.style === 'calendar-hours' || b.style === 'calendar-month' || b.style === 'calendar-year');
       const wrap = dom('div','cp-planner');
-      const pane = dom('main','cp-main');
-      const panel = this.side(mini, sources);
+      const main = dom('div','cp-main');
+      const pane = dom('div','cp-pane');
+      const content = dom('div','cp-planner-body');
+      const dock = dom('div','cp-dock');
+      const newEvent = this.doc.toolbarActions?.find(a => a.action === '$goto' && a.target?.startsWith('calendar:new'));
+      const panel = this.side(mini, sources, newEvent);
       panel.hidden = !this.sidebar;
-      pane.append(this.toolbar(this.nav));
+      const head = dom('header','cp-planner-head');
+      head.append(this.toolbar(this.nav, newEvent));
+      if (newEvent) head.append(this.quickForm(newEvent));
+      main.append(head);
       if (this.showList) pane.append(this.agendaList(agenda));
       else if (this.grid?.style === 'calendar-hours') pane.append(this.hours(this.grid, agenda));
       else if (this.grid) pane.append(this.dateGrid(this.grid));
       else pane.append(this.agendaList(agenda));
-      wrap.append(panel, pane);
-      if (this.selected) wrap.append(this.preview());
+      content.append(pane, dock);
+      this.renderDock(dock);
+      main.append(content);
+      wrap.append(panel, main);
       return wrap;
     }
-    toolbar(nav) {
+    today() {
+      return new Intl.DateTimeFormat('sv-SE',{timeZone:this.doc.calendarZone || zone(),
+        year:'numeric',month:'2-digit',day:'2-digit'}).format(Date.now());
+    }
+    openNewEvent(action) {
+      const today = this.today();
+      quickSeed = quickEntry(this.quickText || '', this.nav.id || today, today);
+      this.quickText = '';
+      switchTo(quickSeed?.target || action.target);
+    }
+    quickForm(newEvent) {
+      const form = dom('form','cp-quick');
+      const input = dom('input');
+      input.placeholder = 'Создать событие словами, например «Обед в субботу в 13»';
+      input.setAttribute('aria-label','Создать событие словами');
+      input.setAttribute('aria-keyshortcuts','C');
+      input.value = this.quickText || '';
+      const markTyping = () => {
+        this.quickText = input.value;
+        if (input.value) form.dataset.typing = 'true'; else delete form.dataset.typing;
+      };
+      input.addEventListener('input', markTyping);
+      markTyping();
+      const submit = dom('button','cp-button cp-quick-submit','Подробнее');
+      submit.type = 'submit';
+      form.append(input, submit);
+      form.addEventListener('submit', event => { event.preventDefault(); this.openNewEvent(newEvent); });
+      return form;
+    }
+    toolbar(nav, newEvent) {
       const toolbar = dom('nav', 'cp-toolbar');
       toolbar.setAttribute('aria-label', 'Период календаря');
       const first = dom('div','cp-period');
@@ -319,7 +375,13 @@
       list.setAttribute('aria-pressed', String(this.showList));
       modesRow.append(list);
       const extras = dom('div','cp-tools');
-      if (nav.caption) extras.append(dom('span','cp-muted', nav.caption));
+      if (!this.showList && this.grid?.style === 'calendar-hours') {
+        extras.append(button('Расписание дня', () => {
+          const dock = this.node.querySelector('.cp-dock');
+          dock?.scrollIntoView({block:'nearest'});
+          dock?.querySelector('h2, button')?.focus({preventScroll:true});
+        }, 'cp-today-jump'));
+      }
       const settings = dom('details','cp-menu');
       const summary = dom('summary','cp-button','⚙');
       summary.setAttribute('aria-label','Настройки календаря');
@@ -331,18 +393,14 @@
           const refresh = this.action(action,'⟳');
           refresh.setAttribute('aria-label', action.label);
           extras.append(refresh);
-        } else if (action.target?.startsWith('calendar:new')) {
-          const add = this.action(action,'＋');
-          add.setAttribute('aria-label',action.label);
-          extras.append(add);
-        } else options.append(this.action(action));
+        } else if (action !== newEvent) options.append(this.action(action));
       }
       settings.append(options);
       extras.append(settings);
       toolbar.append(first, modesRow, extras);
       return toolbar;
     }
-    side(mini, sources) {
+    side(mini, sources, newEvent) {
       const side = dom('aside','cp-side');
       side.style.setProperty('--cp-side-width', Math.max(272, Math.min(Number(prefs.width) || 288, 480)) + 'px');
       const tabs = dom('nav','cp-side-tabs');
@@ -350,6 +408,15 @@
       tabs.append(button('Календарь', () => change(false), !prefs.invites ? 'cp-selected' : ''),
         button('Приглашения', () => change(true), prefs.invites ? 'cp-selected' : ''));
       side.append(tabs);
+      if (newEvent) {
+        const create = this.action(newEvent, 'Новое событие', 'cp-primary cp-create');
+        create.addEventListener('click', event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+          event.preventDefault();
+          this.openNewEvent(newEvent);
+        });
+        side.append(create);
+      }
       if (prefs.invites) {
         const all = (this.agenda?.children || []).flatMap(day => (day.children || [])
           .filter(row => row.style === 'invitation').map(row => ({row, day: day.id})));
@@ -373,25 +440,6 @@
         }
         if (!picked.length) side.append(dom('p','cp-muted','Приглашений для этого периода нет.'));
       } else {
-        const newEvent = this.doc.toolbarActions?.find(a => a.target?.startsWith('calendar:new'));
-        if (newEvent) {
-          const quick = dom('form','cp-quick');
-          const input = dom('input');
-          input.placeholder = 'Новое событие';
-          input.setAttribute('aria-label','Название нового события');
-          input.addEventListener('input', () => quick.dataset.typing = 'true');
-          const submit = button('Создать', () => {}, 'cp-primary');
-          submit.type = 'submit';
-          quick.append(input, submit);
-          quick.addEventListener('submit', event => {
-            event.preventDefault();
-            const today = new Intl.DateTimeFormat('sv-SE',{timeZone:this.doc.calendarZone || zone(),
-              year:'numeric',month:'2-digit',day:'2-digit'}).format(Date.now());
-            quickSeed = quickEntry(input.value,this.nav.id || today,today);
-            switchTo(quickSeed?.target || newEvent.target);
-          });
-          side.append(quick);
-        }
         if (mini) side.append(this.mini(mini));
         side.append(dom('h2','cp-side-heading','Мои календари'));
         for (const source of sources?.children || []) {
@@ -476,9 +524,11 @@
       for (let h=0; h<24; h++) axis.append(dom('div','',time(h*60)));
       timed.append(axis);
       const [start, end] = (grid.meta || '').split('-').map(minute);
+      const canCreate = this.doc.toolbarActions?.some(action => action.action === '$goto' && action.target?.startsWith('calendar:new'));
       for (const [index, day] of days.entries()) {
         const title = day.actions?.[0] ? this.action(day.actions[0]) : dom('span','',day.title);
-        title.textContent = (grid.columns?.[index] || '') + ' ' + (day.text || '');
+        title.replaceChildren(dom('span','cp-weekday',grid.columns?.[index] || ''), dom('span','cp-day-number',day.text || ''));
+        if (day.title) title.setAttribute('aria-label',day.title);
         if (day.style === 'today') title.setAttribute('aria-current','date');
         if (day.level === 'selected') title.classList.add('cp-selected');
         header.append(title);
@@ -490,18 +540,20 @@
         }
         pinned.append(allDay);
         const column = dom('div','cp-hour-column');
-        if (index >= 5) column.classList.add('cp-weekend');
+        if ([0,6].includes(new Date(day.id+'T12:00:00Z').getUTCDay())) column.classList.add('cp-weekend');
         const work = dom('div','cp-work-hours');
         work.style.setProperty('--cp-start',(start ?? 540) / 14.4 + '%');
         work.style.setProperty('--cp-duration',((end ?? 1080)-(start ?? 540)) / 14.4 + '%');
         column.append(work);
         for (let h=0; h<24; h++) {
-          const hour = link('', 'calendar:new~'+day.id+'T'+time(h*60),'cp-hour');
-          hour.setAttribute('aria-label','Создать событие: '+day.id+' '+time(h*60));
-          hour.title = hour.getAttribute('aria-label');
+          const hour = canCreate ? link('', 'calendar:new~'+day.id+'T'+time(h*60),'cp-hour') : dom('div','cp-hour');
+          if (canCreate) {
+            hour.setAttribute('aria-label','Создать событие: '+day.id+' '+time(h*60));
+            hour.title = hour.getAttribute('aria-label');
+          }
           column.append(hour);
         }
-        for (const [a,b] of gaps(entries,start ?? 540,end ?? 1080)) {
+        for (const [a,b] of (canCreate ? gaps(entries,start ?? 540,end ?? 1080) : [])) {
           const gap = link('Свободно','calendar:new~'+day.id+'T'+time(a),'cp-gap');
           gap.title = time(a)+' – '+time(b);
           gap.style.top = a / 14.4 + '%';
@@ -516,11 +568,6 @@
           card.style.width = 100 / slot.lanes + '%';
           column.append(card);
         }
-        if (day.style === 'today' && minute(this.nav.meta) != null) {
-          const marker = dom('div','cp-now',this.nav.meta);
-          marker.style.top = minute(this.nav.meta) / 14.4 + '%';
-          column.append(marker);
-        }
         column.addEventListener('dragover', event => {
           if (this.drag?.day === day.id) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }
         });
@@ -533,6 +580,14 @@
           this.drag = null;
         });
         timed.append(column);
+      }
+      const now = minute(this.nav.meta);
+      if (now != null && now < 1440 && days.some(day => day.style === 'today')) {
+        const marker = dom('div','cp-now');
+        marker.style.top = now / 14.4 + '%';
+        marker.setAttribute('aria-hidden','true');
+        marker.append(dom('span','',this.nav.meta));
+        timed.append(marker);
       }
       table.append(header);
       if (hasPinned) table.append(pinned);
@@ -576,20 +631,54 @@
       if (!list.childElementCount) list.append(dom('p','cp-muted','В этом периоде нет событий.'));
       return list;
     }
+    todayPanel() {
+      const today = this.today();
+      const date = scheduleDate(this.agenda, this.nav.id || today, today);
+      const label = new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'numeric',month:'long'})
+        .format(new Date(date+'T12:00:00Z'));
+      const box = dom('aside','cp-today');
+      const heading = dom('h2','',date === today ? 'Сегодня, '+label : label);
+      heading.id = 'cp-today-title';
+      heading.tabIndex = -1;
+      box.setAttribute('aria-labelledby',heading.id);
+      box.append(heading);
+      const day = this.agenda?.children?.find(item => item.id === date);
+      const rows = scheduleRows(day?.children,this.hidden);
+      if (!rows.length) box.append(dom('p','cp-muted','Нет событий'));
+      else {
+        const list = dom('ul','cp-today-list');
+        for (const row of rows) {
+          const item = dom('li','cp-today-row');
+          const when = dom('span','cp-today-time',row.text?.split('–')[0] || '');
+          const details = dom('div','cp-today-details');
+          details.append(this.eventLink(row,'cp-today-event'));
+          if (row.caption) details.append(dom('div','cp-muted',row.caption));
+          item.append(when,details);
+          list.append(item);
+        }
+        box.append(list);
+      }
+      return box;
+    }
+    eventLink(row, cls) {
+      const event = row.actions?.[0];
+      if (event?.action !== '$goto' || !event.target?.startsWith('calendar:event~')) return dom('strong',cls,row.title || row.subtitle);
+      const label = link(row.title || row.subtitle,event.target,cls);
+      label.addEventListener('click', e => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        this.selectEvent(event.target, label);
+      });
+      return label;
+    }
     eventRow(row,day,withDate=false) {
       const card = dom('div','cp-event');
       card.dataset.source = this.sourceType(row.role);
       const color=colors[row.badge]?.[0] || (/^#[0-9a-f]{6}$/i.test(row.badge || '') ? row.badge : '');
       if (color) card.style.setProperty('--cp-rule',color);
       const event = row.actions?.[0];
-      const label = event ? link(row.title || row.subtitle,event.target,'cp-event-name') : dom('strong','',row.title);
-      if (event?.target?.startsWith('calendar:event~')) {
-        label.addEventListener('click', e => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-          e.preventDefault();
-          this.selectEvent(event.target, label);
-        });
-      }
+      const label = event?.target?.startsWith('calendar:event~') ? this.eventLink(row,'cp-event-name')
+        : event ? this.action(event,row.title || row.subtitle,'cp-event-name') : dom('strong','cp-event-name',row.title);
       card.append(dom('span','cp-event-time',(withDate ? day+' · ' : '') + (row.text || '')), label);
       card.title = [row.text,row.title,row.caption].filter(Boolean).join(' · ');
       const hasMenu = !!(row.menu?.length || row.level || row.style === 'invitation' || row.id && event);
@@ -631,12 +720,16 @@
       }
     }
     showPreview(focus) {
-      const planner = this.node.querySelector('.cp-planner');
-      const old = planner?.querySelector('.cp-preview');
-      if (!planner) return;
-      const preview = this.preview();
-      if (old) old.replaceWith(preview); else planner.append(preview);
-      if (focus) preview.querySelector('button').focus();
+      const dock = this.node.querySelector('.cp-dock');
+      if (!dock) return;
+      const restoreFocus = focus || dock.contains(document.activeElement);
+      this.renderDock(dock);
+      if (restoreFocus) dock.querySelector('button')?.focus();
+    }
+    renderDock(dock) {
+      const body = this.selected ? this.preview() : !this.showList && this.grid?.style === 'calendar-hours' ? this.todayPanel() : null;
+      dock.hidden = !body;
+      dock.replaceChildren(...(body ? [body] : []));
     }
     preview() {
       const box = dom('aside','cp-preview');
@@ -644,13 +737,18 @@
       box.append(button('Закрыть', () => {
         this.selection?.abort();
         this.selected = undefined;
-        box.remove();
-        if (this.trigger?.isConnected) this.trigger.focus();
+        const dock = box.parentElement;
+        this.renderDock(dock);
+        const href = this.trigger?.getAttribute('href');
+        const trigger = this.trigger?.isConnected ? this.trigger
+          : [...dock.querySelectorAll('a[href]')].find(link => link.getAttribute('href') === href);
+        (trigger || dock.querySelector('h2'))?.focus({preventScroll:true});
       }),link('Открыть полностью',this.selected.screen));
       const data = this.selected.doc;
       if (!data) box.append(dom('p',this.selected.error ? 'cp-error' : 'cp-muted',this.selected.error || 'Загружаю встречу…'));
       else {
         const heading = dom('h2','',data.heading);
+        heading.tabIndex = -1;
         box.append(heading);
         if (data.subheading) box.append(dom('p','cp-muted',data.subheading));
         const blocks = (data.components || []).filter(item => item.type !== 'crumb' && item.type !== 'form');
@@ -938,7 +1036,7 @@
         else input.type = ({toggle:'checkbox',date:'date',time:'time',number:'number',secure:'password'})[type] || 'text';
         if (field.min != null) input.min = field.min;
         if (field.max != null) input.max = field.max;
-        const seed = this.screen.startsWith('calendar:new') ? quickSeed?.[field.name] : undefined;
+        const seed = quickSeed?.target === this.screen ? quickSeed[field.name] : undefined;
         wrap = make(field.name,field.label,input,seed || field.value);
         if (field.hint) wrap.append(dom('small','cp-muted',field.hint));
         if (field.more && !field.value) more.append(wrap); else form.append(wrap);
@@ -969,20 +1067,19 @@
   function mount() {
     const node = document.querySelector('[data-calendar-parity]');
     if (active?.node === node) return;
+    const quickText = node && modes.has((node.dataset.screen || 'calendar').split('~')[0]) ? active?.quickText : '';
     active?.dispose();
-    active = node ? new Calendar(node) : undefined;
+    active = node ? new Calendar(node, quickText) : undefined;
   }
   document.addEventListener('DOMContentLoaded', mount);
   document.addEventListener('htmx:after:swap', mount);
   document.addEventListener('htmx:after:settle', mount);
   document.addEventListener('keydown', event => {
-    if (!active?.nav || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+    if (!active?.nav || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
         event.target.closest('input, textarea, select, [contenteditable], dialog')) return;
     if (event.key.toLowerCase() === 'c' && modes.has(active.screen.split('~')[0])) {
-      event.preventDefault();
       const input = active.node.querySelector('.cp-quick input');
-      if (input && active.sidebar) input.focus();
-      else if (active.key) switchTo('calendar:new~'+active.key);
+      if (input) { event.preventDefault(); input.focus(); }
     }
   });
   document.addEventListener('sema:refresh', () => {

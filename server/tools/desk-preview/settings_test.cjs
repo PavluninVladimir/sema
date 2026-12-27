@@ -102,6 +102,35 @@ revisions.reconcile(changedField, changed, { revision: '39', value: '6' });
 assert.equal(changedField.dataset.revision, '41', 'an older response cannot reset the revision');
 
 const location = { origin: 'http://127.0.0.1:8765' };
+const focusSelection = (action) => ({
+  name: 'value', matches: selector => selector === 'select',
+  getAttribute: name => name === 'data-centre-hx-vals' ? action : null,
+});
+const mainModel = focusSelection('{"action":"set_role_model","target":"Чаты"}');
+const spareModel = focusSelection('{"action":"set_role_spare","target":"Чаты"}');
+const savedFocus = focusSelection('{"action":"set_role_spare","target":"Чаты"}');
+const activeTab = { textContent: 'Шлюз' };
+const tabs = { getAttribute: () => 'Разделы настройки', querySelector: () => activeTab };
+const previousTab = { matches: selector => selector === '[role="tab"]', closest: () => tabs };
+const scope = {
+  contains: () => false,
+  querySelectorAll: selector => selector === '[role="tablist"]' ? [tabs] : [mainModel, spareModel],
+};
+const routes = [];
+const navigation = {
+  location, URL, URLSearchParams, sema: { closeSettingsPicker() {} },
+  panel: {}, writing: false, searchTimer: null, clearTimeout() {}, dirty: () => false,
+  openDocument: async (url) => routes.push(url.searchParams.get('screen')),
+  body: { replaceChildren() {} }, showCatalog: focus => routes.push(focus ? 'catalog-focus' : 'catalog'),
+  catalogRequest: async () => {},
+};
+runInNewContext(shellBlock('  const settingsAddress', '  function setupCentre') +
+  shellBlock('    async function navigate', '    function open(origin)') +
+  'globalThis.settingsFocus = settingsFocus; globalThis.navigate = navigate;', navigation);
+assert.equal(navigation.settingsFocus(scope, savedFocus, true), spareModel);
+assert.equal(navigation.settingsFocus(scope, savedFocus, false), null);
+assert.equal(navigation.settingsFocus(scope, previousTab, false), activeTab);
+
 const requests = [];
 const form = { elements: [{ name: 'listen', value: 'new', defaultValue: 'old' }] };
 const partState = { children: [], containsForm: false, querySelectorAll() { return this.containsForm ? [form] : []; },
@@ -140,6 +169,10 @@ runInNewContext(shellBlock('  const settingsAddress', '  function connectionAddr
   'globalThis.loadPart = loadPart; globalThis.syncSavedRevisions = syncSavedRevisions;',
   partsMock);
 (async () => {
+  await navigation.navigate('settings:models@provider:на этой машине');
+  await navigation.navigate('settings:agents~gateway');
+  await navigation.navigate('settings');
+  assert.deepEqual(routes, ['settings:models@provider:на этой машине', 'settings:agents~gateway', 'catalog-focus']);
   const part = partsMock.loadPart(centerFold);
   assert.equal(requests[0].url.searchParams.get('screen'), 'settings:agents');
   assert.equal(requests[0].url.searchParams.get('part'), 'rare');
@@ -158,5 +191,31 @@ runInNewContext(shellBlock('  const settingsAddress', '  function connectionAddr
   allowReply();
   assert.equal(await sync, true);
   assert.equal(sema.syncCount, 1);
-  console.log('Centre model search scope, wire value, Escape, lazy highlight, draft guard and revision refresh passed');
+  console.log('Centre navigation, return focus, model choice, Escape, lazy highlight, draft guard and revision refresh passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Opening the workspace from the rail must preserve an unsaved settings form.
+const fields = { hidden: false, draft: 'изменение' };
+const badge = {
+  dataset: { centreOwner: 'Ольга' }, isConnected: true, hasAttribute: s => s === 'data-desk-space',
+  setAttribute: (key, value) => { badge[key] = value; }, focus: () => { focused = badge; }
+};
+const disclosure = { hidden: true, open: false, querySelector() { return { focus() { focused = disclosure; } }; } };
+const direct = {
+  body: fields, profile: disclosure, panel: { hidden: false }, root: {dataset: {}, removeAttribute() {}},
+  background: { querySelectorAll: () => [] }, scrollPosition: 0, scroller: { scrollTop: 164 },
+  sema: { closeSettingsPicker() {} }, fit() {}, loading: false, find: () => ({}), launch: null,
+};
+runInNewContext(shellBlock('    function open(origin)', '    function collect(') +
+  'globalThis.open = open; globalThis.hide = hide;', direct);
+direct.open(badge);
+assert.equal(focused, disclosure);
+assert.equal(disclosure.open, true);
+assert.equal(disclosure.hidden, false);
+assert.equal(direct.scroller.scrollTop, 0);
+direct.hide();
+assert.equal(direct.scrollPosition, 164);
+assert.equal(disclosure.hidden, true);
+assert.equal(fields.draft, 'изменение');
+assert.equal(focused, badge);
+assert.equal(badge['aria-expanded'], 'false');

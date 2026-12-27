@@ -152,6 +152,22 @@
     return null;
   }
 
+  function settingsFocus(scope, previous, sameAddress) {
+    if (!previous) return null;
+    if (sameAddress && scope.contains(previous)) return previous;
+    if (previous.matches('[role="tab"]')) {
+      const label = previous.closest('[role="tablist"]')?.getAttribute('aria-label');
+      const list = Array.from(scope.querySelectorAll('[role="tablist"]')).find((item) => item.getAttribute('aria-label') === label);
+      return list?.querySelector('[role="tab"][aria-selected="true"]');
+    }
+    if (!sameAddress) return null;
+    if (previous.id) return scope.querySelector('#' + CSS.escape(previous.id));
+    const action = previous.getAttribute('data-centre-hx-vals');
+    if (!action || !previous.matches('select')) return null;
+    return Array.from(scope.querySelectorAll('select[data-centre-hx-vals]'))
+      .find((item) => item.name === previous.name && item.getAttribute('data-centre-hx-vals') === action);
+  }
+
   function setupCentre() {
     const template = document.getElementById('centre-template');
     if (!template) return null;
@@ -159,6 +175,7 @@
     const find = (selector) => panel.querySelector(selector);
     const body = find('[data-centre-document]');
     const catalog = find('.desk-settings-catalog');
+    const profile = find('.centre-profile');
     const list = find('[data-centre-list]');
     const searchForm = find('[data-centre-search]');
     const search = searchForm.querySelector('input');
@@ -208,6 +225,7 @@
       highlight = '';
       body.hidden = true;
       catalog.hidden = false;
+      profile.hidden = false;
       searchForm.hidden = false;
       back.hidden = true;
       heading.textContent = 'Настройки';
@@ -462,13 +480,16 @@
         body.replaceChildren(fragment);
         body.hidden = false;
         catalog.hidden = true;
+        profile.hidden = true;
         searchForm.hidden = true;
         back.hidden = false;
         heading.textContent = 'Настройки';
         show(writing ? 'Настройки сохранены' : '');
         if (changedAddress) scroller.scrollTop = 0;
-        else if (!panel.hidden && body.contains(focus)) focus.focus({ preventScroll: true });
-        if (!panel.hidden && changedAddress && !highlight) body.querySelector('h1')?.focus({ preventScroll: true });
+        if (!panel.hidden && !highlight) {
+          const next = settingsFocus(body, focus, !changedAddress);
+          (next || (changedAddress ? body.querySelector('h1') : null))?.focus({ preventScroll: true });
+        }
         body.querySelectorAll('details.fragment[open]').forEach((details) => loadPart(details));
         revealSetting();
         updateSaveBar();
@@ -493,6 +514,22 @@
     }
 
     function open(origin) {
+      if (origin.hasAttribute('data-desk-space')) {
+        // Keep the open settings document and its unsaved edits in place.
+        if (!panel.hidden && profile.hidden) scrollPosition = scroller.scrollTop;
+        launch = origin;
+        launch.setAttribute('aria-expanded', 'true');
+        find('[data-centre-owner-label]').textContent = origin.dataset.centreOwner ? ' · ' + origin.dataset.centreOwner : '';
+        root.dataset.deskCentre = 'open';
+        panel.hidden = false;
+        profile.hidden = false;
+        profile.open = true;
+        fit();
+        scroller.scrollTop = 0;
+        profile.querySelector('summary').focus({ preventScroll: true });
+        if (!loading && body.hidden && !list.firstElementChild) catalogRequest();
+        return;
+      }
       if (!panel.hidden) { if (body.hidden) search.focus(); else close.focus(); return; }
       launch = origin;
       launch.setAttribute('aria-expanded', 'true');
@@ -514,7 +551,8 @@
 
     function hide() {
       if (panel.hidden) return;
-      scrollPosition = scroller.scrollTop;
+      if (!body.hidden && !profile.hidden) profile.hidden = true;
+      else scrollPosition = scroller.scrollTop;
       sema.closeSettingsPicker(panel);
       panel.hidden = true;
       root.removeAttribute('data-desk-centre');
@@ -704,7 +742,7 @@
   }
 
   document.addEventListener('click', (event) => {
-    const launch = event.target.closest('[data-centre-open]');
+    const launch = event.target.closest('[data-centre-open], [data-desk-space]');
     if (!launch) return;
     event.preventDefault();
     centre ??= setupCentre();

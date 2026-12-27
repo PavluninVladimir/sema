@@ -4,6 +4,10 @@ const deskShellTemplate = `
 {{define "desk-navigation"}}
 <div class="desk-navigation">
   <nav class="desk-rail" aria-label="Основные разделы Сёмы">
+    {{if .Settings}}<button type="button" class="desk-rail-button desk-space" data-desk-space data-centre-owner="{{.Owner}}"
+      aria-controls="desk-settings" aria-expanded="false" aria-label="Пространства и профили" title="Пространства и профили{{if .Owner}} · {{.Owner}}{{end}}">
+      <span aria-hidden="true">{{if .Owner}}{{firstLetter .Owner}}{{else}}С{{end}}</span>
+    </button>{{end}}
     {{if .Toggle}}<button type="button" class="desk-rail-button desk-menu-toggle" data-desk-menu-toggle
       title="Скрыть боковое меню" aria-label="Скрыть боковое меню" aria-expanded="true">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11m-11 3.5h11m-11 3.5h11"/></svg>
