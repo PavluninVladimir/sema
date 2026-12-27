@@ -6,6 +6,7 @@ package store
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -50,14 +51,16 @@ type Session struct {
 }
 
 type APIToken struct {
-	ID       int64
-	Name     string
-	Hash     string
-	Scopes   []string
-	Created  time.Time
-	LastUsed time.Time
-	Revoked  time.Time
-	Uses     int
+	// Только для текущего запроса. В хранилище токенов не записывается.
+	WorkspaceCertificate string `json:"-"`
+	ID                   int64
+	Name                 string
+	Hash                 string
+	Scopes               []string
+	Created              time.Time
+	LastUsed             time.Time
+	Revoked              time.Time
+	Uses                 int
 }
 
 type AccessEntry struct {
@@ -311,8 +314,14 @@ func (s *Store) DeleteAllSessions() error {
 // ---- токены ----
 
 func (s *Store) AddToken(name string, scopes []string) (string, error) {
+	return addAPIToken(s.db, name, scopes)
+}
+
+func addAPIToken(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, name string, scopes []string) (string, error) {
 	value := NewSecret("sema_")
-	_, err := s.db.Exec(`INSERT INTO api_tokens (name, hash, scopes, created) VALUES (?, ?, ?, ?)`,
+	_, err := db.Exec(`INSERT INTO api_tokens (name, hash, scopes, created) VALUES (?, ?, ?, ?)`,
 		name, HashSecret(value), strings.Join(scopes, ","), time.Now().Format(time.RFC3339))
 	if err != nil {
 		return "", err

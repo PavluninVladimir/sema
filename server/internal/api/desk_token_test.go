@@ -8,7 +8,7 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/auth"
 )
 
-// Sema Desk говорит со своей Сёмой по пропуску приложения: экраны и действия
+// Sema Desk говорит со своим Сёмой по пропуску приложения: экраны и действия
 // открыты по петле, с соседней машины тот же пропуск не значит ничего, а
 // местный вход без пропуска остаётся закрытым.
 func TestDeskTokenOpensScreensAndActionsByLoopbackOnly(t *testing.T) {

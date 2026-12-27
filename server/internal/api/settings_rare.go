@@ -71,7 +71,15 @@ func foldRare(doc *Document) {
 	}
 	out := make([]Component, 0, len(rest)+1)
 	out = append(out, rest[:at]...)
-	out = append(out, rareSection(rare))
+	section := rareSection(rare)
+	if doc.desk {
+		// Desk renders nested forms directly and does not request /api/part.
+		// Keep the summary collapsed and use exactly the same fields as the web UI.
+		section.Children = rare
+		section.Lazy = ""
+		section.Deferred = false
+	}
+	out = append(out, section)
 	out = append(out, rest[at:]...)
 	doc.Components = out
 }
@@ -331,6 +339,15 @@ func (s *Server) settingField(key, name, label, hint, unit string) Field {
 	def := settingDef(key)
 	f := Field{Name: name, Label: label, Hint: hint, Unit: unit, key: key,
 		Value: s.eng.Store().SettingShown(def)}
+	if draftNumber(key) {
+		shown, e := s.eng.Store().ReadSettingNumber(key)
+		if e != nil {
+			f.Revision = "unavailable"
+		} else {
+			f.Value = shown.Value
+			f.Revision = fmt.Sprint(shown.Revision)
+		}
+	}
 	d := def.ShownDefault()
 	f.Default = &d
 	switch def.Kind {
@@ -416,6 +433,9 @@ func (s *Server) saveSettings(req actionRequest, list ...settingParam) error {
 	}
 	if len(invalid) > 0 {
 		return invalid
+	}
+	if hasRevision(req.Params) {
+		return s.saveDraftNumbers(req, list)
 	}
 	for _, c := range changes {
 		if err := s.eng.Store().SetSetting(c.def.Key, c.value); err != nil {

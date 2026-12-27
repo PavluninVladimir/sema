@@ -1,0 +1,64 @@
+До исправления · 20 запусков
+2026/12/20 22:11:21 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.16s)
+2026/12/20 22:11:21 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.14s)
+--- PASS: TestNoRuleAllowRunsCommand (0.14s)
+2026/12/20 22:11:21 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.13s)
+2026/12/20 22:11:21 chat reply: sql: database is closed
+2026/12/20 22:11:21 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.22s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.13s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+2026/12/20 22:11:22 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+2026/12/20 22:11:23 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+2026/12/20 22:11:23 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+2026/12/20 22:11:23 chat reply: sql: database is closed
+2026/12/20 22:11:23 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.13s)
+2026/12/20 22:11:23 chat reply: sql: database is closed
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	3.611s
+
+После исправления · 20 запусков
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.11s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+--- PASS: TestNoRuleAllowRunsCommand (0.12s)
+ok  	github.com/PavluninVladimir/sema/server/internal/engine	2.958s

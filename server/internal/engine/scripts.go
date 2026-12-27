@@ -255,6 +255,7 @@ func (e *Engine) toolsFor(needs []string, except, consumer string) []script.Tool
 
 func (e *Engine) toolsForFill(needs []string, except, consumer string, fill secretFiller) []script.Tool {
 	all := append(e.builtinToolsFor(consumer, fill), e.moduleTools(except)...)
+	all = append(all, e.coreTools(except)...)
 	all = append(all, e.notifyTools(consumer)...) // уведомления и напоминания — без права
 	// пустой список прав — не «всё», а «ничего, кроме того, что права не
 	// требует»: модуль без needs получал почту и сеть целиком

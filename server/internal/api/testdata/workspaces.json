@@ -1,0 +1,16 @@
+{
+  "spaces": [
+    {"id":"L","email":"local@example.org","marker":"LocalCedar101","busy":["09:00","09:30"]},
+    {"id":"A","email":"a@example.org","marker":"AmberBirch202","busy":["09:30","10:00"]},
+    {"id":"B","email":"b@example.org","marker":"BlueMaple303","busy":["10:30","11:00"]}
+  ],
+  "area":"project",
+  "file":"checklist.txt",
+  "event":"event-1",
+  "model":"SDCodeOrbit",
+  "T01":{"window":["09:00","11:00"],"minutes":30,"expected":[["10:00","10:30"]]},
+  "T06":{"grants":[["A","L"],["L","B"]],"denied":["A","B"],"views":["link","summary","search"]},
+  "T33":{"space":"A","remove":"SDDraftAtlas","clients":["desktop","web","phone"],"expectedRevision":2},
+  "T34":{"space":"A","operation":"review","manual":true,"obfuscate":true,"expected":"waiting_approval","externalCalls":0},
+  "T35":{"space":"A","actor":"member","purpose":"review","classification":"секретное","routes":["desktop","web","api","mcp","background"],"expected":"deny","externalCalls":0}
+}

@@ -157,11 +157,7 @@ func (e *Engine) ReplyToMessage(id int64, text string, now bool) (*ReplyOutcome,
 		outcome.Where = "ждёт кнопки"
 		return outcome, nil
 	}
-	k, err := e.smtpConf(acct.Name)
-	if err != nil {
-		return nil, err
-	}
-	if err := mail.Send(k, acct.Username, to, message); err != nil {
+	if err := e.sendFrom(acct.Name, acct.Username, to, message); err != nil {
 		return nil, err
 	}
 	outcome.Where = "отправлено"
@@ -260,6 +256,9 @@ func (e *Engine) inDrafts(acct config.Mail, message []byte) (string, error) {
 // SendReady — можно ли вообще отправлять из этого ящика. Экран
 // спрашивает это, чтобы не показывать кнопку, которая заведомо откажет.
 func (e *Engine) SendReady(account string) (bool, string) {
+	if e.sendsByEWS(e.accountOr(account)) {
+		return true, ""
+	}
 	if _, err := e.smtpConf(e.accountOr(account)); err != nil {
 		return false, err.Error()
 	}

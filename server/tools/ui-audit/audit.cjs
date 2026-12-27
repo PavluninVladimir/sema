@@ -198,6 +198,7 @@ async function run() {
     };
     const screenState = () => page.evaluate(() => ({
       screen: document.querySelector('#screen')?.dataset.screen,
+      modal: !!document.querySelector('dialog:modal'),
       seq: window.__uiAudit.seq, filter: document.querySelector('#screen')?.dataset.filter || '',
     }));
     const address = target => new URL('/#screen=' + encodeURIComponent(target), base).href;
@@ -344,6 +345,7 @@ async function run() {
           const ui = performance.getEntriesByType('resource').filter(e =>
             e.startTime >= startAt - 5 && new URL(e.name, location.href).pathname === '/ui').at(-1);
           return {to: root?.dataset.screen || '', msToPaint: Math.round(performance.now() - startAt),
+            modal: !!document.querySelector('dialog:modal'),
             msToDOM: state.render >= startAt ? Math.round(state.render - startAt) : null,
             eventMs: events.length ? Math.max(...events.map(e => e.duration)) : null,
             layoutShift: Number(layouts.filter(e => !e.input).reduce((sum, e) => sum + e.value, 0).toFixed(4)),
@@ -352,6 +354,16 @@ async function run() {
             serverTiming: ui ? ui.serverTiming.map(e => [e.name, Math.round(e.duration)]) : []};
         }, begin).catch(() => ({to: '', msToPaint: null}));
         const destination = await page.evaluate(inspect).catch(() => ({errors: [], controls: []}));
+        // Each control starts on the source screen. A modal can cover it
+        // without changing the route, so test dismissal before the next click.
+        if (!before.modal && after.modal) {
+          await page.keyboard.press('Escape');
+          after.dialogClosed = await page.waitForFunction(
+            () => !document.querySelector('dialog:modal'), null, {timeout: 2600},
+          ).then(() => true, () => false);
+          after.focusRestored = await page.evaluate(sel => document.activeElement === document.querySelector(sel), selector);
+          if (!after.dialogClosed) ready = false;
+        }
         if (after.to === here && current.kind === 'disclosure') {
           for (const revealed of destination.controls) {
             if (discovered.has(revealed.key)) continue;

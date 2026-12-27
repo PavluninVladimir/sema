@@ -178,8 +178,19 @@ func (e *Engine) ApproveTGSend(ctx context.Context, id int64) error {
 	if !ok {
 		return fmt.Errorf("сообщения %d нет", id)
 	}
+	tgStateWord := map[string]string{"sending": "отправляется", "sent": "отправлено", "rejected": "отклонено"}
 	if o.State != "waiting" {
-		return fmt.Errorf("это сообщение уже %s", map[string]string{"sent": "отправлено", "rejected": "отклонено"}[o.State])
+		return fmt.Errorf("это сообщение уже %s", tgStateWord[o.State])
+	}
+	// проверка выше — для понятного ответа, а решает захват: между чтением
+	// и отправкой второе нажатие могло успеть
+	if took, err := e.store.ClaimTGOutbox(id); err != nil {
+		return err
+	} else if !took {
+		if cur, ok := e.store.TGOutboxByID(id); ok && tgStateWord[cur.State] != "" {
+			return fmt.Errorf("это сообщение уже %s", tgStateWord[cur.State])
+		}
+		return fmt.Errorf("это сообщение уже решено")
 	}
 	// ушёл этот вариант — остальные черновики того же разговора больше не
 	// ждут кнопки: иначе они висят «не отправлено» рядом с отправленным

@@ -141,15 +141,46 @@ func firstText(a, b string) string {
 // последних закрытых. Пусто — раздела нет.
 func (s *Server) assignSection() (Component, bool) {
 	st := s.eng.Store()
-	open, _ := st.Assignments(0, store.AssignDraft, store.AssignActive, store.AssignPaused, store.AssignWaiting)
-	closed, _ := st.Assignments(10, store.AssignDone, store.AssignCancelled)
+	open, _ := st.Assignments(0, store.AssignDraft, store.AssignActive, store.AssignPaused, store.AssignWaiting, store.ExecReady, store.ExecBusy, store.ExecWaiting, store.ExecPaused)
+	closed, _ := st.Assignments(10, store.AssignDone, store.AssignCancelled, store.ExecDone, store.ExecCancelled)
 	all := append(open, closed...)
-	if len(all) == 0 {
+	profiles := s.eng.ManagedProfiles()
+	if len(all) == 0 && len(profiles) == 0 {
 		return Component{}, false
 	}
 	var rows []Component
+	if len(profiles) > 0 {
+		rows = append(rows, managedForm(profiles))
+	}
 	for i := range all {
 		a := &all[i]
+		if strings.HasPrefix(a.State, "executor_") {
+			key, revision, managed := st.ManagedBinding(a.ID)
+			plan, err := st.ExecutorPlan(a.ID)
+			graph := err == nil && len(plan.Nodes) == len(a.Steps) && len(a.Steps) > 0
+			row := executorRow(a, st.ExecutorLabel(a.ID), managed, graph)
+			if graph {
+				enrichExecutorRow(&row, a, plan, revision)
+				rows = append(rows, row, executorGraph(a, plan))
+			} else {
+				rows = append(rows, row)
+			}
+			available := plan.Budget == 0 || a.Turns < plan.Budget
+			if !managed && a.State == store.ExecWaiting && a.Question != "" && available {
+				form := managedResume(a, revision)
+				form.Submit.Label = "Ответить и продолжить"
+				form.Submit.Action = "assign_reply"
+				rows = append(rows, form)
+			}
+			if managed && (a.State == store.ExecWaiting || a.State == store.ExecPaused) && available {
+				for _, p := range profiles {
+					if p.Key == key && a.Turns < p.Limit {
+						rows = append(rows, managedResume(a, revision))
+					}
+				}
+			}
+			continue
+		}
 		done, total := a.Progress()
 		caption := fmt.Sprintf("шаг %d из %d", done, total)
 		if cur := a.Current(); cur != nil && a.Open() {
@@ -175,6 +206,36 @@ func (s *Server) assignSection() (Component, bool) {
 
 // assignActionsGroup — «Начать», «Остановить», «Продолжить», «Отменить».
 func (s *Server) assignActionsGroup(req actionRequest) (string, error) {
+	if req.Action == "assign_status" {
+		return "tasks", nil
+	}
+	if req.Action == "assign_build" || req.Action == "assign_managed_resume" || req.Action == "assign_reply" {
+		id, rev, ok := strings.Cut(req.Target, "~")
+		n, e1 := strconv.ParseInt(id, 10, 64)
+		revision, e2 := strconv.ParseInt(rev, 10, 64)
+		if !ok || e1 != nil || e2 != nil || revision < 1 {
+			return "", fmt.Errorf("обновите поручение")
+		}
+		if req.Action == "assign_build" {
+			return "", s.eng.ChangeExecutorBuild(context.Background(), n, revision, req.Params["value"])
+		}
+		return "", s.eng.ResumeExecutor(context.Background(), n, revision, req.Params["answer"], req.Action == "assign_managed_resume")
+	}
+	if req.Action == "assign_managed" {
+		if req.Params["consent"] != "true" {
+			return "", fmt.Errorf("подтвердите передачу задания выбранной программе")
+		}
+		budget := 0
+		if value := strings.TrimSpace(req.Params["budget"]); value != "" {
+			n, e := strconv.Atoi(value)
+			if e != nil || n < 1 {
+				return "", fmt.Errorf("укажите положительное целое число ходов")
+			}
+			budget = n
+		}
+		_, err := s.eng.StartManagedPlan(context.Background(), req.Params["profile"], req.Target, req.Params["goal"], req.Params["checks"], req.Params["build"], budget)
+		return "", err
+	}
 	acts := map[string]string{"assign_start": "start", "assign_pause": "pause", "assign_resume": "resume", "assign_cancel": "cancel",
 		"assign_reopen": "reopen"}
 	act, ok := acts[req.Action]

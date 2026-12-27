@@ -119,6 +119,15 @@ func (s *Server) buildMemoryScreen(doc *Document, screen, filter string, limit i
 // три нажатия и ни одного намёка, что они есть. Это не действия, а виды
 // той же памяти, и место им рядом с «Записями».
 func memoryTabs(doc *Document, active, areas string) {
+	if doc.deskLive {
+		setSubtabs(doc, "memory", active, []innerTab{
+			{ID: "", Name: "Записи"},
+			{ID: "sessions", Name: "Сессии", Addr: "memory:sessions"},
+			{ID: "graph", Name: "Граф", Addr: "memory:graph"},
+			{ID: "log", Name: "Журнал", Addr: "memory:log"},
+		})
+		return
+	}
 	setSubtabs(doc, "memory", active, []innerTab{
 		{ID: "", Name: "Записи"},
 		{ID: "areas", Name: "Области и доступ", Count: areas},
@@ -136,6 +145,9 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	st := s.eng.Store()
 	doc.Heading = "Память"
 	doc.Subheading = "одна на Сёму, его модули и агентов; область — граница доступа, а не склад"
+	if doc.deskLive {
+		doc.Subheading = ""
+	}
 	doc.Layout = "wide"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 
@@ -324,14 +336,7 @@ func (s *Server) memoryRulesFragment(_ string, _ string, _ int) ([]Component, er
 	return out, nil
 }
 
-// memoryRecords — вкладка «Записи»: разбор, ждущие, уроки и факты, граф,
-// журнал и кто пользуется.
-func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, areas []*store.MemoryArea, byArea, byKind map[string]int) error {
-	st := s.eng.Store()
-	add := func(c Component) { doc.Components = append(doc.Components, c) }
-	var rows []Component
-
-	// ---- разбор памяти самой Сёмой ----
+func (s *Server) memoryReviewSection(desk bool) Component {
 	waiting, last := s.eng.MemoryReviewStat()
 	toggle := "off"
 	caption := "записи ждут вашей кнопки: подтвердить, исправить или забыть"
@@ -339,25 +344,45 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 		toggle = "on"
 		caption = "Сёма сам смотрит новые записи в сведении памяти: оставляет, переписывает понятнее или забывает мусор"
 	}
-	caption += "\nждут разбора: " + strconv.Itoa(waiting)
+	actions := []Action{
+		{Action: "toggle_memory_review", Label: "toggle"},
+		{Action: "run_memory_review", Label: "Разобрать сейчас"},
+	}
+	label := "Порог уверенности"
+	hint := "При 0 % решение принимаете вы. Если уверенность не ниже заданного порога, Сёма может оставить или забыть запись. Его решения видны в журнале памяти."
+	if desk {
+		caption = "Ждут разбора · " + strconv.Itoa(waiting)
+	} else {
+		caption += "\nждут разбора: " + strconv.Itoa(waiting)
+		actions = append(actions, Action{Action: "$goto", Target: "memory:log", Label: "Журнал"})
+		label = "Ждущие решения Сёма решает сам с уверенностью от"
+		hint = "0 — не решает никогда, все ждут вашей кнопки. Выше порога Сёма оставляет или забывает запись сам, " +
+			"и каждое такое решение — строка «Сёма решил сам» в журнале памяти"
+	}
 	if last != "" {
 		caption += " · последний разбор " + whenText(last)
 	}
-	caption += " · ждущие вашего решения Сёма трогает только выше порога ниже, решения видны в журнале"
-	add(Component{Type: "section", Title: "Разбор памяти", Children: []Component{{
-		Type: "row", Layout: "wide", ID: "memory-review", Subtitle: "Сёма подтверждает записи сам", Toggle: toggle, Caption: caption,
-		Actions: []Action{
-			{Action: "toggle_memory_review", Label: "toggle"},
-			{Action: "run_memory_review", Label: "Разобрать сейчас"},
-			{Action: "$goto", Target: "memory:log", Label: "Журнал"},
-		}}, {
-		// порог «решает сам» для ждущих человека (ux-audit-fixes 8.5)
+	if !desk {
+		caption += " · ждущие вашего решения Сёма трогает только выше порога ниже, решения видны в журнале"
+	}
+	return Component{Type: "section", Title: "Разбор памяти", Children: []Component{{
+		Type: "row", Layout: "wide", ID: "memory-review", Subtitle: "Сёма подтверждает записи сам", Toggle: toggle, Caption: caption, Actions: actions,
+	}, {
 		Type: "form", ID: "memory-auto", Style: formRows,
-		Fields: []Field{{Type: "number", Name: "auto_above", Label: "Ждущие решения Сёма решает сам с уверенностью от",
-			Hint: "0 — не решает никогда, все ждут вашей кнопки. Выше порога Сёма оставляет или забывает запись сам, " +
-				"и каждое такое решение — строка «Сёма решил сам» в журнале памяти",
+		Fields: []Field{{Type: "number", Name: "auto_above", Label: label, Hint: hint,
 			Value: strconv.Itoa(s.eng.MemoryReviewAutoAbove()), Min: 0, Max: 100, Step: 5, Unit: "%"}},
-		Submit: &Action{Action: "save_memory_auto", Label: "Сохранить"}}}})
+		Submit: &Action{Action: "save_memory_auto", Label: "Сохранить"}}}}
+}
+
+// memoryRecords — решения владельца, уроки и факты, граф, журнал и кто пользуется.
+func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, areas []*store.MemoryArea, byArea, byKind map[string]int) error {
+	st := s.eng.Store()
+	add := func(c Component) { doc.Components = append(doc.Components, c) }
+	var rows []Component
+
+	if !doc.deskLive {
+		add(s.memoryReviewSection(false))
+	}
 
 	// ---- ожидающие подтверждения ----
 	pending, _ := st.CountPendingMemories()
@@ -378,11 +403,16 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 	}
 
 	// ---- уроки и факты ----
-	doc.Filters = []Filter{{ID: "", Title: fmt.Sprintf("все · %d", byKind[store.MemLesson]+byKind[store.MemFact]+byKind[store.MemCrystal])}}
-	for _, a := range areas {
-		doc.Filters = append(doc.Filters, Filter{ID: a.Name, Title: fmt.Sprintf("%s · %d", a.Name, byArea[a.Name])})
+	if !doc.deskLive {
+		doc.Filters = []Filter{{ID: "", Title: fmt.Sprintf("все · %d", byKind[store.MemLesson]+byKind[store.MemFact]+byKind[store.MemCrystal])}}
+		for _, a := range areas {
+			doc.Filters = append(doc.Filters, Filter{ID: a.Name, Title: fmt.Sprintf("%s · %d", a.Name, byArea[a.Name])})
+		}
+		doc.ActiveFilter = filterArea
+
+	} else if filterArea != "" {
+		doc.Components = append([]Component{backCrumb("memory", "Все записи", filterArea)}, doc.Components...)
 	}
-	doc.ActiveFilter = filterArea
 	// записи памяти длинные, а экран обновляется раз в пять секунд:
 	// показываем свежие, остальные — по кнопке
 	// пятнадцать: у записи текст, факты, две кнопки с подтверждениями и

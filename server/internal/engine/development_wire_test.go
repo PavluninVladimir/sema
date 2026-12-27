@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/ca"
+	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 // SEMA_AGENT_TEST_BINARY — абсолютный путь к локальной сборке go test -c ./cmd/semaagent.
@@ -72,11 +73,7 @@ func TestDevelopmentAgentWire(t *testing.T) {
 		if err = st.SetConsumerAreas(id, []string{"код"}); err != nil {
 			t.Fatal(err)
 		}
-		area, ok := st.MemoryArea("код")
-		if !ok {
-			t.Fatal("код")
-		}
-		area.Outbound = true
+		area := &store.MemoryArea{Name: "код", Title: "Код", Outbound: true, Confirm: "ask"}
 		if err = st.SaveMemoryArea(area); err != nil {
 			t.Fatal(err)
 		}

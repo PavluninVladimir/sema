@@ -387,8 +387,10 @@ type File struct {
 }
 
 type Field struct {
-	Kind string
-	Name string
+	ShowSelection bool
+	Revision      string
+	Kind          string
+	Name          string
 	// Опора — id элемента, на который смотрит <label for>. Имя поля для
 	// этого не годится: две формы на одном экране законно держат поля с
 	// одним именем («Стирать обычные письма» у ящика и у всех сразу), и

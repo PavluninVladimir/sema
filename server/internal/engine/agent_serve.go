@@ -194,19 +194,26 @@ func (e *Engine) handleAgentReady(ctx context.Context, conn net.Conn, ready func
 	}
 	l := &link{agent: a.Name, fingerprint: a.Fingerprint, conn: conn, out: bufio.NewWriter(conn),
 		waiting: map[int]chan json.RawMessage{}, since: time.Now()}
+	e.agentMu.Lock()
 	e.linkMu.Lock()
 	// Отзыв или перевыпуск мог произойти между проверкой сертификата и
 	// установкой провода. Под тем же замком отзыв закрывает соединение.
 	current, exists := e.store.Agent(a.Name)
 	if !exists || current.State != store.AgentOK || current.Fingerprint != a.Fingerprint {
 		e.linkMu.Unlock()
+		e.agentMu.Unlock()
 		return
 	}
-	if old := e.links[a.Name]; old != nil {
+	old := e.links[a.Name]
+	if old != nil {
 		_ = old.conn.Close() // одно соединение на агента: второе вытесняет первое
 	}
 	e.links[a.Name] = l
 	e.linkMu.Unlock()
+	if old != nil {
+		e.stopLinkedExecutors(a.Name, old.fingerprint)
+	}
+	e.agentMu.Unlock()
 	e.store.LogAgent(store.AgentUse{Agent: a.Name, What: "соединение", OK: true, Detail: ca.Fingerprint(certPEM)})
 	// вернулся — закрываем уведомление об обрыве. Считаем разлуку по
 	// прежней отметке «был на связи»: её TouchAgent обновит уже сейчас
@@ -228,12 +235,17 @@ func agentHandshake(ctx context.Context, conn *tls.Conn, wait time.Duration) err
 // оставляет мёртвый TCP жить минутами, так что это не редкий случай, а
 // каждое утро — уведомление приходило бы при живом агенте.
 func (e *Engine) linkClosed(name string, l *link) {
+	e.agentMu.Lock()
 	e.linkMu.Lock()
 	live := e.links[name] == l
 	if live {
 		delete(e.links, name)
 	}
 	e.linkMu.Unlock()
+	if live {
+		e.stopLinkedExecutors(name, l.fingerprint)
+	}
+	e.agentMu.Unlock()
 	held := time.Since(l.since)
 	e.store.LogAgent(store.AgentUse{Agent: name, What: "соединение закрыто", OK: true,
 		Detail: "держалось " + held.Round(time.Second).String()})
@@ -646,4 +658,14 @@ func (e *Engine) AgentSavings(name string) (AgentSavings, bool) {
 	e.savings[name] = out
 	e.linkMu.Unlock()
 	return out, true
+}
+
+// Под agentMu. Событие старого соединения не должно останавливать новое.
+func (e *Engine) stopLinkedExecutors(name, fp string) {
+	e.removeManaged(name)
+	if fp != "" {
+		if err := e.store.InterruptStation(fp); err != nil {
+			log.Printf("поручения станции не удалось приостановить: %v", err)
+		}
+	}
 }

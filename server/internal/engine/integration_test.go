@@ -323,3 +323,14 @@ func TestClosedPrimaryAccountCoversLegacyRows(t *testing.T) {
 		t.Fatal("старые записи основного ящика (пустое имя) остались открытыми для облака")
 	}
 }
+
+// Испытания интеграций с выданной памятью используют явную область.
+// Пустой профиль newTestEngine не получает областей или грантов.
+func newMemoryTestEngine(t testing.TB, model string, p llm.Provider) (*Engine, *store.Store) {
+	t.Helper()
+	e, st := newTestEngine(t, model, p)
+	if err := e.CreateArea("код", "Код"); err != nil {
+		t.Fatal(err)
+	}
+	return e, st
+}

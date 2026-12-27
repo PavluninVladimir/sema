@@ -722,6 +722,21 @@ func (e *Engine) MCPLoginPending(name string) (link string, until time.Time, ok 
 	return t.URL, t.Expires, true
 }
 
+// MCPLoginWho — кто начал вход с этим state, если вход ещё действует; иначе
+// пусто. State не тратится: завершит вход MCPLoginFinish.
+func (e *Engine) MCPLoginWho(state string) string {
+	if state == "" {
+		return ""
+	}
+	e.mcpMu.Lock()
+	defer e.mcpMu.Unlock()
+	t := e.mcpState().tries[state]
+	if t == nil || time.Now().After(t.Expires) {
+		return ""
+	}
+	return t.Who
+}
+
 // MCPLoginCancel — человек передумал.
 func (e *Engine) MCPLoginCancel(name string) {
 	e.mcpMu.Lock()

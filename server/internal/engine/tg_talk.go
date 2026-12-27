@@ -48,6 +48,15 @@ type tgTransport interface {
 
 var _ tgTransport = (*tg.Client)(nil)
 
+// tgSender — отправка по новому соединению с random_id, выбранным снаружи:
+// ею уходит всё, что прошло проверку прав (tgSendChecked). В тестах вместо
+// клиента — Engine.tgSendVia.
+type tgSender interface {
+	SendWithID(ctx context.Context, p tg.Peer, rid int64, text string) error
+}
+
+var _ tgSender = (*tg.Client)(nil)
+
 // Виды потока ответа: настройка `tg.stream`.
 const (
 	tgStreamEdit  = "edit"  // сообщение отправляется на первых словах и правится

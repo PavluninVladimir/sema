@@ -339,9 +339,12 @@ func TestBrowserMailWalk(t *testing.T) {
 	mailClick(t, ctx, `//div[contains(@class,'controls')]/button[contains(.,'Добавить ящик')]`)
 	waitScreen(t, ctx, entityAddr(mailScreen, mailNew, ""))
 	mailPoll(t, ctx, "форма добавления нарисована", `!!document.querySelector('form input[name="email"]')`)
-	mailPoll(t, ctx, "«Ещё 1 поле» свёрнуто, хост не виден",
+	// Редких полей четыре: IMAP-сервер и три поля Exchange своего сервера
+	// (адрес EWS, логин домена, способ входа) — все свёрнуты.
+	mailPoll(t, ctx, "«Ещё 4 поля» свёрнуто, хост и адрес EWS не видны",
 		`(() => { const d = document.querySelector('details.more-fields'); const h = document.querySelector('input[name="host"]');
-		  return !!d && !d.open && d.textContent.includes('Ещё 1 поле') && !h.checkVisibility(); })()`)
+		  const e = document.querySelector('input[name="ews_url"]');
+		  return !!d && !d.open && d.textContent.includes('Ещё 4 поля') && !h.checkVisibility() && !!e && !e.checkVisibility(); })()`)
 	karkasShot(t, ctx, "w6-new")
 	mailClick(t, ctx, `#screen .crumbs .crumb`)
 	waitScreen(t, ctx, mailScreen)

@@ -7,6 +7,7 @@ import "strings"
 // Новая задача = новый набор компонентов, без изменения клиента.
 
 type Document struct {
+	MailSender *deskSender `json:"mailSender,omitempty"`
 	// Версия словаря, на котором собран документ: клиент сверяет со своей
 	// (см. dictionary.go). Отсутствует у документов старых серверов
 	Dictionary int `json:"dictionary,omitempty"`
@@ -48,9 +49,10 @@ type Document struct {
 	Notice         *Notice  `json:"notice,omitempty"`         // плашка внизу экрана
 
 	// Панель слева от содержимого (список чатов) и закреплённое поле ввода
-	Panel       []PanelItem `json:"panel,omitempty"`
-	PanelTitle  string      `json:"panelTitle,omitempty"`
-	PanelAction *Action     `json:"panelAction,omitempty"` // кнопка «+» в шапке панели
+	Panel       []PanelItem   `json:"panel,omitempty"`
+	MailPage    *deskMailPage `json:"mailPage,omitempty"`
+	PanelTitle  string        `json:"panelTitle,omitempty"`
+	PanelAction *Action       `json:"panelAction,omitempty"` // кнопка «+» в шапке панели
 	// PanelKind — каким рисуется панель. Пусто — список чатов или скриптов.
 	// «sections» — навигация по группам настроек, слева или сверху на телефоне.
 	// Поиск идёт перед группами, счётчик (Meta) или точка (Level) справа.
@@ -76,8 +78,9 @@ type Document struct {
 	// открыт, значок ставит страница по этому числу; когда закрыт — служебный
 	// работник по числу `waiting` из пуша (engine/push.go). Значок — то, что
 	// говорит «есть новое», не открывая Сёму
-	Wait   string `json:"wait,omitempty"`
-	Footer string `json:"footer,omitempty"` // статусная строка внизу сайдбара
+	DeskAlert int64  `json:"deskAlert,omitempty"`
+	Wait      string `json:"wait,omitempty"`
+	Footer    string `json:"footer,omitempty"` // статусная строка внизу сайдбара
 	// ToolbarMenu — второстепенные действия шапки: в строке остаётся одно
 	// главное, остальное уходит под «…». Иначе управление переносится
 	// вторым рядом и отжимает содержимое вниз
@@ -146,7 +149,11 @@ type Document struct {
 	// guest — экран собирает тот, кому нельзя смотреть доступ (токен без права
 	// «всё»): поиск по настройкам не показывает ему настройки входа. Наружу не
 	// уходит
-	guest bool
+	guest       bool
+	desk        bool // Клиент Desk, в том числе запрос из поиска или снимок.
+	deskSource  deskSourceKey
+	deskTargets []string
+	deskLive    bool // Только интерактивный экран владельца Desk. Не сериализуется.
 }
 
 type Filter struct {
@@ -161,20 +168,26 @@ type Filter struct {
 
 // PanelItem — строка боковой панели (чат в списке чатов).
 type PanelItem struct {
-	ID       string  `json:"id"` // экран, на который ведёт
-	Title    string  `json:"title"`
-	Icon     string  `json:"icon,omitempty"`
-	Subtitle string  `json:"subtitle,omitempty"`
-	Group    string  `json:"group,omitempty"`   // заголовок группы перед этим пунктом
-	Level    string  `json:"level,omitempty"`   // ok | info | warn | alert — состояние чата
-	Meta     string  `json:"meta,omitempty"`    // время последнего сообщения, справа
-	Delete   *Action `json:"delete,omitempty"`  // действие в контекстном меню
-	Nested   bool    `json:"nested,omitempty"`  // ветка под родителем: с отступом, без своей группы
-	Depth    int     `json:"depth,omitempty"`   // уровень вложенности: 1 — топик или ветка, 2 — ветка под топиком
-	Kind     string  `json:"kind,omitempty"`    // container — группа с топиками или канал (ленты нет); thread — ветка с Сёмой; heading — заголовок группы без адреса и без действия (колонка разделов настроек)
-	Open     bool    `json:"open,omitempty"`    // контейнер раскрыт: его разговоры идут следом
-	Under    string  `json:"under,omitempty"`   // адрес контейнера, внутри которого этот пункт
-	InGroup  string  `json:"inGroup,omitempty"` // имя группы, к которой относится пункт
+	SenderKey  string   `json:"senderKey,omitempty"`
+	ThreadKeys []string `json:"threadKeys,omitempty"`
+	Unread     bool     `json:"unread,omitempty"`
+	Starred    bool     `json:"starred,omitempty"`
+	DayLabel   string   `json:"dayLabel,omitempty"`
+	Preview    string   `json:"preview,omitempty"` // короткий текст строки списка, без разметки
+	ID         string   `json:"id"`                // экран, на который ведёт
+	Title      string   `json:"title"`
+	Icon       string   `json:"icon,omitempty"`
+	Subtitle   string   `json:"subtitle,omitempty"`
+	Group      string   `json:"group,omitempty"`   // заголовок группы перед этим пунктом
+	Level      string   `json:"level,omitempty"`   // ok | info | warn | alert — состояние чата
+	Meta       string   `json:"meta,omitempty"`    // время последнего сообщения, справа
+	Delete     *Action  `json:"delete,omitempty"`  // действие в контекстном меню
+	Nested     bool     `json:"nested,omitempty"`  // ветка под родителем: с отступом, без своей группы
+	Depth      int      `json:"depth,omitempty"`   // уровень вложенности: 1 — топик или ветка, 2 — ветка под топиком
+	Kind       string   `json:"kind,omitempty"`    // container — группа с топиками или канал (ленты нет); thread — ветка с Сёмой; heading — заголовок группы без адреса и без действия (колонка разделов настроек)
+	Open       bool     `json:"open,omitempty"`    // контейнер раскрыт: его разговоры идут следом
+	Under      string   `json:"under,omitempty"`   // адрес контейнера, внутри которого этот пункт
+	InGroup    string   `json:"inGroup,omitempty"` // имя группы, к которой относится пункт
 }
 
 // Composer — закреплённое поле ввода внизу экрана (сообщение в чат).
@@ -500,6 +513,8 @@ type GraphEdge struct {
 }
 
 type Field struct {
+	Signatures []string `json:"signatures,omitempty"`
+	Revision   string   `json:"revision,omitempty"` // основание для сохранения изменённого числа
 	// segments — выбор из двух-трёх коротких вариантов сегментным
 	// переключателем справа в строке настройки: «личная / рабочая»
 	// читается за один взгляд, а тот же выбор списком на всю ширину
@@ -534,15 +549,16 @@ type Field struct {
 	// форме и уходит вместе с остальными. Не путать с Tier: Tier уносит поле
 	// в «Тонкую настройку» экрана отдельной формой, а форма, которая заводит
 	// новое (сервер, ящик), такой не бывает — у неё одна кнопка
-	More         bool     `json:"more,omitempty"`
-	Options      []string `json:"options,omitempty"`
-	OptionLabels []string `json:"option_labels,omitempty"` // подписи вариантов, значения остаются в Options
-	Min          float64  `json:"min,omitempty"`
-	Max          float64  `json:"max,omitempty"`
-	Step         float64  `json:"step,omitempty"`
-	Unit         string   `json:"unit,omitempty"`
-	Instant      bool     `json:"instant,omitempty"`   // применять сразу, без кнопки «Сохранить»
-	ErrorLine    int      `json:"errorLine,omitempty"` // строка с ошибкой — подсветить в редакторе
+	More          bool     `json:"more,omitempty"`
+	Options       []string `json:"options,omitempty"`
+	OptionLabels  []string `json:"option_labels,omitempty"`  // подписи вариантов, значения остаются в Options
+	ShowSelection bool     `json:"show_selection,omitempty"` // дать прочесть подпись целиком перед отправкой
+	Min           float64  `json:"min,omitempty"`
+	Max           float64  `json:"max,omitempty"`
+	Step          float64  `json:"step,omitempty"`
+	Unit          string   `json:"unit,omitempty"`
+	Instant       bool     `json:"instant,omitempty"`   // применять сразу, без кнопки «Сохранить»
+	ErrorLine     int      `json:"errorLine,omitempty"` // строка с ошибкой — подсветить в редакторе
 	// Tier — rare: поле редкое, и проход foldRare унесёт его в «Тонкую
 	// настройку» отдельной формой с теми же подписью и действием
 	Tier string `json:"tier,omitempty"`

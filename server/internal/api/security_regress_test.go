@@ -287,3 +287,22 @@ func TestOwnRequestWithNulledOrigin(t *testing.T) {
 		t.Error("cross-site пропущен")
 	}
 }
+
+func TestWorkspaceBearerDoesNotFallBackToCookie(t *testing.T) {
+	c := sdRead(t)
+	n := sdLocal(t, c, c.Spaces[0])
+	var owner string
+	sdCheck(t, n.st.InitWorkspaceOwner(func(v string) error { owner = v; return nil }))
+	for _, h := range [][]string{{"Bearer invalid"}, {"Bearer " + owner, "Bearer " + owner}, {""}} {
+		r := httptest.NewRequest("GET", wsRoot+"self", nil)
+		r.RemoteAddr = "127.0.0.1:4588"
+		r.Host = "127.0.0.1"
+		r.Header["Authorization"] = h
+		r.AddCookie(&http.Cookie{Name: "sema_session", Value: owner})
+		w := httptest.NewRecorder()
+		n.srv.Config.Handler.ServeHTTP(w, r)
+		if w.Code != 403 {
+			t.Fatalf("нужен один действительный Bearer, получен %d", w.Code)
+		}
+	}
+}

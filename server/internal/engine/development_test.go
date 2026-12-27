@@ -49,11 +49,7 @@ func TestDevelopmentDelivery(t *testing.T) {
 	if err := st.SetConsumerAreas(origin.Consumer.ID, []string{"код"}); err != nil {
 		t.Fatal(err)
 	}
-	area, ok := st.MemoryArea("код")
-	if !ok {
-		t.Fatal("нет области")
-	}
-	area.Outbound = true
+	area := &store.MemoryArea{Name: "код", Title: "Код", Outbound: true, Confirm: "ask"}
 	if err := st.SaveMemoryArea(area); err != nil {
 		t.Fatal(err)
 	}

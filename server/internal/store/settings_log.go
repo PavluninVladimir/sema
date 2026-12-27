@@ -117,7 +117,11 @@ func (s *Store) migrateSettingsLog() error {
 // logSettingChange — сама дверь. Зовётся из `SetSetting` и
 // `DeleteSettingKey` и больше ниоткуда: писать журнал в обход того, кто
 // меняет настройку, значило бы снова разойтись с правдой.
-func (s *Store) logSettingChange(chg SettingChange) {
+func (s *Store) logSettingChange(chg SettingChange, within ...settingWriter) error {
+	var conn settingWriter = s.db
+	if len(within) > 0 {
+		conn = within[0]
+	}
 	if chg.At == "" {
 		chg.At = time.Now().Format(time.RFC3339)
 	}
@@ -146,16 +150,17 @@ func (s *Store) logSettingChange(chg SettingChange) {
 	if chg.Service {
 		svc = 1
 	}
-	_, err := s.db.Exec(
+	_, err := conn.Exec(
 		`INSERT INTO settings_log (at, key, old_val, new_val, who, source, hidden, removed, note, svc)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		chg.At, chg.Key, before, after, chg.Who, chg.From, hidden, removed, note, svc)
 	if err != nil {
-		return
+		return err
 	}
-	_, _ = s.db.Exec(`DELETE FROM settings_log WHERE key = ? AND id NOT IN (
+	_, err = conn.Exec(`DELETE FROM settings_log WHERE key = ? AND id NOT IN (
 		SELECT id FROM settings_log WHERE key = ? ORDER BY id DESC LIMIT ?)`,
 		chg.Key, chg.Key, keepSettingsLogPerKey)
+	return err
 }
 
 // valueForLog — что из значения настройки можно написать в журнал.

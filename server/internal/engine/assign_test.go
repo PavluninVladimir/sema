@@ -205,62 +205,30 @@ func TestAssignWaitsForModuleSecret(t *testing.T) {
 	}
 }
 
-// Трекер: создание задачи ждёт кнопки и не держит шаги; номер задачи
-// приходит после кнопки, при закрытии задача отмечается сделанной.
-func TestAssignTrackerMirror(t *testing.T) {
-	f := newMCPChatFix(t, true, planДневник,
+// Зеркала в трекере нет (снято 20 декабря 2026: задачи живут только в
+// Сёме). Открытый чату сервер с task_create поручение не трогает ни при
+// старте, ни при закрытии, а строки «задача:» и «проект:» в плане не
+// становятся шагами.
+func TestAssignNeverTouchesTracker(t *testing.T) {
+	plan := "Сделаю это поручением.\n```sema-plan\nцель: модуль электронного дневника\nпроект: P-1\nзадача: T-42\n" +
+		"1. найти клиент и описание входа\n2. написать модуль с настройками\n```"
+	f := newMCPChatFix(t, true, plan,
 		"Нашёл.\n```sema-step:done клиент найден\n```",
 		"Готово.\n```sema-step:done модуль поставлен\n```")
-	// у поддельного Planner нет task_complete: «сделано» — архивом задачи
-	if err := f.st.SetSetting(assignTrackerDoneKey, "task_archive"); err != nil {
-		t.Fatal(err)
-	}
-	f.srv.CallReply = func(name string, _ map[string]any) string {
-		if name == "task_create" {
-			return `{"id":"T-42","title":"модуль электронного дневника"}`
-		}
-		return `{"ok":true}`
-	}
 	f.ask(t, "напиши модуль для дневника")
-	a := f.assignment(t)
-	if a.Tracker != "planner" || a.TrackerPending == 0 || a.TrackerTask != "" {
-		t.Fatalf("задача в трекере при старте: %+v", a)
-	}
-	// кнопка трекера не держит ход: вызов не привязан к чату
-	f.pass(t)
-	if a = f.assignment(t); stepStates(a) != "1:done 2:todo" {
-		t.Fatalf("ждущий вызов трекера остановил шаги: %s", stepStates(a))
-	}
-	if _, err := f.e.ApproveMCP(context.Background(), a.TrackerPending, true); err != nil {
-		t.Fatal(err)
-	}
-	if a = f.assignment(t); a.TrackerTask != "T-42" || a.TrackerPending != 0 {
-		t.Fatalf("номер задачи после кнопки: %+v", a)
+	if a := f.assignment(t); len(a.Steps) != 2 {
+		t.Fatalf("строки трекера стали шагами: %+v", a.Steps)
 	}
 	f.pass(t)
-	a = f.assignment(t)
-	if a.State != store.AssignDone || a.TrackerPending == 0 {
-		t.Fatalf("при закрытии отметка задачи не попросилась: %+v", a)
-	}
-	p, ok := f.st.MCPPendingByID(a.TrackerPending)
-	if !ok || p.Tool != "task_archive" || !strings.Contains(p.Args, "T-42") || p.ChatID != 0 {
-		t.Fatalf("вызов закрытия задачи: %+v", p)
-	}
-}
-
-// Без трекера — без зеркала, и поручение работает так же.
-func TestAssignWithoutTracker(t *testing.T) {
-	f := newMCPChatFix(t, true, planДневник, "Нашёл.\n```sema-step:done клиент найден\n```")
-	if err := f.st.SetSetting(assignTrackerKey, ""); err != nil {
-		t.Fatal(err)
-	}
-	f.ask(t, "напиши модуль для дневника")
-	if a := f.assignment(t); a.Tracker != "" || a.TrackerPending != 0 {
-		t.Fatalf("трекер выключен, а задача заводится: %+v", a)
-	}
 	f.pass(t)
-	if a := f.assignment(t); stepStates(a) != "1:done 2:todo" {
-		t.Fatalf("без трекера шаги не идут: %s", stepStates(a))
+	if a := f.assignment(t); a.State != store.AssignDone {
+		t.Fatalf("поручение не закрылось: %s %+v", stepStates(a), a)
+	}
+	if calls := f.srv.Calls(); len(calls) != 0 {
+		t.Fatalf("поручение ходило в трекер: %+v", calls)
+	}
+	if waiting, err := f.st.ChatAwaitingApproval(f.chatID); err != nil || waiting {
+		t.Fatalf("в чате ждёт кнопка, хотя поручение никого не звало: %v", err)
 	}
 }
 
@@ -328,17 +296,16 @@ func TestAssignTellsTelegram(t *testing.T) {
 }
 
 func TestParsePlan(t *testing.T) {
+	// «проект:» и «задача:» остались от зеркала в трекере: они не цель и не шаг
 	p := parsePlan("**Цель:** модуль дневника\nпроект: P-1\nзадача: T-9\n1. найти клиент\n2) написать код\n- проба на живом\n")
-	if p.goal != "модуль дневника" || p.project != "P-1" || p.task != "T-9" ||
-		strings.Join(p.steps, "|") != "найти клиент|написать код|проба на живом" {
+	if p.goal != "модуль дневника" || strings.Join(p.steps, "|") != "найти клиент|написать код|проба на живом" {
 		t.Fatalf("разбор плана: %+v", p)
 	}
 	if q := parsePlan("1. первый\n2. второй"); q.goal != "первый" || len(q.steps) != 2 {
 		t.Fatalf("план без цели: %+v", q)
 	}
-	// «задача: 8» — номер поручения Сёмы, а не задачи трекера
-	if r := parsePlan("цель: модуль\nзадача: 8\n1. шаг"); r.task != "" {
-		t.Fatalf("номер поручения принят за задачу трекера: %q", r.task)
+	if r := parsePlan("задача: 8\n1. шаг"); r.goal != "шаг" || len(r.steps) != 1 {
+		t.Fatalf("строка «задача:» стала целью: %+v", r)
 	}
 }
 
@@ -423,41 +390,24 @@ func TestHumanTurnStepRuleNamesTheStep(t *testing.T) {
 	}
 }
 
-// «Вернуть в работу»: шаг, закрывший поручение, снова несделан, отметка
-// задачи в трекере, ждущая кнопки, отклонена.
+// «Вернуть в работу»: шаг, закрывший поручение, снова несделан.
 func TestReopenAssignment(t *testing.T) {
 	f := newMCPChatFix(t, true, planДневник,
 		"Нашёл.\n```sema-step:done клиент найден\n```",
 		"Готово.\n```sema-step:done модуль поставлен\n```")
-	if err := f.st.SetSetting(assignTrackerDoneKey, "task_archive"); err != nil {
-		t.Fatal(err)
-	}
-	f.srv.CallReply = func(name string, _ map[string]any) string { return `{"id":"T-7"}` }
 	f.ask(t, "напиши модуль для дневника")
+	f.pass(t)
+	f.pass(t)
 	a := f.assignment(t)
-	// план — в заметке задачи трекера
-	if p, ok := f.st.MCPPendingByID(a.TrackerPending); !ok || !strings.Contains(p.Args, "1. найти клиент") {
-		t.Fatalf("заметка задачи в трекере без плана: %+v", p)
-	}
-	if _, err := f.e.ApproveMCP(context.Background(), a.TrackerPending, true); err != nil {
-		t.Fatal(err)
-	}
-	f.pass(t)
-	f.pass(t)
-	a = f.assignment(t)
-	done := a.TrackerPending
-	if a.State != store.AssignDone || done == 0 {
+	if a.State != store.AssignDone {
 		t.Fatalf("поручение не закрылось: %+v", a)
 	}
 	if _, err := f.e.AssignmentAction(context.Background(), a.ID, "reopen"); err != nil {
 		t.Fatal(err)
 	}
 	a = f.assignment(t)
-	if a.State != store.AssignActive || stepStates(a) != "1:done 2:todo" || a.TrackerPending != 0 || a.Summary != "" {
+	if a.State != store.AssignActive || stepStates(a) != "1:done 2:todo" || a.Summary != "" {
 		t.Fatalf("после «Вернуть в работу»: %s %+v", stepStates(a), a)
-	}
-	if p, _ := f.st.MCPPendingByID(done); p.State != "rejected" {
-		t.Errorf("отметка задачи в трекере не отклонена: %s", p.State)
 	}
 }
 

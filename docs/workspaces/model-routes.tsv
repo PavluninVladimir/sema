@@ -1,0 +1,112 @@
+Участок	Функция	Вызов	Граница проверки
+cmd/codexbridge/main.go:159	runCodex	codex exec	отдельный процесс
+api/actions_models.go:261	modelsActions	s.eng.CheckModel	провайдер и класс
+api/actions_models.go:271	modelsActions	s.eng.ModelIsTrusted	провайдер и класс
+api/memory.go:1047	memoryGraphComponent	s.eng.ModelIsCloud	провайдер и класс
+embed/embed.go:45	Embed	HTTP/CLI	транспорт или адаптер
+embed/embed.go:82	EmbedOne	e.Embed	векторизация и доверие
+engine/assign.go:811	assignTrackerStart	e.RequestMCPFrom	инструмент и подтверждение
+engine/assign.go:830	assignTrackerDone	e.RequestMCPFrom	инструмент и подтверждение
+engine/assign.go:868	assignTrackerCancel	e.RequestMCPFrom	инструмент и подтверждение
+engine/audit.go:50	recordSent	e.ModelIsCloud	провайдер и класс
+engine/chat.go:181	chatAnswerStream	e.provider	провайдер и класс
+engine/chat.go:192	chatAnswerStream	llm.Stream	провайдер и класс
+engine/chat.go:206	chatAnswerStream	e.provider	провайдер и класс
+engine/chat.go:213	chatAnswerStream	llm.Stream	провайдер и класс
+engine/chat.go:225	chatCloud	e.ModelIsCloud	провайдер и класс
+engine/chat.go:229	chatCloud	e.ModelIsCloud	провайдер и класс
+engine/chat.go:302	chatAnswer	e.AskRole	роль и резерв
+engine/chat.go:881	chatNextTurn	llm.Stream	провайдер и класс
+engine/engine.go:212	New	llm.Build	создание провайдера
+engine/engine.go:791	classify	llm.Classify	провайдер и класс
+engine/engine.go:1469	filterModel	e.ModelIsCloud	провайдер и класс
+engine/engine.go:1471	filterModel	e.provider	провайдер и класс
+engine/engine.go:1474	filterModel	e.ModelIsCloud	провайдер и класс
+engine/engine.go:1475	filterModel	e.provider	провайдер и класс
+engine/engine.go:1478	filterModel	e.provider	провайдер и класс
+engine/gate.go:44	BeforeModel	e.beforeModel	решение шлюза или передача
+engine/gate.go:44	BeforeModel	e.ModelIsCloud	решение шлюза или передача
+engine/gate.go:123	Complete	d.Provider.Complete	решение шлюза или передача
+engine/gate.go:132	CompleteStream	d.Provider.Complete	решение шлюза или передача
+engine/gate.go:134	CompleteStream	s.CompleteStream	решение шлюза или передача
+engine/gate.go:150	CompleteImage	v.CompleteImage	решение шлюза или передача
+engine/gate.go:171	Transcribe	t.Transcribe	решение шлюза или передача
+engine/gate.go:175	check	d.e.BeforeModel	решение шлюза или передача
+engine/heartbeat.go:443	runUserTask	e.ChatReply	провайдер и класс
+engine/learning_jev.go:55	reviewLearningWithJev	e.beforeModel	провайдер и класс
+engine/learning_jev.go:77	reviewLearningWithJev	llm.ChooseTypeSafe	TypeSafe, отдельная политика
+engine/mail_jev.go:40	RefreshJevCatalog	llm.TypeSafeModels	TypeSafe, отдельная политика
+engine/mail_jev.go:232	jevMailAllowed	e.beforeModel	провайдер и класс
+engine/mail_jev.go:254	askJevMail	llm.ClassifyTypeSafeSpam	TypeSafe, отдельная политика
+engine/mailbox_modes.go:54	CloudModelsHint	e.ModelIsCloud	провайдер и класс
+engine/mcp_chat.go:852	runChatMCP	e.RequestMCPFrom	инструмент и подтверждение
+engine/mcp_chat.go:1077	mcpToolsFor	e.RequestMCPFrom	инструмент и подтверждение
+engine/mcp_client.go:162	RequestMCP	e.RequestMCPFrom	инструмент и подтверждение
+engine/memory.go:507	Recall	e.ModelIsCloud	провайдер и класс
+engine/memory_chat.go:78	memoryPrompt	e.ModelIsCloud	провайдер и класс
+engine/memory_consolidate.go:111	MemoryModelSet	e.provider	провайдер и класс
+engine/memory_gate.go:56	askRoleClosed	e.ModelIsCloud	решение шлюза или передача
+engine/memory_gate.go:59	askRoleClosed	e.ModelIsCloud	решение шлюза или передача
+engine/memory_gate.go:67	askRoleClosed	e.provider	решение шлюза или передача
+engine/memory_gate.go:74	askRoleClosed	p.Complete	решение шлюза или передача
+engine/memory_gate.go:85	askRoleClosed	e.AskRoleSpare	роль и резерв
+engine/memory_review.go:169	askVerdict	e.ModelIsCloud	провайдер и класс
+engine/model_cards.go:165	ModelCards	e.provider	провайдер и класс
+engine/models.go:87	buildModel	llm.Build	создание провайдера
+engine/models.go:238	Models	e.ModelIsCloud	провайдер и класс
+engine/models.go:243	Models	e.ModelIsCloud	провайдер и класс
+engine/models.go:248	Models	e.provider	провайдер и класс
+engine/models.go:442	CheckModel	e.provider	провайдер и класс
+engine/models.go:450	CheckModel	p.Complete	провайдер и класс
+engine/module_code.go:472	Diagnose	e.RequestMCP	инструмент и подтверждение
+engine/rag.go:163	backfillEmbeddings	e.embedder.Embed	векторизация и доверие
+engine/rag.go:207	Ask	e.ModelIsCloud	провайдер и класс
+engine/rag.go:233	Ask	e.ModelIsCloud	провайдер и класс
+engine/rag.go:238	Ask	e.provider	провайдер и класс
+engine/rag.go:244	Ask	provider.Complete	провайдер и класс
+engine/rag.go:323	embedIfAllowed	e.embedder.EmbedOne	векторизация и доверие
+engine/roles.go:134	localModelOrNone	e.ModelIsCloud	провайдер и класс
+engine/roles.go:210	AskRole	e.AskRoleSpare	роль и резерв
+engine/roles.go:226	AskRoleSpare	e.provider	провайдер и класс
+engine/roles.go:229	AskRoleSpare	p.Complete	провайдер и класс
+engine/roles.go:245	AskRoleSpare	e.provider	провайдер и класс
+engine/roles.go:251	AskRoleSpare	p.Complete	провайдер и класс
+engine/roles.go:279	RoleProvider	e.provider	провайдер и класс
+engine/scripts.go:513	toolAsk	e.Ask	провайдер и класс
+engine/scripts.go:537	toolLLM	e.provider	провайдер и класс
+engine/scripts.go:545	toolLLM	p.Complete	провайдер и класс
+engine/search.go:100	Search	e.AskRole	роль и резерв
+engine/self_learning.go:396	judgeDraft	e.ModelIsCloud	провайдер и класс
+engine/self_learning.go:405	judgeDraft	e.provider	провайдер и класс
+engine/self_learning.go:414	judgeDraft	e.ModelIsCloud	провайдер и класс
+engine/self_learning.go:420	judgeDraft	p.Complete	провайдер и класс
+engine/speech.go:265	speechAllowed	e.ModelIsCloud	провайдер и класс
+engine/speech.go:353	Hear	e.provider	провайдер и класс
+engine/speech.go:359	Hear	llm.Hear	провайдер и класс
+engine/telegram.go:1075	tgAdminCommand	e.ChatReply	провайдер и класс
+engine/vision.go:55	imageText	e.provider	провайдер и класс
+engine/vision.go:56	imageText	llm.SeeImage	провайдер и класс
+engine/vision.go:170	mayShowImage	e.ModelIsCloud	провайдер и класс
+engine/wechat_chats.go:301	wechatModelFits	e.ModelIsTrusted	провайдер и класс
+engine/wechat_work.go:108	askWeChatTrustedForRole	e.ModelIsTrusted	провайдер и класс
+engine/wechat_work.go:111	askWeChatTrustedForRole	e.provider	провайдер и класс
+engine/wechat_work.go:119	askWeChatTrustedForRole	p.Complete	провайдер и класс
+llm/anthropic.go:66	send	HTTP/CLI	транспорт или адаптер
+llm/cli.go:63	Complete	HTTP/CLI	транспорт или адаптер
+llm/llm.go:42	Stream	s.CompleteStream	транспорт или адаптер
+llm/llm.go:44	Stream	p.Complete	транспорт или адаптер
+llm/llm.go:87	Classify	p.Complete	транспорт или адаптер
+llm/llm.go:131	SeeImage	v.CompleteImage	транспорт или адаптер
+llm/openai.go:183	post	HTTP/CLI	транспорт или адаптер
+llm/openai.go:413	search	HTTP/CLI	транспорт или адаптер
+llm/openai_speech.go:60	Transcribe	HTTP/CLI	транспорт или адаптер
+llm/perplexity.go:79	ask	HTTP/CLI	транспорт или адаптер
+llm/speech.go:35	Hear	t.Transcribe	транспорт или адаптер
+llm/typesafe.go:27	TypeSafeModels	HTTP/CLI	транспорт или адаптер
+llm/typesafe.go:109	ChooseTypeSafe	HTTP/CLI	транспорт или адаптер
+phone/service.go:237	talk	Realtime	голосовой канал
+phone/voice.go:39	ConnectVoice	Realtime	голосовой канал
+phone/voice.go:45	ConnectVoice	Realtime	голосовой канал
+phone/voice.go:48	connectVoice	Realtime	голосовой канал
+phone/voice.go:122	Talk	Realtime	голосовой канал
+phone/voice.go:135	sendAudio	Realtime	голосовой канал

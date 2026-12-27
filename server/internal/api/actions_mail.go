@@ -120,6 +120,7 @@ func (s *Server) mailActions(req actionRequest) (string, error) {
 		for name, dst := range map[string]*string{
 			"client_id": &c.ClientID, "tenant": &c.Tenant,
 			"host": &c.Host, "username": &c.Username,
+			"ews_url": &c.EWSURL, "ews_ca": &c.EWSCA,
 		} {
 			if v, ok := req.Params[name]; ok {
 				*dst = strings.TrimSpace(v)
@@ -134,6 +135,9 @@ func (s *Server) mailActions(req actionRequest) (string, error) {
 		}
 		if v, err := strconv.Atoi(req.Params["port"]); err == nil && v > 0 {
 			c.Port = v
+		}
+		if v, ok := req.Params["ews_auth"]; ok {
+			c.EWSAuth = ewsAuthByTitle(v)
 		}
 		return "", s.eng.SaveMailConf(req.Target, c)
 	case "goto_mailbox":
@@ -377,6 +381,12 @@ func (s *Server) mailActions(req actionRequest) (string, error) {
 				return "", fmt.Errorf("порог писем от провайдера — целое число от 0 до 50")
 			}
 		}
+		if _, ok := req.Params["ews_cache_mb"]; ok {
+			if err := s.saveSettings(req, settingParam{Param: "ews_cache_mb", Key: engine.MailEWSCacheMB,
+				What: "Память сеанса Exchange"}); err != nil {
+				return "", err
+			}
+		}
 		if _, ok := req.Params["auto_above"]; ok {
 			if err := s.saveSettings(req, settingParam{Param: "auto_above", Key: engine.SpamAutoAboveKey,
 				What: "Порог «уносить в спам самому»"}); err != nil {
@@ -445,7 +455,12 @@ func (s *Server) mailActions(req actionRequest) (string, error) {
 		if strings.Contains(email, "~") {
 			return "", fmt.Errorf("«~» в адресе ящика не поддерживается: экран ящика строится по адресу")
 		}
-		if err := s.eng.AddAccount(mailPresetFor(req.Params["preset"]), email, req.Params["password"], req.Params["host"], purposeByTitle(req.Params["purpose"])); err != nil {
+		if preset := mailPresetFor(req.Params["preset"]); preset == presetEWS {
+			if err := s.eng.AddEWSAccount(email, req.Params["login"], req.Params["password"], req.Params["ews_url"],
+				ewsAuthByTitle(req.Params["ews_auth"]), purposeByTitle(req.Params["purpose"])); err != nil {
+				return "", err
+			}
+		} else if err := s.eng.AddAccount(preset, email, req.Params["password"], req.Params["host"], purposeByTitle(req.Params["purpose"])); err != nil {
 			return "", err
 		}
 		return entityAddr(mailScreen, email, ""), nil

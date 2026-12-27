@@ -69,11 +69,6 @@ var workChatParams = []settingParam{
 	{"assign_max_steps", "assign.max_steps", "шагов в плане поручения"},
 	{"assign_step_turns", "assign.step_turns", "ходов на шаг поручения"},
 	{"assign_days", "assign.days", "срок поручения"},
-	{"assign_tracker", "assign.tracker", "трекер задач поручений"},
-	{"assign_tracker_project", "assign.tracker_project", "проект в трекере"},
-	{"assign_tracker_create", "assign.tracker_create_tool", "инструмент создания задачи"},
-	{"assign_tracker_done", "assign.tracker_done_tool", "инструмент «задача сделана»"},
-	{"assign_tracker_cancel", "assign.tracker_cancel_tool", "инструмент «задача отменена»"},
 }
 
 func (s *Server) buildWork(doc *Document, screen string) error {
@@ -207,16 +202,6 @@ func (s *Server) buildWorkChats(doc *Document) error {
 			"Столько раз Сёма пробует сделать шаг сам; потом спрашивает вас, что мешает", "ходов"),
 		s.settingField("assign.days", "assign_days", "Сколько дней поручение идёт само",
 			"Дольше — Сёма спросит, продолжать ли", "дн."),
-		s.settingField("assign.tracker", "assign_tracker", "Трекер задач",
-			"Сервер MCP, где поручение заводит задачу: «auto» — первый открытый чату сервер с инструментом создания задачи; пусто — без трекера", ""),
-		s.settingField("assign.tracker_project", "assign_tracker_project", "Проект в трекере",
-			"Номер проекта для новых задач; пусто — как решит трекер (входящие)", ""),
-		s.settingField("assign.tracker_create_tool", "assign_tracker_create", "Инструмент создания задачи",
-			"Имя инструмента у сервера трекера; аргументы — как у Planner: title, note, projectId", ""),
-		s.settingField("assign.tracker_done_tool", "assign_tracker_done", "Инструмент «задача сделана»",
-			"Имя инструмента у сервера трекера; аргумент — id задачи", ""),
-		s.settingField("assign.tracker_cancel_tool", "assign_tracker_cancel", "Инструмент «задача отменена»",
-			"Им отменяется зеркало снятого поручения; аргумент — id задачи; пусто — трекер отмены не знает", ""),
 	}, Submit: &Action{Action: "set_chat_settings", Label: "Сохранить"}})
 	return nil
 }

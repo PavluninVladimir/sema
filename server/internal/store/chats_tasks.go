@@ -613,7 +613,17 @@ type Account struct {
 	Password string `json:"password"`
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
+
+	// Exchange своего сервера: почта по EWS, а не IMAP (Kind = "ews").
+	// Login — «ДОМЕН\имя», если вход не по адресу.
+	Kind    string `json:"kind,omitempty"`
+	EWSURL  string `json:"ews_url,omitempty"`
+	EWSAuth string `json:"ews_auth,omitempty"`
+	Login   string `json:"login,omitempty"`
 }
+
+// AccountKindEWS — ящик Exchange своего сервера.
+const AccountKindEWS = "ews"
 
 const accountsKey = "accounts.json"
 
@@ -656,7 +666,7 @@ func (s *Store) SaveAccounts(list []*Account) error {
 		if dup.Password != "" {
 			err := s.SaveSecret(&Secret{
 				Name: AccountSecretName(dup.Email), Kind: "пароль",
-				Note: "пароль приложения для ящика " + dup.Email,
+				Note: accountSecretNote(&dup),
 			}, dup.Password)
 			if err != nil {
 				return fmt.Errorf("пароль ящика %s в хранилище: %w", dup.Email, err)
@@ -670,6 +680,13 @@ func (s *Store) SaveAccounts(list []*Account) error {
 		return err
 	}
 	return s.SetSetting(accountsKey, string(raw))
+}
+
+func accountSecretNote(a *Account) string {
+	if a.Kind == AccountKindEWS {
+		return "пароль учётной записи Exchange для ящика " + a.Email
+	}
+	return "пароль приложения для ящика " + a.Email
 }
 
 // MigrateAccountPasswords — разовый переезд уже лежащих открытых паролей

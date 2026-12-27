@@ -38,6 +38,11 @@ func main() {
 		checkKey()
 		return
 	}
+	// повтор random_id идёт по копии базы, а не по config.yaml
+	if os.Args[1] == "tg-rid" {
+		tgRidMain(os.Args[2:])
+		return
+	}
 	// замер ходит к работающей Сёме по HTTP: ни базы, ни ключа ему не надо
 	if os.Args[1] == "perf" {
 		perfMain(os.Args[2:])

@@ -17,9 +17,15 @@ import (
 // MailConf — настройки ящика с подставленными значениями из config.yaml.
 func (e *Engine) MailConf(account string) *store.MailConf {
 	acct, _ := e.accountByName(account)
+	return e.mailConfFor(acct)
+}
+
+func (e *Engine) mailConfFor(acct config.Mail) *store.MailConf {
 	c := e.store.MailConf(acct.Name)
 	if c.Auth == "" {
 		switch acct.Auth {
+		case config.AuthEWS:
+			c.Auth = store.AuthEWS
 		case "gmail":
 			c.Auth = store.AuthGoogle
 		case "password":
@@ -37,11 +43,53 @@ func (e *Engine) MailConf(account string) *store.MailConf {
 	if c.Username == "" {
 		c.Username = acct.Username
 	}
+	if c.Auth == store.AuthEWS {
+		if c.EWSURL == "" {
+			c.EWSURL = acct.EWSURL
+		}
+		if c.EWSAuth == "" {
+			c.EWSAuth = acct.EWSAuth
+		}
+		if c.EWSAuth == "" {
+			c.EWSAuth = store.EWSAuthNTLM
+		}
+		if c.EWSCA == "" {
+			c.EWSCA = acct.EWSCA
+		}
+	}
 	if c.Auth == store.AuthGoogle && c.ClientID == "" {
 		c.ClientID = e.conf.Mail.Google.ClientID
 		c.Secret = e.conf.Mail.Google.Secret()
 	}
 	return c
+}
+
+// DeskMailConfig не перечитывает настройки остальных ящиков при открытии письма.
+func (e *Engine) DeskMailConfig(name string) *store.MailConf {
+	acct, ok := e.accountByName(name)
+	if !ok {
+		return nil
+	}
+	return e.deskMailConfig(acct)
+}
+func (e *Engine) deskMailConfig(acct config.Mail) *store.MailConf {
+	conf := e.mailConfFor(acct)
+	if conf.Password == "" {
+		conf.Password = acct.Password
+	}
+	return conf
+}
+
+// DeskMailConfigs получает список учётных записей один раз на всё дерево.
+func (e *Engine) DeskMailConfigs() map[string]*store.MailConf {
+	configs := make(map[string]*store.MailConf)
+	for _, acct := range e.Accounts() {
+		if _, ok := configs[acct.Name]; ok {
+			continue
+		}
+		configs[acct.Name] = e.deskMailConfig(acct)
+	}
+	return configs
 }
 
 func (e *Engine) SaveMailConf(account string, c *store.MailConf) error {
@@ -69,6 +117,9 @@ func (e *Engine) mailAccount(account string) (config.Mail, *store.MailConf) {
 	switch c.Auth {
 	case store.AuthGoogle:
 		acct.Auth = "gmail"
+	case store.AuthEWS:
+		acct.Auth = config.AuthEWS
+		acct.EWSURL, acct.EWSAuth, acct.EWSCA = c.EWSURL, c.EWSAuth, c.EWSCA
 	default:
 		acct.Auth = "password"
 	}
@@ -82,8 +133,16 @@ func (e *Engine) ConnectMailbox(ctx context.Context, account string) (string, er
 	defer e.mu.Unlock()
 
 	acct, c := e.mailAccount(account)
+	if e.isEWS(acct) {
+		// «Проверить подключение» — попытка, которую просит человек: память
+		// об отказе снимается ровно на неё, и отказ запомнится снова
+		e.forgetEWSRefusal(account)
+		acct, c = e.mailAccount(account)
+	}
 	sess, err := e.dialAccount(acct)
 	if err != nil {
+		// перечитать: вход мог записать отказ, и прежняя копия его стёрла бы
+		c = e.MailConf(account)
 		c.LastErr = err.Error()
 		c.Connected = ""
 		_ = e.SaveMailConf(account, c)

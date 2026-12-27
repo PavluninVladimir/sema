@@ -621,7 +621,7 @@ func agentRoleLabel(role string) string {
 func allowedForRole(role string) string {
 	switch role {
 	case engine.RoleResident:
-		return "код, память, уведомления"
+		return "код, память, поручения, уведомления"
 	case engine.RoleGateway:
 		return "шлюз"
 	}

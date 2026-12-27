@@ -133,7 +133,7 @@ func (e *Engine) speechFromSource(kind string) bool {
 
 // ---- умения модели ----
 
-var reHearsByName = regexp.MustCompile(`(?i)transcribe|whisper|(^|[-_/.])stt($|[-_.])`)
+var reHearsByName = regexp.MustCompile(`(?i)transcribe|whisper|(^|[-_/.])(stt|asr)($|[-_.])`)
 
 // hearsByName — умеет ли модель слушать по её названию у провайдера: OpenAI,
 // Groq и локальные серверы называют речевые модели так, что ошибиться трудно.

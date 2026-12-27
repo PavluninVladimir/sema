@@ -1,0 +1,1323 @@
+{
+  "browser": "Chrome, macOS",
+  "screen": "chat",
+  "unit": "CSS px",
+  "before": [
+    {
+      "dpr": 2,
+      "query": "пинатель",
+      "focused": true,
+      "window": [
+        390,
+        600
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        358,
+        44,
+        true
+      ],
+      "button": [
+        282.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 390,
+      "links": 35
+    },
+    {
+      "dpr": 2,
+      "query": "пинатель",
+      "focused": true,
+      "window": [
+        390,
+        460
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        358,
+        44,
+        true
+      ],
+      "button": [
+        282.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 390,
+      "links": 35
+    },
+    {
+      "dpr": 2,
+      "query": "пинатель",
+      "focused": true,
+      "window": [
+        390,
+        380
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        358,
+        44,
+        true
+      ],
+      "button": [
+        282.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 390,
+      "links": 35
+    },
+    {
+      "dpr": 2,
+      "query": "пинатель",
+      "focused": true,
+      "window": [
+        390,
+        320
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        358,
+        44,
+        true
+      ],
+      "button": [
+        282.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 390,
+      "links": 35
+    },
+    {
+      "dpr": 2,
+      "query": "пинатель",
+      "focused": true,
+      "window": [
+        390,
+        290
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        358,
+        44,
+        true
+      ],
+      "button": [
+        282.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 390,
+      "links": 35
+    },
+    {
+      "dpr": 2,
+      "query": "пинатель",
+      "focused": true,
+      "window": [
+        390,
+        240
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        358,
+        44,
+        true
+      ],
+      "button": [
+        282.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 390,
+      "links": 35
+    },
+    {
+      "dpr": 2,
+      "query": "пинатель",
+      "focused": true,
+      "window": [
+        390,
+        190
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        358,
+        44,
+        false
+      ],
+      "button": [
+        282.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 390,
+      "links": 35
+    }
+  ],
+  "after": {
+    "320": {
+      "measurements": [
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            600
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            460
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            380
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            320
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            290
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            240
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            179.75,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            190
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            600
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            320,
+            190
+          ],
+          "width": 320,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            288,
+            44,
+            true
+          ],
+          "button": [
+            212.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 320,
+          "links": 35
+        }
+      ],
+      "back": {
+        "dpr": 2,
+        "focused": false,
+        "window": [
+          320,
+          190
+        ],
+        "width": 320,
+        "active": true,
+        "dialog": 0,
+        "search": null,
+        "button": [
+          264,
+          4,
+          44,
+          44,
+          true
+        ],
+        "links": 0
+      }
+    },
+    "390": {
+      "measurements": [
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            600
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            460
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            380
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            320
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            290
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            240
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            179.75,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            190
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            600
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            390,
+            190
+          ],
+          "width": 390,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            358,
+            44,
+            true
+          ],
+          "button": [
+            282.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 390,
+          "links": 35
+        }
+      ],
+      "back": {
+        "dpr": 2,
+        "focused": false,
+        "window": [
+          390,
+          190
+        ],
+        "width": 390,
+        "active": true,
+        "dialog": 0,
+        "search": null,
+        "button": [
+          330,
+          4,
+          44,
+          44,
+          true
+        ],
+        "links": 0
+      }
+    },
+    "640": {
+      "measurements": [
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            600
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            460
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            380
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            320
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            290
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            206.25,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            240
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            179.75,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            190
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            600
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            640,
+            190
+          ],
+          "width": 640,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            16,
+            129.75,
+            608,
+            44,
+            true
+          ],
+          "button": [
+            532.4609375,
+            12,
+            91.5390625,
+            44,
+            true
+          ],
+          "overflow": 640,
+          "links": 35
+        }
+      ],
+      "back": {
+        "dpr": 2,
+        "focused": false,
+        "window": [
+          640,
+          190
+        ],
+        "width": 640,
+        "active": true,
+        "dialog": 0,
+        "search": null,
+        "button": [
+          580,
+          4,
+          44,
+          44,
+          true
+        ],
+        "links": 0
+      }
+    },
+    "1024": {
+      "measurements": [
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            600
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            192,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            460
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            192,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            380
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            192,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            320
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            192,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            290
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            192,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            240
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            180,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            190
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            130,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            600
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            130,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        },
+        {
+          "dpr": 2,
+          "query": "пинатель",
+          "focused": true,
+          "window": [
+            1024,
+            190
+          ],
+          "width": 1024,
+          "active": false,
+          "dialog": 1,
+          "search": [
+            561,
+            130,
+            447,
+            44,
+            true
+          ],
+          "button": [
+            924.0390625,
+            12,
+            83.9609375,
+            32,
+            true
+          ],
+          "overflow": 479,
+          "links": 35
+        }
+      ],
+      "back": {
+        "dpr": 2,
+        "focused": false,
+        "window": [
+          1024,
+          190
+        ],
+        "width": 1024,
+        "active": true,
+        "dialog": 0,
+        "search": null,
+        "button": [
+          974,
+          10,
+          32,
+          32,
+          true
+        ],
+        "links": 0
+      }
+    }
+  },
+  "requestedButCapped": {
+    "1440": [
+      1291,
+      623
+    ],
+    "1920": [
+      1291,
+      623
+    ],
+    "2560": [
+      1291,
+      623
+    ]
+  }
+}

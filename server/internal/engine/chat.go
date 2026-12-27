@@ -153,7 +153,7 @@ func (e *Engine) StopChat(chatID int64) {
 	e.Changed(store.ScreenChat(chatID))
 }
 
-// Thinking — думает ли Сёма над ответом и что уже успела написать.
+// Thinking — думает ли Сёма над ответом и что уже успел написать.
 func (e *Engine) Thinking(chatID int64) (bool, string) {
 	e.thinkingMu.Lock()
 	defer e.thinkingMu.Unlock()
@@ -417,7 +417,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	closed := e.ClosedAccounts(e.chatCloud(model))
 	// выписка чеков за период теперь приходит из контекста модуля «Чеки»
 	receipts := ""
-	letters := e.ragContext(ctx, userText, closed, e.chatCloud(model))
+	letters := e.ragContext(ctx, userText, closed, e.chatCloud(model), chatID)
 	saved, note := 0, ""
 	if answered {
 		saved = tokensOf(letters)
@@ -493,11 +493,11 @@ func (e *Engine) RAGContext(ctx context.Context, query string) string {
 func (e *Engine) RAGContextFor(ctx context.Context, query, model string) string {
 	closed := e.ClosedAccounts(e.chatCloud(model))
 	modBlock, _ := e.modulesContext(ctx, query, e.chatCloud(model))
-	return e.Inventory() + modBlock + e.ragContext(ctx, query, closed, e.chatCloud(model)) + closedNotice(closed)
+	return e.Inventory() + modBlock + e.ragContext(ctx, query, closed, e.chatCloud(model), 0) + closedNotice(closed)
 }
 
 // ragContext — блок контекста из писем и файлов, ближайших к запросу.
-func (e *Engine) ragContext(ctx context.Context, query string, closed map[string]bool, cloud bool) string {
+func (e *Engine) ragContext(ctx context.Context, query string, closed map[string]bool, cloud bool, chatID int64) string {
 	// вектор вопроса — лучшее, что есть, но не условие: файл, названный в
 	// вопросе по имени или номеру, идёт в контекст и без эмбеддера. Иначе
 	// присланный в чат чек пропадал, стоило LM Studio на маке уснуть, а
@@ -510,6 +510,9 @@ func (e *Engine) ragContext(ctx context.Context, query string, closed map[string
 	}
 	var b strings.Builder
 	secret, sensitive := 0, 0
+	if !cloud {
+		b.WriteString(e.coreContext(ctx, query, vec, closed, chatID))
+	}
 	if vec == nil {
 		files, fs, fsens := e.attContext(query, nil, 4, closed, cloud)
 		b.WriteString(files)
@@ -680,13 +683,23 @@ func (e *Engine) finishWithScripts(ctx context.Context, chatID int64, p llm.Prov
 	for step := 1; ; step++ {
 		raw := answer
 		turn.pending = 0
+		// В одном ответе могут прийти и действие, и его мнимый итог.
+		// Проверяем до разбора блоков, пока видны все действия.
+		hold := e.holdAssignmentResult(chatID, raw)
 		// ход дословно повторяет прежний — модель ходит по кругу: блоки не
 		// исполняются второй раз, человеку уходит текст без них
 		if step > 1 && strings.TrimSpace(raw) == strings.TrimSpace(prevRaw) {
 			log.Printf("чат %d: модель повторила прежний ход — шаги закончены", chatID)
+			if hold != "" {
+				return hold
+			}
 			return trimSpeakerPrefix(stripBlocks(raw))
 		}
 		prevRaw = raw
+		if hold != "" {
+			answer = stepBlock.ReplaceAllString(answer, "")
+			answer = doneBlock.ReplaceAllString(answer, "")
+		}
 		// правила и модули модель предлагает, а не применяет: подтверждает человек;
 		// память пишется по режиму области — карточка остаётся в переписке
 		// сравнение без краёв: findRules обрезает пробелы всегда, и хвостовой
@@ -703,7 +716,7 @@ func (e *Engine) finishWithScripts(ctx context.Context, chatID int64, p llm.Prov
 		beforeAssign := strings.TrimSpace(answer)
 		answer = e.findAssignBlocks(ctx, chatID, answer)
 		if strings.TrimSpace(answer) != beforeAssign {
-			outward = true // поручение заводит задачу в трекере само
+			outward = true // план и итог шага стали карточкой поручения
 		}
 		answer = e.findDone(ctx, chatID, answer)
 		answer = e.findMemoryBlocks(ctx, chatID, answer)
@@ -752,6 +765,10 @@ func (e *Engine) finishWithScripts(ctx context.Context, chatID int64, p llm.Prov
 		// сообщение в Telegram: предлагает Сёма, отправляет человек кнопкой
 		answer, tgCards = e.runChatTG(ctx, chatID, answer)
 		clean, cards := e.runChatScripts(ctx, chatID, answer)
+		if hold != "" {
+			// Карточки остаются. Утверждение модели об успехе не публикуем.
+			clean = hold
+		}
 		if step > 1 {
 			clean = trimSpeakerPrefix(clean)
 		}

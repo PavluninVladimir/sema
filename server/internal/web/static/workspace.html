@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Подключение к пространству · Сёма</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/fonts.css?v=__СБОРКА__">
+  <link rel="stylesheet" href="/style.css?v=__СБОРКА__">
+  <script defer src="/workspace.js?v=__СБОРКА__"></script>
+</head>
+<body class="workspace-window">
+  <main class="centre" aria-labelledby="workspace-title">
+    <img src="/icon.svg" width="44" height="44" alt="Сёма">
+    <h1 id="workspace-title">Рабочее пространство</h1>
+    <strong id="origin" dir="ltr"></strong>
+    <noscript>Для проверки доступа включите JavaScript в браузере.</noscript>
+    <form id="identify" autocomplete="off">
+      <p>Сверьте адрес с приглашением. Введите пропуск этого пространства. Он действует только в этом окне и удаляется из памяти при выходе.</p>
+      <label>Пропуск пространства<input type="password" required autocomplete="off" spellcheck="false" disabled></label>
+      <button class="action primary" type="submit" disabled>Проверить пропуск</button>
+    </form>
+    <p id="notice" role="status"></p>
+    <section id="profile" hidden>
+      <h2>Проверьте профиль</h2>
+      <dl>
+        <dt>Пространство</dt><dd id="space"></dd>
+        <dt>Учётная запись</dt><dd id="account"></dd>
+        <dt>Роль</dt><dd id="role"></dd>
+        <dt>Срок доступа</dt><dd id="expires"></dd>
+      </dl>
+      <p>В этом окне можно искать разрешённые записи по запросу. Содержимое файлов, переписка и память целиком на устройство не загружаются.</p>
+      <button type="button" class="action primary" id="accept">Подключиться</button>
+      <button type="button" class="action" id="exit">Отключиться</button>
+    </section>
+    <form id="lookup" autocomplete="off" hidden>
+      <label>Поиск в пространстве<input type="search" required autocomplete="off"></label>
+      <button class="action primary" type="submit">Найти</button>
+    </form>
+    <ul id="results"></ul>
+    <section id="catalog" hidden aria-labelledby="catalog-title">
+      <h2 id="catalog-title">Модели по профилям</h2>
+      <p>Владелец определяет доступные модели. Вы можете изменить порядок профилей у себя. На выбор модели в чате это не влияет.</p>
+      <button class="action" id="models" type="button" aria-controls="choices">Показать модели</button>
+      <p role="status" id="model-info"></p>
+      <ul id="choices"></ul>
+    </section>
+  </main>
+</body>
+</html>

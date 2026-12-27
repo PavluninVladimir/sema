@@ -80,6 +80,8 @@ func (s *Server) buildModels(doc *Document, screen, filter, search string, limit
 	a := parseModelsAddr(screen)
 	doc.Layout = "wide"
 	switch {
+	case doc.desk && screen == deskClientsScreen:
+		return s.deskClients(doc)
 	case a.Entity == modelsNew:
 		return s.buildProviderNew(doc)
 	case strings.HasPrefix(a.Entity, modelsProviderPrefix):
@@ -115,6 +117,9 @@ func (s *Server) buildModelsSection(doc *Document, tab, filter, search string, l
 		{ID: modelsTabProviders, Name: "Провайдеры"},
 		{ID: modelsTabIssues, Name: "Проблемы"},
 	}
+	if doc.desk {
+		tabs[2].Count = strconv.Itoa(len(s.providerInfos(cards)))
+	}
 	if len(findings) > 0 {
 		tabs[3].Count, tabs[3].Level = strconv.Itoa(len(findings)), LevelWarn
 	}
@@ -128,7 +133,10 @@ func (s *Server) buildModelsSection(doc *Document, tab, filter, search string, l
 	case modelsTabList:
 		s.modelsListTab(doc, add, cards, filter, search, limit)
 	case modelsTabProviders:
-		s.providersTab(add, cards)
+		if doc.desk {
+			add(Component{Type: "section", ID: "desk-client-entry", Title: "Клиенты ИИ", Children: []Component{{Type: "row", Subtitle: "Codex, Pi и Claude Code", Caption: "Подключить через установленную программу", Actions: []Action{{Action: "$goto", Target: deskClientsScreen, Label: "Открыть"}}}}})
+		}
+		s.providersTab(add, cards, doc.desk)
 	case modelsTabIssues:
 		s.issuesTab(add, findings)
 	default:
@@ -445,9 +453,17 @@ func (s *Server) modelsWithProvider() ([]string, func(string) string) {
 // файлом запуска подписывается голым именем, как и раньше.
 func (s *Server) modelLabels(cards []engine.ModelCard) ([]string, func(string) string) {
 	group := make(map[string]string, len(cards))
+	selectable := make(map[string]bool, len(cards))
 	for _, c := range cards {
+		selectable[c.Name] = c.Type != "cli" || (c.BaseURL != "pi" && c.BaseURL != "codex") || (!c.Gone && c.Model != c.BaseURL)
 		if !c.FromFile && c.Group != "" {
 			group[c.Name] = c.Group
+			if c.Type == "cli" && (c.BaseURL == "pi" || c.BaseURL == "codex") {
+				group[c.Name] = deskClients[c.BaseURL]
+				if c.Model == c.BaseURL {
+					group[c.Name] = "По умолчанию в клиенте"
+				}
+			}
 		}
 	}
 	label := func(name string) string {
@@ -462,7 +478,9 @@ func (s *Server) modelLabels(cards []engine.ModelCard) ([]string, func(string) s
 	names := s.eng.ProviderNames()
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		out = append(out, label(name))
+		if selectable[name] {
+			out = append(out, label(name))
+		}
 	}
 	return out, label
 }

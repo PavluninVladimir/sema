@@ -91,6 +91,9 @@ type Engine struct {
 	tgAdminLocks map[int64]*sync.Mutex
 	tgVia        tgTransport
 	tgPulse      time.Duration
+	// tgSendVia — подменённая отправка прошедшего проверку прав
+	// (tgSendChecked): в работе nil, в тестах запись вызовов
+	tgSendVia tgSender
 	// tgFetch — как забрать вложение из Telegram: в работе nil (настоящее
 	// скачивание), в тестах подменяется, чтобы голосовые шли без сети
 	tgFetch func(ctx context.Context, c *store.TGChat, f *tg.File) ([]byte, error)
@@ -146,6 +149,7 @@ type Engine struct {
 	stopChat       map[int64]context.CancelFunc // «Остановить» у думающей Сёмы
 	// живые соединения агентов: звонит агент, Сёма отвечает
 	linkMu  sync.Mutex
+	managed map[string]*managedOffer
 	agentMu sync.Mutex   // изменения прав и объявлений не перезаписывают друг друга
 	caMu    sync.Mutex   // корень и сертификат Сёмы заводятся по одному
 	memMu   sync.Mutex   // инструменты памяти для провода заводятся по одному
@@ -206,6 +210,18 @@ type Engine struct {
 }
 
 func New(conf *config.Config, st *store.Store) (*Engine, error) {
+	return startEngine(conf, st, false)
+}
+
+// NewDesk запускает встроенный сервер без установки дополнительных пакетов.
+func NewDesk(conf *config.Config, st *store.Store) (*Engine, error) {
+	return startEngine(conf, st, true)
+}
+
+func startEngine(conf *config.Config, st *store.Store, desk bool) (*Engine, error) {
+	if err := st.RecoverManaged(); err != nil {
+		return nil, err
+	}
 	providers := map[string]llm.Provider{}
 	for name, pc := range conf.LLM.Providers {
 		p, err := llm.Build(name, pc)
@@ -298,10 +314,16 @@ func New(conf *config.Config, st *store.Store) (*Engine, error) {
 	e.loadUserModels()
 	e.reconcilePriceNotices()
 	e.ensureSelfModule() // встроенный модуль «Сёма» с общей инструкцией
-	e.ensureMemorySeed() // области, маски секретов, типы графа, потребитель «Сёма-чат»
+	e.ensureMemorySeed() // маски секретов, типы графа, потребитель «Сёма-чат»
 	e.MergeNestedConsumers()
-	e.loadBuiltinModules() // модули из образа: новые выключены, изменившиеся обновлены
-	e.loadBuiltinSkills()  // скиллы из образа: новые включены, изменившиеся обновлены, если человек не правил
+	if desk {
+		if err := e.removeDeskDefaults(); err != nil {
+			log.Printf("Сохранены прежние инструкции Desk: %v", err)
+		}
+	} else {
+		e.loadBuiltinModules()
+		e.loadBuiltinSkills()
+	}
 	e.ApplyTimezone(e.store.Setting("app.timezone", ""))
 	e.VerifyToggles()           // настройка «включено» без включённой задачи = копии нет
 	e.MigrateAccountPasswords() // пароли ящиков из настройки в хранилище секретов
@@ -334,7 +356,9 @@ func New(conf *config.Config, st *store.Store) (*Engine, error) {
 			}
 		}
 	}
-	e.ensureRuleSets() // наборы правил «Linux» и «RouterOS» для серверов без правил
+	if !desk {
+		e.ensureRuleSets()
+	}
 	if conf.Mail.Auth == "gmail" {
 		oauth := &google.OAuth{
 			ClientID:     conf.Mail.Google.ClientID,
@@ -432,6 +456,7 @@ func (e *Engine) SetActiveProvider(name string) error {
 // Run запускает перенос спама и сердцебиение — единственный планировщик,
 // от которого работают все остальные задачи.
 func (e *Engine) Run(ctx context.Context) {
+	go e.runCoreIndex(ctx)
 	go e.phone.Run(ctx)
 	go e.moveWorker(ctx)
 	// своё распознавание картинок проверяется сразу, в фоне: на маке это

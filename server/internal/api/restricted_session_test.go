@@ -21,6 +21,7 @@ import (
 
 	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/store"
+	"github.com/PavluninVladimir/sema/server/internal/web"
 )
 
 const снаружиАдрес = "203.0.113.10:1234"
@@ -242,7 +243,9 @@ func TestShellIconsOpenWithoutLogin(t *testing.T) {
 	for path, typ := range map[string]string{
 		"/icon-180.png": "image/png", "/icon-192.png": "image/png", "/icon-512.png": "image/png",
 		"/icon-maskable-512.png": "image/png", "/icon-maskable.svg": "image/svg+xml", "/icon.svg": "image/svg+xml",
-		"/apple-touch-icon.png": "image/png", "/apple-touch-icon-precomposed.png": "image/png", "/favicon.ico": "image/png",
+		"/apple-touch-icon.png": "image/png", "/apple-touch-icon-precomposed.png": "image/png", "/favicon.ico": "image/vnd.microsoft.icon",
+		"/favicon.svg": "image/svg+xml", "/safari-pinned-tab.svg": "image/svg+xml",
+		"/favicon-16x16.png": "image/png", "/favicon-32x32.png": "image/png", "/favicon-48x48.png": "image/png", "/icon-badge.png": "image/png",
 		"/manifest.webmanifest": "application/manifest+json",
 	} {
 		w := serve(s, stranger("GET", "https://"+publicSema+path))
@@ -258,7 +261,7 @@ func TestShellIconsOpenWithoutLogin(t *testing.T) {
 		}
 	}
 	// закрыто по-прежнему: экраны, действия, провод и соседние имена
-	for _, path := range []string{"/ui?screen=inbox", "/api/ws", "/icon-secret.png", "/apple-touch-icon-x.png", "/favicon.icox"} {
+	for _, path := range []string{"/ui?screen=inbox", "/api/ws", "/icon-secret.png", "/apple-touch-icon-x.png", "/favicon.icox", "/favicon-links.html", "/favicon-private.svg", "/safari-pinned-tab.svgx"} {
 		if w := serve(s, stranger("GET", "https://"+publicSema+path)); w.Code != http.StatusUnauthorized {
 			t.Errorf("%s без входа: ответ %d, ждали 401", path, w.Code)
 		}
@@ -279,7 +282,7 @@ func TestLoginPageShowsAppIcon(t *testing.T) {
 		t.Fatalf("страница входа без сессии: %d", page.Code)
 	}
 	body := page.Body.String()
-	if !strings.Contains(body, `<img src="/icon.svg" alt="" width="56" height="56">`) {
+	if !strings.Contains(body, web.IconLinks()) || !strings.Contains(body, `<img src="/icon.svg?v=`+web.Build()+`" alt="" width="56" height="56">`) {
 		t.Error("на странице входа нет значка Сёмы")
 	}
 	if strings.Contains(body, "✉") {

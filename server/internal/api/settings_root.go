@@ -16,6 +16,11 @@ func (s *Server) settingsOverviewCatalog(doc *Document) Component {
 		catalog.Children = append(catalog.Children, Component{Type: "section", Title: group.Name,
 			Children: catalogBlocks(group, idx, marks, doc.guest)})
 	}
+	if doc.deskLive {
+		catalog.Children = append(catalog.Children, Component{Type: "row", Style: "catalog-link", Layout: "wide",
+			ID: "catalog-" + deskMemorySettings, Subtitle: "Память", Caption: "Разбор записей, Guardrails и разрешения",
+			Actions: []Action{calendarLink(deskMemorySettings, "Память")}})
+	}
 	return catalog
 }
 

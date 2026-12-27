@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"image"
 	_ "image/png"
@@ -65,11 +66,9 @@ func TestIconsNamedByManifestAndPageAreShell(t *testing.T) {
 	for _, ic := range manifest.Icons {
 		refs = append(refs, ic.Src)
 	}
-	page, err := files.ReadFile("static/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range regexp.MustCompile(`<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"`).FindAllStringSubmatch(string(page), -1) {
+	page := httptest.NewRecorder()
+	Handler().ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+	for _, m := range regexp.MustCompile(`<link rel="(?:icon|apple-touch-icon|mask-icon)" href="([^"?]+)(?:\?[^"]*)?"`).FindAllStringSubmatch(page.Body.String(), -1) {
 		refs = append(refs, m[1])
 	}
 	if len(refs) < 5 {
@@ -104,7 +103,12 @@ func TestIconsServedLikeShell(t *testing.T) {
 		{"/icon-maskable.svg", "image/svg+xml", 0},
 		{"/apple-touch-icon.png", "image/png", 180},
 		{"/apple-touch-icon-precomposed.png", "image/png", 180},
-		{"/favicon.ico", "image/png", 192},
+		{"/favicon.ico", "image/vnd.microsoft.icon", 0},
+		{"/favicon.svg", "image/svg+xml", 0},
+		{"/safari-pinned-tab.svg", "image/svg+xml", 0},
+		{"/favicon-16x16.png", "image/png", 16},
+		{"/favicon-32x32.png", "image/png", 32},
+		{"/favicon-48x48.png", "image/png", 48},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest("GET", c.path, nil)
@@ -142,6 +146,41 @@ func TestIconsServedLikeShell(t *testing.T) {
 		h.ServeHTTP(w2, r2)
 		if w2.Code != 304 {
 			t.Errorf("%s: на тот же отпечаток ждали 304, пришло %d", c.path, w2.Code)
+		}
+	}
+}
+
+func TestFaviconAndSplash(t *testing.T) {
+	h := Handler()
+	get := func(path string) []byte {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 {
+			t.Fatalf("%s: HTTP %d", path, w.Code)
+		}
+		return w.Body.Bytes()
+	}
+	page := get("/")
+	if !bytes.Contains(page, splashIcon) || !bytes.Contains(page, []byte(IconLinks())) || bytes.Contains(page, []byte("<!--SEMA_")) {
+		t.Fatal("заставка или значки вкладки не подставлены")
+	}
+	sw := get("/sw.js")
+	for _, file := range []string{"favicon.ico", "favicon.svg", "favicon-16x16.png", "favicon-32x32.png", "favicon-48x48.png", "safari-pinned-tab.svg"} {
+		path := "/" + file + "?v=" + Build()
+		if !bytes.Contains(page, []byte(path)) || !bytes.Contains(sw, []byte(path)) {
+			t.Errorf("%s нет в странице или кэше", path)
+		}
+	}
+	ico := get("/favicon.ico")
+	if len(ico) < 54 || !bytes.Equal(ico[:6], []byte{0, 0, 1, 0, 3, 0}) {
+		t.Fatal("нужен ICO с тремя размерами")
+	}
+	for i, size := range []byte{16, 32, 48} {
+		desc := ico[6+i*16:][:16]
+		n := int(binary.LittleEndian.Uint32(desc[8:12]))
+		start := int(binary.LittleEndian.Uint32(desc[12:16]))
+		if desc[0] != size || desc[1] != size || start < 54 || n <= 0 || start > len(ico)-n {
+			t.Fatalf("повреждён размер %d в ICO", size)
 		}
 	}
 }

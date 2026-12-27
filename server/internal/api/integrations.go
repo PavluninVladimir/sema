@@ -344,7 +344,17 @@ func (s *Server) integrationsActions(req actionRequest) (string, error) {
 		// согласия. Одним щелчком нельзя: браузер не даёт открыть новую
 		// вкладку из ответа, пришедшего после запроса, а настоящий щелчок
 		// по кнопке проходит всегда
-		if _, err := s.eng.MCPLoginBegin(context.Background(), req.Target, req.origin, req.who); err != nil {
+		origin := req.origin
+		if req.desk {
+			// в Sema Desk браузер не знает пропуска приложения: с входа он
+			// вернётся во временную дверь (door.go), а не на адрес окна
+			o, err := s.doorOrigin()
+			if err != nil {
+				return "", err
+			}
+			origin = o
+		}
+		if _, err := s.eng.MCPLoginBegin(context.Background(), req.Target, origin, req.who); err != nil {
 			return "", err
 		}
 		return stayMCP(req, mcpScreen), nil

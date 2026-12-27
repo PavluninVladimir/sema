@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сёма · Рабочие пространства по шагам</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7fa;color:#191b20;font:1rem/1.5 system-ui,sans-serif}
+main{width:min(72rem,100%);margin:auto;padding:clamp(1rem,3vw,2.4rem)}
+header,nav,footer{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;justify-content:space-between}
+header{border-bottom:1px solid #c9cdd5;padding-bottom:1rem}strong{font-size:1.28rem}
+h1{font-size:clamp(1.45rem,3.8vw,2.2rem);line-height:1.17;margin:1.25rem 0 .45rem}
+p{margin:.5rem 0 1rem;max-width:76ch}img{margin:auto;display:block;max-width:100%;height:auto;max-height:61vh;object-fit:contain}
+figure{margin:1rem 0;background:#e8ebf2;padding:clamp(.3rem,1.5vw,1.2rem);border-radius:1rem}
+a{color:#18429e;text-underline-offset:.2em}a:focus-visible{outline:3px solid #144ccd;outline-offset:3px}
+nav a{min-height:44px;padding:.65rem 1rem;border-radius:.65rem;text-decoration:none;background:#154bc9;color:white;font-weight:600}
+nav a:first-child{background:white;color:#18429e;border:1px solid #b1b8c5}footer{margin-top:1.2rem;color:#484f61;font-size:.95rem}
+@media(prefers-color-scheme:dark){body{background:#121417;color:#f6f7fa}figure{background:#262a31}a{color:#a1bbff}footer{color:#c6cad1}}
+.chapters{display:flex;flex-wrap:wrap;gap:0 1.25rem;margin:.5rem 0}.chapters a{display:inline-flex;align-items:center;min-height:44px}.chapters a[aria-current]{color:inherit;font-weight:650;text-decoration-thickness:3px}
+@media(max-height:650px){img{max-height:47vh}h1{margin-top:.25rem}}
+</style>
+<main><header><strong>Сёма · Рабочие пространства</strong><span id="counter"></span></header>
+<div class="chapters" role="navigation" aria-label="Разделы показа"><a href="#1">Браузер</a><a href="#6">На Mac</a><a href="#11">Две вкладки</a><a href="#14">Агенты</a></div>
+<section aria-live="polite"><h1 id="title"></h1><p id="description"></p></section>
+<nav aria-label="Шаги демонстрации"><a id="previous"></a><a id="next"></a></nav>
+<figure><a id="full" aria-label="Открыть исходный снимок"><img id="photo" alt=""></a></figure>
+<footer><span>Тестовые данные · 20.12.2026 · Стрелки ← → или кнопки · Нажмите снимок, чтобы увеличить</span>
+<a href="centre.md">Вход в организацию и проверки</a><a href="evidence/centre.txt">Протокол</a></footer>
+<noscript><a href="centre.md">Откройте пошаговую инструкцию со снимками</a></noscript></main>
+<script>
+const steps=[
+  [
+    "centre-chat",
+    "Откройте настройки из чата",
+    "Начните писать сообщение и откройте настройки справа. Введите «пинатель». Панель показывает раздел «Работа Сёмы». Escape возвращает вас к черновику."
+  ],
+  [
+    "centre-320",
+    "Найдите раздел на узком экране",
+    "В окне Chrome шириной 320 пикселей поиск занимает 288 × 44. В правом верхнем углу доступна кнопка «Закрыть»."
+  ],
+  [
+    "centre-before-190",
+    "До исправления поле ушло за край",
+    "Здесь высота окна Chrome уменьшилась до 190 пикселей. Поиск по настройкам всё ещё в фокусе, но сам запрос уже не видно."
+  ],
+  [
+    "centre-after-190",
+    "После исправления запрос виден",
+    "При тех же 390 × 190 пикселях панель прокручивается до поля ввода. Виден запрос «пинатель», а кнопка закрытия остаётся сверху. В чате сохранится свой запрос."
+  ],
+  [
+    "centre-1280",
+    "Вернитесь к текущей задаче",
+    "На широком экране раздел остаётся слева. После Escape кнопка настроек снова получает фокус."
+  ],
+  [
+    "centre-desktop-button",
+    "Откройте панель на Mac",
+    "При первом запуске кнопка доступна справа в заголовке. Откройте «Сёма → Настройки…» или нажмите ⌘ и запятую."
+  ],
+  [
+    "centre-desktop-wide",
+    "Проверьте форму рядом с панелью",
+    "Слева видны все варианты почтового сервиса. Введите «опрос» в поиске справа и нажмите Enter."
+  ],
+  [
+    "centre-desktop-compact",
+    "Уменьшите окно",
+    "В окне 940 × 655 результаты занимают всю ширину. Сверху остаются запрос, «Найти» и «Закрыть»."
+  ],
+  [
+    "centre-desktop-back",
+    "Закройте панель клавишей Escape",
+    "На экране снова видна исходная форма. Синяя рамка у кнопки «Настройки» показывает, куда вернулся фокус."
+  ],
+  [
+    "centre-desktop-reopen",
+    "Повторите ⌘ и запятую",
+    "Возвращаются «опрос» и результаты поиска. Дальше покажу, что происходит, когда один параметр меняют сразу в двух окнах."
+  ],
+  [
+    "settings-conflict",
+    "Сравните правки в двух окнах",
+    "В разделе «Работа Сёмы» выбрали 11 в поле «Пинков на чат». В другой вкладке уже сохранили 13. Сёма показывает оба числа и оставляет решение за вами."
+  ],
+  [
+    "settings-repeat",
+    "Проверьте значение ещё раз",
+    "Пока вы выбирали «Применить мои», в другой вкладке сохранили 15. Сёма снова показывает различие и сохраняет введённые 11 в форме."
+  ],
+  [
+    "settings-after",
+    "Убедитесь, что сохранилось 11",
+    "После повторного подтверждения открыли новую вкладку. В ней также видно 11. Если выбрать «Оставить на сервере», будет загружено серверное значение."
+  ],
+  [
+    "profile-after",
+    "Проверьте, кому уйдёт поручение",
+    "В «Задачах» откройте «Новое поручение на станции». Полная строка под списком указывает исполнителя, проект, станцию, модель и лимит. Показаны три ширины тестового макета."
+  ],
+  [
+    "executor-graph",
+    "Раскройте план поручения",
+    "На стенде переключились с Codex на Qwen Code. В поручении № 8 выполнены три шага за четыре хода с учётом повтора. Ответы модели тестовые. Установку на рабочие устройства и вызов внешних моделей этот показ не запускает."
+  ]
+];
+const get=id=>document.getElementById(id);
+function show(){
+  const n=Number(location.hash.slice(1));
+  const i=Number.isInteger(n)&&n>=1&&n<=steps.length?n-1:0;
+  const [name,title,description]=steps[i];
+  const chapter=i<5?1:i<10?6:i<13?11:14;
+  for(const a of document.querySelectorAll('.chapters a')){
+    if(a.hash==='#'+chapter)a.setAttribute('aria-current','step');
+    else a.removeAttribute('aria-current');
+  }
+  get('title').textContent=title;
+  get('description').textContent=description;
+  get('counter').textContent='Шаг '+(i+1)+' из '+steps.length;
+  get('photo').setAttribute('aria-busy','true');
+  get('photo').onload=get('photo').onerror=()=>get('photo').removeAttribute('aria-busy');
+  get('full').href=get('photo').src='evidence/'+name+'.jpg';
+  get('photo').alt=title+'. '+description;
+  get('previous').href='#'+(i||steps.length);
+  get('previous').textContent=i?'← Назад':'К последнему шагу';
+  get('next').href='#'+((i+1)%steps.length+1);
+  get('next').textContent=i===steps.length-1?'Сначала':'Дальше →';
+}
+window.addEventListener('hashchange',show);
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();get(e.key==='ArrowRight'?'next':'previous').click()}
+});
+show();
+</script></html>

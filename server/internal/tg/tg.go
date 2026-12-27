@@ -332,15 +332,25 @@ func KindClass(kind string) string {
 // обновление, и архив пополняется само. Разговору с хозяином, где нужен
 // номер отправленного сообщения и скорость, служит SendText.
 func (c *Client) Send(ctx context.Context, chatID, access int64, kind string, topic int, text string) error {
+	return c.SendWithID(ctx, Peer{ID: chatID, Access: access, Kind: kind, Topic: topic}, randomID(), text)
+}
+
+// SendWithID — то же с random_id, выбранным снаружи. Повтор с тем же
+// номером Telegram отличает от второго сообщения, поэтому журнал операций
+// хранит номер у операции и повторяет отправку с ним. Соединение новое,
+// как у Send: своё сообщение возвращается эхом и ложится в архив.
+func (c *Client) SendWithID(ctx context.Context, p Peer, rid int64, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("пустое сообщение")
 	}
-	rid := randomID()
 	return c.with(ctx, func(ctx context.Context, cl *telegram.Client) error {
-		_, err := sendText(ctx, cl.API(), Peer{ID: chatID, Access: access, Kind: kind, Topic: topic}, rid, text)
+		_, err := sendText(ctx, cl.API(), p, rid, text)
 		return err
 	})
 }
+
+// RandomID — новый номер random_id для SendWithID.
+func RandomID() int64 { return randomID() }
 
 // SendWithImagePreview — длинный пост с картинкой: текст до 4096 знаков и
 // над ним крупное превью картинки по публичному адресу. Фото с подписью так

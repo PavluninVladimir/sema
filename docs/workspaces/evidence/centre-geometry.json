@@ -1,0 +1,770 @@
+[
+  {
+    "before": {
+      "window": [
+        320,
+        623
+      ],
+      "width": 320,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        264,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        320,
+        623
+      ],
+      "width": 320,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        288,
+        44,
+        true
+      ],
+      "button": [
+        212.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 320,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        320,
+        623
+      ],
+      "width": 320,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        264,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        360,
+        623
+      ],
+      "width": 360,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        304,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        360,
+        623
+      ],
+      "width": 360,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        328,
+        44,
+        true
+      ],
+      "button": [
+        252.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 360,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        360,
+        623
+      ],
+      "width": 360,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        304,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        375,
+        623
+      ],
+      "width": 375,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        315,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        375,
+        623
+      ],
+      "width": 375,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        343,
+        44,
+        true
+      ],
+      "button": [
+        267.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 375,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        375,
+        623
+      ],
+      "width": 375,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        315,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        390,
+        623
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        330,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        390,
+        623
+      ],
+      "width": 390,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        358,
+        44,
+        true
+      ],
+      "button": [
+        282.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 390,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        390,
+        623
+      ],
+      "width": 390,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        330,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        414,
+        623
+      ],
+      "width": 414,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        354,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        414,
+        623
+      ],
+      "width": 414,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        382,
+        44,
+        true
+      ],
+      "button": [
+        306.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 414,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        414,
+        623
+      ],
+      "width": 414,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        354,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        480,
+        623
+      ],
+      "width": 480,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        420,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        480,
+        623
+      ],
+      "width": 480,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        448,
+        44,
+        true
+      ],
+      "button": [
+        372.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 480,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        480,
+        623
+      ],
+      "width": 480,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        420,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        719,
+        623
+      ],
+      "width": 719,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        659,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        719,
+        623
+      ],
+      "width": 719,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        687,
+        44,
+        true
+      ],
+      "button": [
+        611.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 719,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        719,
+        623
+      ],
+      "width": 719,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        659,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        720,
+        623
+      ],
+      "width": 720,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        660,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        720,
+        623
+      ],
+      "width": 720,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        16,
+        206.25,
+        688,
+        44,
+        true
+      ],
+      "button": [
+        612.4609375,
+        12,
+        91.5390625,
+        44,
+        true
+      ],
+      "overflow": 720,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        720,
+        623
+      ],
+      "width": 720,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        660,
+        4,
+        44,
+        44,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        721,
+        623
+      ],
+      "width": 721,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        671,
+        10,
+        32,
+        32,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        721,
+        623
+      ],
+      "width": 721,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        258,
+        192,
+        447,
+        44,
+        true
+      ],
+      "button": [
+        621.0390625,
+        12,
+        83.9609375,
+        32,
+        true
+      ],
+      "overflow": 479,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        721,
+        623
+      ],
+      "width": 721,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        671,
+        10,
+        32,
+        32,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        768,
+        623
+      ],
+      "width": 768,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        718,
+        10,
+        32,
+        32,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        768,
+        623
+      ],
+      "width": 768,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        305,
+        192,
+        447,
+        44,
+        true
+      ],
+      "button": [
+        668.0390625,
+        12,
+        83.9609375,
+        32,
+        true
+      ],
+      "overflow": 479,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        768,
+        623
+      ],
+      "width": 768,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        718,
+        10,
+        32,
+        32,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        1024,
+        623
+      ],
+      "width": 1024,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        974,
+        10,
+        32,
+        32,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        1024,
+        623
+      ],
+      "width": 1024,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        561,
+        192,
+        447,
+        44,
+        true
+      ],
+      "button": [
+        924.0390625,
+        12,
+        83.9609375,
+        32,
+        true
+      ],
+      "overflow": 479,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        1024,
+        623
+      ],
+      "width": 1024,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        974,
+        10,
+        32,
+        32,
+        true
+      ],
+      "links": 0
+    }
+  },
+  {
+    "before": {
+      "window": [
+        1280,
+        623
+      ],
+      "width": 1280,
+      "active": false,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        1230,
+        10,
+        32,
+        32,
+        true
+      ],
+      "links": 0
+    },
+    "panel": {
+      "window": [
+        1280,
+        623
+      ],
+      "width": 1280,
+      "active": false,
+      "dialog": 1,
+      "search": [
+        817,
+        192,
+        447,
+        44,
+        true
+      ],
+      "button": [
+        1180.0390625,
+        12,
+        83.9609375,
+        32,
+        true
+      ],
+      "overflow": 479,
+      "links": 22
+    },
+    "result": true,
+    "after": {
+      "window": [
+        1280,
+        623
+      ],
+      "width": 1280,
+      "active": true,
+      "dialog": 0,
+      "search": null,
+      "button": [
+        1230,
+        10,
+        32,
+        32,
+        true
+      ],
+      "links": 0
+    }
+  }
+]

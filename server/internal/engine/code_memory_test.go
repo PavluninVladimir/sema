@@ -43,7 +43,7 @@ func TestPlaceFromText(t *testing.T) {
 // знание остаться верным. Поэтому привязка помечается сомнительной, а не
 // удаляется.
 func TestRenameMarksDoubtful(t *testing.T) {
-	e, st := newTestEngine(t, "тест", nil)
+	e, st := newMemoryTestEngine(t, "тест", nil)
 	m, err := e.Remember(nil, Origin{Consumer: e.ChatConsumer()}, MemoryRecord{
 		Kind: store.MemLesson, Area: "код",
 		Text:  "здесь нельзя резать строку по байтам",
@@ -78,7 +78,7 @@ func TestRenameMarksDoubtful(t *testing.T) {
 
 // Запись без координаты ведёт себя как прежде: привязка необязательна.
 func TestRecordWithoutPlace(t *testing.T) {
-	e, st := newTestEngine(t, "тест", nil)
+	e, st := newMemoryTestEngine(t, "тест", nil)
 	m, err := e.Remember(nil, Origin{Consumer: e.ChatConsumer()}, MemoryRecord{
 		Kind: store.MemFact, Area: "код", Text: "Сёма живёт на Raspberry Pi",
 	})
@@ -101,7 +101,7 @@ func TestRecordWithoutPlace(t *testing.T) {
 // промпте, и обрезка идёт по строкам: обрывок урока хуже его отсутствия,
 // по нему делают неверный вывод.
 func TestAttachNotExceedsLimit(t *testing.T) {
-	e, _ := newTestEngine(t, "тест", nil)
+	e, _ := newMemoryTestEngine(t, "тест", nil)
 	if err := e.store.SetSetting("code.knowledge_chars", "300"); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestAttachNotExceedsLimit(t *testing.T) {
 // Протухшая координата снимается, а знание остаётся: устаревает привязка,
 // а не урок. Потерять урок из-за переименования функции — худший исход.
 func TestStaleBindingClearedKnowledgeStays(t *testing.T) {
-	e, st := newTestEngine(t, "тест", nil)
+	e, st := newMemoryTestEngine(t, "тест", nil)
 	if err := st.SetSetting("code.place_ttl_days", "30"); err != nil {
 		t.Fatal(err)
 	}

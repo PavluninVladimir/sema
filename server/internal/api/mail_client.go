@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	outmail "github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -73,9 +74,13 @@ func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 		}
 		return s.buildClientCompose(doc, draft, part)
 	case "new", "reply", "all", "forward", "live-reply", "live-all", "live-forward":
-		draft, err := s.initialMailDraft(page)
+		draft, err := s.initialMailDraft(page, doc.desk)
 		if err != nil {
 			return err
+		}
+		// В веб-редакторе ответ начинается с пустого поля. В Desk цитата редактируется вместе с подписью.
+		if !doc.desk && (part == "reply" || part == "all") {
+			draft.Content.Text = ""
 		}
 		draft.ID = rand.Text()
 		doc.ActiveTab = mailClientScreen + "drafts"
@@ -99,7 +104,7 @@ func mailDraftStatus(state, detail string) string {
 	}
 }
 
-func (s *Server) initialMailDraft(page string) (store.MailDraft, error) {
+func (s *Server) initialMailDraft(page string, quote bool) (store.MailDraft, error) {
 	part, tail, _ := strings.Cut(page, "~")
 	switch part {
 	case "new":
@@ -115,7 +120,7 @@ func (s *Server) initialMailDraft(page string) (store.MailDraft, error) {
 		if err != nil {
 			return store.MailDraft{}, err
 		}
-		return s.eng.DraftFromMailbox(ref, strings.TrimPrefix(part, "live-"))
+		return s.eng.DraftFromMailbox(ref, strings.TrimPrefix(part, "live-"), quote)
 	default:
 		return store.MailDraft{}, fmt.Errorf("неизвестный источник письма")
 	}
@@ -193,6 +198,22 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft, part s
 		// письмо пишут люди: обычный шрифт, а не моноширинный редактор кода
 		{Type: "textarea", Name: "body", Label: "Текст", Value: content.Text},
 	}
+	if doc.deskLive && part != "draft" && draft.Revision == 0 {
+		for _, name := range accounts {
+			raw, sig := s.signatureBook(name).pick(part == "new")
+			fields[0].Signatures = append(fields[0].Signatures, raw)
+			if name == account && sig != "" {
+				content.Signature = raw
+				fields[5].Value = "\n\n" + sig + content.Text
+			}
+		}
+	}
+	if doc.desk {
+		fields = append(fields, Field{Type: "mail-format", Name: "format", Value: content.Format})
+		if content.Signature != "" && doc.deskLive {
+			fields = append(fields, Field{Type: "mail-format", Name: "signature", Value: content.Signature})
+		}
+	}
 	for i, file := range content.Files {
 		fields = append(fields, Field{Type: "toggle", Name: fmt.Sprintf("keep_%d", i),
 			Label: file.Name, Value: "true", Hint: "Оставить вложение"})
@@ -255,7 +276,7 @@ func (s *Server) clientMailActions(req actionRequest) (string, error) {
 
 	draft, err := st.MailDraft(id)
 	if errors.Is(err, sql.ErrNoRows) && revision == 0 {
-		draft, err = s.initialMailDraft(strings.TrimPrefix(req.Screen, mailClientScreen))
+		draft, err = s.initialMailDraft(strings.TrimPrefix(req.Screen, mailClientScreen), false)
 	}
 	if err != nil {
 		return "", err
@@ -268,7 +289,27 @@ func (s *Server) clientMailActions(req actionRequest) (string, error) {
 	}
 	draft.ID, draft.Account, draft.Subject = id, req.Params["account"], req.Params["subject"]
 	draft.Content.To, draft.Content.Cc, draft.Content.Bcc = req.Params["to"], req.Params["cc"], req.Params["bcc"]
+	if format, ok := req.Params["format"]; req.desk && ok {
+		if _, _, err := outmail.DraftHTML(req.Params["body"], format); err != nil {
+			return "", err
+		}
+		draft.Content.Format = format
+	} else if draft.Content.Text != req.Params["body"] {
+		draft.Content.Format = ""
+	}
 	draft.Content.Text = req.Params["body"]
+	if raw, ok := req.Params["signature"]; req.desk && ok {
+		draft.Content.Signature = ""
+		if raw != "" {
+			sig, err := outmail.ParseSignature(raw)
+			if err != nil {
+				return "", err
+			}
+			if strings.Contains(draft.Content.Text, "\n\n"+sig.Text) {
+				draft.Content.Signature = raw
+			}
+		}
+	}
 	var files []store.MailDraftFile
 	for i, f := range draft.Content.Files {
 		if req.Params[fmt.Sprintf("keep_%d", i)] == "true" {

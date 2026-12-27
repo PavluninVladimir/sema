@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"log"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 			return "", fmt.Errorf("выберите провайдера")
 		}
 		key := strings.TrimSpace(req.Params["key"])
+		if p.Kind == "openai" && p.BaseURL == "" {
+			return s.connectAddress(req, key)
+		}
 		if key == "" && s.eng.ProviderDisconnected(p.Name) {
 			key = s.eng.ProviderKey(p.Name)
 		}
@@ -119,11 +123,33 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 			Name: name, Type: "openai", BaseURL: url, Model: pick.ID, Trusted: true,
 		})
 	case "add_cli_model":
+		if req.Target != "" {
+			p, ok := s.eng.Provider(req.Target)
+			name, allowed := deskClients[p.BaseURL]
+			if !ok || !allowed || p.Kind != "cli" {
+				return "", fmt.Errorf("Выберите установленный клиент из списка")
+			}
+			if _, err := llm.ClientPath(p.BaseURL); err != nil {
+				return "", fmt.Errorf("Программа %s не найдена", name)
+			}
+			if p.BaseURL == "pi" || p.BaseURL == "codex" {
+				if _, err := s.eng.RefreshClientModels(context.Background(), p.BaseURL); err != nil {
+					return "", err
+				}
+				return providerAddr(p.Name, providerTabKey), nil
+			}
+			for _, card := range s.eng.ModelCards() {
+				if card.Type == "cli" && card.BaseURL == p.BaseURL {
+					return deskClientsScreen, nil
+				}
+			}
+			return deskClientsScreen, s.eng.AddModel(engine.ModelConf{Name: name, Type: "cli", BaseURL: p.BaseURL, Model: p.BaseURL})
+		}
 		s.mu.Lock()
 		provider := s.catalog.Provider
 		s.mu.Unlock()
 		p, ok := s.eng.Provider(provider)
-		if !ok {
+		if !ok || p.Kind != "cli" {
 			return "", fmt.Errorf("сначала выберите провайдера")
 		}
 		name := strings.TrimSpace(req.Params["name"])
@@ -222,6 +248,8 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		return modelAddr(name), nil
 	case "dismiss_role_err":
 		return modelsScreen + "~" + modelsTabIssues, s.eng.ClearRoleErr(req.Target)
+	case "set_image_model":
+		return "", s.eng.SetImageModel(req.Params["value"])
 	case "save_image_mode":
 		if err := s.eng.SetImageMode(req.Params["value"]); err != nil {
 			return "", err
@@ -346,6 +374,8 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return "", s.eng.RefreshJevCatalog(ctx)
+	case "set_provider_label":
+		return "", s.setProviderLabel(req.Target, req.Params["provider_label"])
 	case "set_provider_key":
 		return "", s.eng.SetProviderKey(req.Target, req.Params["value"])
 	case "set_model_key":

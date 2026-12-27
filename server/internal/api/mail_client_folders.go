@@ -23,7 +23,7 @@ func parseClientPosition(code string, letter bool) (engine.MailPosition, error) 
 	}
 	data, err := base64.RawURLEncoding.DecodeString(code)
 	if err != nil || json.Unmarshal(data, &pos) != nil || strings.ContainsAny(pos.Folder, "\x00\r\n") ||
-		(letter && (pos.Folder == "" || pos.UID == 0 || pos.Validity == 0)) {
+		(letter && (pos.Before != 0 || pos.PageKey != "" || pos.Folder == "" || pos.UID == 0 || pos.Validity == 0)) {
 		return pos, fmt.Errorf("некорректный адрес письма или папки")
 	}
 	return pos, nil
@@ -71,6 +71,9 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 		return nil
 	}
 	account.Folder = pos.Folder
+	if doc.deskLive && len(doc.ToolbarActions) > 0 {
+		doc.ToolbarActions[0].Target = mailClientScreen + "new~" + pos.Account
+	}
 	if part == "letter" {
 		return s.buildClientFolderLetter(doc, pos, code, clientPosition(account))
 	}
@@ -80,11 +83,41 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 	doc.Heading = pos.Folder
 	doc.Components = append(doc.Components, backCrumb(
 		mailClientScreen+"folders~"+clientPosition(engine.MailPosition{Account: pos.Account}), "Папки", pos.Folder))
-	validity, entries, err := s.eng.ClientFolder(account, limit)
+	var validity uint32
+	var entries []mail.FolderEntry
+	if doc.deskLive {
+		if pos.UID != 0 || (pos.Before != 0 && (pos.Validity == 0 || pos.PageKey != deskPageKey(doc, account.Folder, pos.Validity))) {
+			return fmt.Errorf("подключение изменилось, откройте папку заново")
+		}
+		cursor := account
+		if pos.Before != 0 {
+			cursor.Before, cursor.Validity = pos.Before, pos.Validity
+		}
+		var page deskMailValue
+		page, err = s.deskPage(doc, cursor, min(limit, 100))
+		validity, entries = page.validity, page.entries
+		if err == nil {
+			doc.MailPage = &deskMailPage{Total: page.total, Key: deskPageKey(doc, account.Folder, validity)}
+			if page.next != 0 {
+				cursor.Before, cursor.Validity, cursor.PageKey = page.next, validity, doc.MailPage.Key
+				doc.MailPage.Next = mailClientScreen + "folder~" + clientPosition(cursor)
+			}
+		}
+	} else {
+		validity, entries, err = s.eng.ClientFolder(account, limit)
+	}
 	if err != nil {
+		if doc.deskLive {
+			deskFolderFailure(doc, "folder~"+code, "Не удалось открыть папку", err)
+			return nil
+		}
 		return err
 	}
 	doc.rows = len(entries)
+	if doc.deskLive {
+		s.deskFolderRows(doc, account, validity, entries)
+		return nil
+	}
 	if len(entries) == 0 {
 		doc.Components = append(doc.Components, emptyState("В папке нет писем",
 			"Сёма показывает папку так, как она лежит на почтовом сервере, и ничего в ней не меняет, пока вы не нажмёте.", "envelope"))
@@ -92,7 +125,7 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 	for _, entry := range entries {
 		pos.UID, pos.Validity = entry.UID, validity
 		c := Component{Type: "row", Subtitle: subjectOr(entry.Subject), Caption: entry.FromAddr,
-			Meta: clientMailState(entry), Actions: []Action{mailClientLink("letter~"+clientPosition(pos), "Открыть")}}
+			Meta: clientMailState(entry, s.now()), Actions: []Action{mailClientLink("letter~"+clientPosition(pos), "Открыть")}}
 		doc.Components = append(doc.Components, c)
 	}
 	return nil
@@ -100,8 +133,8 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 
 // clientMailState — дата по-человечески («вчера в 18:40», «5 декабря»), как в
 // уведомлениях, и пометки строчными словами
-func clientMailState(entry mail.FolderEntry) string {
-	status := humanWhen(entry.Date, time.Now())
+func clientMailState(entry mail.FolderEntry, now time.Time) string {
+	status := humanWhen(entry.Date, now)
 	if !entry.Seen {
 		status += " · не прочитано"
 	}
@@ -112,24 +145,66 @@ func clientMailState(entry mail.FolderEntry) string {
 }
 
 func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition, code, parent string) error {
-	entry, err := s.eng.ClientFolderMessage(pos, true, false)
+	var entry mail.FolderMessage
+	var err error
+	var loading bool
+	if doc.deskLive {
+		var page deskMailValue
+		page, err = s.deskPage(doc, pos, 0)
+		entry = page.letter
+		loading = page.picturesLoading
+	} else {
+		entry, err = s.eng.ClientFolderMessage(pos, true, false)
+	}
 	if err != nil {
+		if doc.deskLive {
+			doc.ActiveTab, doc.Heading = mailClientScreen+"folder~"+parent, "Письмо"
+			doc.Components = append(doc.Components, backCrumb(doc.ActiveTab, pos.Folder, doc.Heading))
+			deskFolderFailure(doc, "letter~"+code, "Не удалось открыть письмо", err)
+			return nil
+		}
 		return err
 	}
+	if doc.deskLive {
+		doc.MailSender = newDeskSender(doc.deskSource, entry.FromName, entry.FromAddr)
+	}
 	doc.Heading = subjectOr(entry.Subject)
-	doc.Subheading = entry.FromAddr + " · " + clientMailState(entry.FolderEntry)
+	doc.Subheading = entry.FromAddr + " · " + clientMailState(entry.FolderEntry, s.now())
 	doc.Components = append(doc.Components, backCrumb(mailClientScreen+"folder~"+parent, pos.Folder, "Письмо"))
 	// главное действие письма — «Ответить» ниже; «Написать» в шапке остаётся
 	// обычной кнопкой, иначе на экране две заливки
 	for i := range doc.ToolbarActions {
 		doc.ToolbarActions[i].Style = ""
 	}
-	doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
-		Detail: entry.Body.Text, Expanded: true, Expandable: true})
+	if doc.deskLive {
+		doc.ActiveTab = mailClientScreen + "folder~" + parent
+		if entry.FromName != "" && !strings.EqualFold(entry.FromName, entry.FromAddr) {
+			doc.Subheading = entry.FromName + " · " + doc.Subheading
+		}
+		s.deskLetterContent(doc, mailClientScreen+"letter~"+code, entry, "", "В письме нет текста.", loading)
+	} else {
+		doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
+			Detail: entry.Body.Text, Expanded: true, Expandable: true})
+	}
+	var rows []Component
 	for i, name := range entry.FileNames {
-		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: name,
-			Actions: []Action{{Action: "$open", Target: fmt.Sprintf("/api/mail-incoming/%s/files/%d", code, i),
-				Label: "Скачать"}}})
+		path := fmt.Sprintf("/api/mail-incoming/%s/files/%d", code, i)
+		caption := ""
+		if doc.deskLive && i < len(entry.Parts) {
+			f := entry.Parts[i]
+			if f.ID != "" {
+				path += "?part=" + fileToken(f.ID)
+			}
+			if f.Size > 0 {
+				caption = humanBytes(f.Size)
+			}
+		}
+		rows = append(rows, Component{Type: "row", Subtitle: name, Caption: caption, Actions: []Action{{Action: "$open", Target: path, Label: "Скачать"}}})
+	}
+	if doc.deskLive {
+		addDeskFiles(doc, rows, entry.Parts)
+	} else {
+		doc.Components = append(doc.Components, rows...)
 	}
 	if s.eng.MailboxReadOnly(pos.Account) {
 		doc.Components = append(doc.Components, Component{Type: "text", Style: "callout", Title: "Только читать.",
@@ -156,15 +231,23 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 		Action{Action: "mail_client_flag", Target: code + "." + star, Label: starLabel},
 		Action{Action: "mail_client_move", Target: code + ".trash", Label: "В корзину…", Style: "destructive",
 			Confirm: "Переместить письмо в корзину ящика?", ConfirmOK: "В корзину"})
-	boxes, err := s.eng.ClientMailboxes(pos.Account)
-	if err != nil {
-		doc.Components = append(doc.Components, Component{Type: "text", Text: "Список папок временно недоступен"})
-		return nil
-	}
 	options := []string{}
-	for _, box := range boxes {
-		if box.Selectable() && box.Name != pos.Folder {
-			options = append(options, box.Name)
+	if doc.deskLive {
+		for _, name := range doc.deskTargets {
+			if name != pos.Folder {
+				options = append(options, name)
+			}
+		}
+	} else {
+		boxes, err := s.eng.ClientMailboxes(pos.Account)
+		if err != nil {
+			doc.Components = append(doc.Components, Component{Type: "text", Text: "Список папок временно недоступен"})
+			return nil
+		}
+		for _, box := range boxes {
+			if box.Selectable() && box.Name != pos.Folder {
+				options = append(options, box.Name)
+			}
 		}
 	}
 	if len(options) > 0 {
@@ -181,11 +264,21 @@ func (s *Server) updateClientFolder(req actionRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	next := mailClientScreen + "letter~" + code
 	if req.Action == "mail_client_flag" {
-		err := s.eng.FlagClientMail(pos, operation)
-		return mailClientScreen + "letter~" + code, err
+		err = s.eng.FlagClientMail(pos, operation)
+	} else {
+		err = s.eng.MoveClientMail(req.ctx, pos, operation, req.Params["destination"])
+		pos.UID, pos.Validity = 0, 0
+		next = mailClientScreen + "folder~" + clientPosition(pos)
 	}
-	err = s.eng.MoveClientMail(req.ctx, pos, operation, req.Params["destination"])
-	pos.UID, pos.Validity = 0, 0
-	return mailClientScreen + "folder~" + clientPosition(pos), err
+	if req.desk && err == nil {
+		s.deskData.folders.expireAccount(pos.Account)
+		if req.Action == "mail_client_flag" {
+			s.deskData.mail.appliedFlag(pos, operation)
+		} else {
+			s.deskData.mail.forget(pos.Account, "")
+		}
+	}
+	return next, err
 }

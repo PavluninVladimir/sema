@@ -75,9 +75,7 @@ var rareScreens = map[string][]rareSetting{
 	watchScreen + "~" + workTabScreen: {{"ws_write_s", "ui.ws_write_s"}, {"snapshot_days", "ui.snapshot_days"}, {"list_rows", "ui.list_rows"}, {"prefetch_ms", "ui.prefetch_ms"}, {"redirect_tls", "http.redirect_tls"}, {"slow_sql_ms", "debug.slow_sql_ms"}, {"pprof", "debug.pprof"}},
 	watchScreen + "~" + workTabChats: {{"read_steps", "chats.read_steps"}, {"promise_markers", "chats.promise_markers"}, {"claim_markers", "chats.claim_markers"},
 		{"assign_confirm", "assign.confirm"}, {"assign_max_steps", "assign.max_steps"}, {"assign_step_turns", "assign.step_turns"},
-		{"assign_days", "assign.days"}, {"assign_tracker", "assign.tracker"}, {"assign_tracker_project", "assign.tracker_project"},
-		{"assign_tracker_create", "assign.tracker_create_tool"}, {"assign_tracker_done", "assign.tracker_done_tool"},
-		{"assign_tracker_cancel", "assign.tracker_cancel_tool"}},
+		{"assign_days", "assign.days"}},
 }
 
 func rareFieldsOf(cs []Component) map[string]Field {

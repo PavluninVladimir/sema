@@ -28,21 +28,25 @@ func (e *Engine) DraftFromArchive(id int64, mode string) (store.MailDraft, error
 	if err != nil {
 		return draft, err
 	}
-	draft.Account, draft.Subject = e.accountOr(m.Account), m.Subject
+	draft.Account, draft.Subject = e.accountOr(m.Account), mail.DecodeHeader(m.Subject)
+	m.FromName = mail.DecodeHeader(m.FromName)
 	account, err := e.mailClientAccount(draft.Account, false)
 	if err != nil {
 		return draft, err
 	}
-	if mode != "forward" {
-		setReplyContent(&draft, m, account.Username, mode)
-		return draft, nil
-	}
-
 	bodies, err := e.store.Bodies([]int64{id})
 	if err != nil {
 		return draft, err
 	}
-	body := bodies[id].Text
+	b := bodies[id]
+	display := mail.RichBody{Text: b.Text, HTML: b.HTML}
+	display.ShowCalendarReply(mail.ParseCalendarReply(m.Snippet).Text)
+	if mode != "forward" {
+		setReplyContent(&draft, m, account.Username, mode)
+		draft.Content.Text = replyQuote(m, mail.ReplyText(display.Text, display.HTML))
+		return draft, nil
+	}
+	body := display.Text
 	if body == "" {
 		body = m.Snippet
 	}
@@ -105,6 +109,32 @@ func setReplyContent(draft *store.MailDraft, m *store.Message, own, mode string)
 	draft.Content.InReplyTo, draft.Content.References = m.MessageID, strings.Fields(m.Refs)
 }
 
+// Цитируем только выбранное письмо. В соседних письмах цепочки могут
+// быть другие адресаты и сведения, не предназначенные для этого ответа.
+func replyQuote(m *store.Message, body string) string {
+	sender := strings.Join(strings.Fields(m.FromName), " ")
+	if addr := strings.TrimSpace(m.FromAddr); sender == "" {
+		sender = addr
+	} else if addr != "" && !strings.EqualFold(addr, sender) {
+		sender += " <" + addr + ">"
+	}
+	if sender == "" {
+		sender = "Исходное письмо"
+	}
+	if !m.Date.IsZero() {
+		sender += " · " + m.Date.Local().Format("02.01.2006 15:04")
+	}
+	if strings.TrimSpace(body) == "" {
+		body = mail.DisplayText(m.Snippet)
+	}
+	header := "\n\n" + sender + ":"
+	body = strings.TrimSpace(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(body))
+	if body == "" {
+		return header
+	}
+	return header + "\n> " + strings.ReplaceAll(body, "\n", "\n> ")
+}
+
 func setForwardContent(draft *store.MailDraft, from string, date time.Time, body string) {
 	if !strings.HasPrefix(strings.ToLower(draft.Subject), "fwd:") {
 		draft.Subject = "Fwd: " + draft.Subject
@@ -126,9 +156,10 @@ func (e *Engine) SendClientDraft(draft store.MailDraft) error {
 	if err != nil {
 		return err
 	}
-	conf, err := e.smtpConf(account.Name)
-	if err != nil {
-		return err
+	if !e.sendsByEWS(account.Name) {
+		if _, err := e.smtpConf(account.Name); err != nil {
+			return err
+		}
 	}
 	draft.Content.SentAt = time.Now().UTC()
 	m, err := clientOutgoingMessage(draft, account.Username, mail.NewID(account.Username), draft.Content.SentAt)
@@ -146,7 +177,7 @@ func (e *Engine) SendClientDraft(draft store.MailDraft) error {
 	if e.MailboxReadOnly(account.Name) {
 		err = fmt.Errorf("ящик переведён в режим «только читать»")
 	} else {
-		err = mail.Send(conf, account.Username, m.Recipients(), raw)
+		err = e.sendFrom(account.Name, account.Username, m.Recipients(), raw)
 	}
 	state, detail := store.MailDraftSent, ""
 	if err != nil {
@@ -169,6 +200,14 @@ func clientOutgoingMessage(draft store.MailDraft, sender, id string, date time.T
 		From: sender, Subject: draft.Subject, Text: draft.Content.Text,
 		ID: strings.Trim(id, "<>"), Date: date,
 		InReplyTo: draft.Content.InReplyTo, References: draft.Content.References,
+	}
+	rich, priority, err := mail.DraftHTML(draft.Content.Text, draft.Content.Format)
+	if err != nil {
+		return m, err
+	}
+	m.HTML, m.Priority = rich, priority
+	if err := m.ApplySignature(draft.Content.Signature, draft.Content.Format); err != nil {
+		return m, err
 	}
 	for i, value := range []string{draft.Content.To, draft.Content.Cc, draft.Content.Bcc} {
 		addr, err := mail.ParseRecipients(value)
@@ -198,7 +237,7 @@ func (e *Engine) saveClientSentArchive(account string, m mail.Message) {
 		Refs: strings.Join(m.References, " "), To: strings.Join(m.To, " "), Cc: strings.Join(m.Cc, " "),
 	}
 	if err := e.store.InsertMessage(out); err == nil && out.ID > 0 {
-		_ = e.store.SaveBody(out.ID, store.Body{Text: m.Text})
+		_ = e.store.SaveBody(out.ID, store.Body{Text: m.Text, HTML: m.HTML})
 	}
 }
 
@@ -242,6 +281,11 @@ func (e *Engine) SyncClientSent(id string, appendCopy bool) error {
 		}
 		if draft.CopyState != "" {
 			return fmt.Errorf("результат записи копии требует сверки; повторное добавление остановлено")
+		}
+		if e.sendsByEWS(account.Name) {
+			// письмо ушло через EWS, и копию Exchange положил сам: своя
+			// вторая копия была бы дублем
+			return fmt.Errorf("копию в папку %q Exchange кладёт сам, а она пока не видна — проверьте позже", folder)
 		}
 		raw, err := mail.Build(m)
 		if err != nil {

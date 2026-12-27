@@ -1,0 +1,89 @@
+{
+  "parallel": {
+    "before_0": {
+      "account": "team-a",
+      "first": "Разработка",
+      "query": "план А",
+      "status": "Разработка · по выбору владельца"
+    },
+    "before_1": {
+      "account": "team-b",
+      "first": "Разработка",
+      "query": "план Б",
+      "status": "Разработка · по выбору владельца"
+    },
+    "pending_a": "Сохраняю ваш порядок…",
+    "during_b": {
+      "account": "team-b",
+      "first": "Разработка",
+      "query": "план Б",
+      "status": "Разработка · по выбору владельца"
+    },
+    "after_a": {
+      "account": "team-a",
+      "first": "Обзор",
+      "query": "план А",
+      "status": "Обзор · ваш выбор"
+    },
+    "delay_seconds": 0.065,
+    "after_b": {
+      "account": "team-b",
+      "first": "Разработка",
+      "query": "план Б",
+      "status": "Разработка · по выбору владельца"
+    },
+    "reloaded_b": {
+      "account": "team-b",
+      "first": "Разработка",
+      "query": "план Б",
+      "status": "Разработка · по выбору владельца"
+    },
+    "relogin_a": {
+      "account": "team-a",
+      "first": "Обзор",
+      "query": "",
+      "status": "Обзор · ваш выбор"
+    }
+  },
+  "logout": {
+    "before_b": {
+      "account": "team-b",
+      "first": "Разработка",
+      "query": "план Б",
+      "status": "Разработка · по выбору владельца"
+    },
+    "before_a": {
+      "account": "team-a",
+      "first": "Обзор",
+      "query": "",
+      "status": "Обзор · ваш выбор"
+    },
+    "pending_a": "Сохраняю ваш порядок…",
+    "exit_a": "Вы вышли из пространства в этом окне.",
+    "during_b": {
+      "account": "team-b",
+      "first": "Разработка",
+      "query": "план Б",
+      "status": "Разработка · по выбору владельца"
+    },
+    "new_a": {
+      "account": "team-a",
+      "first": "Обзор",
+      "query": "новая сессия А",
+      "status": "Обзор · ваш выбор"
+    },
+    "delay_seconds": 3.733,
+    "after_a": {
+      "account": "team-a",
+      "first": "Обзор",
+      "query": "новая сессия А",
+      "status": "Обзор · ваш выбор"
+    },
+    "after_b": {
+      "account": "team-b",
+      "first": "Разработка",
+      "query": "план Б",
+      "status": "Разработка · по выбору владельца"
+    }
+  }
+}

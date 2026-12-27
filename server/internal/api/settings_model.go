@@ -53,7 +53,7 @@ func providerTile(group string) (letter, color string) {
 
 // modelCaption — одна строка фактов шапки: чья, где занята.
 func modelCaption(c engine.ModelCard) string {
-	parts := []string{groupTitle(c.Group)}
+	parts := []string{modelProviderTitle(c)}
 	if len(c.Roles) > 0 {
 		parts = append(parts, "в ролях: "+strings.Join(c.Roles, ", "))
 	}
@@ -127,7 +127,7 @@ func (s *Server) buildModel(doc *Document, name string) error {
 	check := Action{Action: "check_model", Target: card.Name, Label: "Проверить"}
 	e.Primary = &check
 	e.Menu = []Action{
-		{Action: "$goto", Target: providerAddr(card.Group, providerTabKey), Label: "Провайдер «" + groupTitle(card.Group) + "»"},
+		{Action: "$goto", Target: providerAddr(card.Group, providerTabKey), Label: "Провайдер «" + modelProviderTitle(card) + "»"},
 		{Action: "$goto", Target: "health", Label: "Расход на «Здоровье»"},
 	}
 	entityFrame(doc, e)

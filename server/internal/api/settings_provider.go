@@ -118,7 +118,7 @@ func (s *Server) providerInfos(cards []engine.ModelCard) []providerInfo {
 
 // providersTab — по строке на провайдера и «Тонкая настройка» с тем, что общее
 // для всех.
-func (s *Server) providersTab(add func(Component), cards []engine.ModelCard) {
+func (s *Server) providersTab(add func(Component), cards []engine.ModelCard, desk bool) {
 	infos := s.providerInfos(cards)
 	balances := map[string]engine.Balance{}
 	for _, b := range s.eng.BalancesFromCache() {
@@ -126,11 +126,11 @@ func (s *Server) providersTab(add func(Component), cards []engine.ModelCard) {
 	}
 	rows := make([]Component, 0, len(infos))
 	for _, info := range infos {
-		rows = append(rows, s.providerRow(info, balances))
+		rows = append(rows, s.providerRow(info, balances, desk))
 	}
 	if len(rows) == 0 {
 		empty := emptyState("Провайдеров пока нет",
-			"Провайдер — это тот, чьими руками отвечают модели: OpenAI, Anthropic, DeepSeek, свой сервер. Один ключ — все его модели сразу", "tray")
+			"Выберите сервис из списка или укажите адрес своего API.", "tray")
 		empty.Actions = []Action{{Action: "$goto", Target: entityAddr(modelsScreen, modelsNew, ""), Label: "Подключить провайдера", Style: "primary"}}
 		rows = append(rows, empty)
 	}
@@ -140,23 +140,32 @@ func (s *Server) providersTab(add func(Component), cards []engine.ModelCard) {
 
 // providerRow — тонкая строка провайдера: имя, капсула про ключ, одна фраза и
 // переход на его экран.
-func (s *Server) providerRow(info providerInfo, balances map[string]engine.Balance) Component {
-	letter, color := providerTile(info.Group)
-	row := Component{Type: "row", Layout: "wide", ID: "provider-" + info.Group, Subtitle: groupTitle(info.Group),
+func (s *Server) providerRow(info providerInfo, balances map[string]engine.Balance, desk bool) Component {
+	tile := info.Group
+	if desk {
+		tile = info.title()
+	}
+	letter, color := providerTile(tile)
+	row := Component{Type: "row", Layout: "wide", ID: "provider-" + info.Group, Subtitle: info.title(),
 		Avatar: letter, AvatarColor: color, AvatarShape: "square",
-		Actions: []Action{{Action: "$goto", Target: providerAddr(info.Group, providerTabKey), Label: info.Group}}}
+		Actions: []Action{{Action: "$goto", Target: providerAddr(info.Group, providerTabKey), Label: tile}}}
 	parts := []string{}
 	if len(info.Cards) > 0 {
 		parts = append(parts, plural(len(info.Cards), "модель", "модели", "моделей"))
 	}
-	if info.HasConf && info.Conf.NeedKey {
+	if info.acceptsKey() {
 		if _, set := s.eng.ProviderKeySet(info.Group); set {
 			row.Badges = append(row.Badges, Badge{Text: "ключ задан", Level: LevelOK})
-		} else {
+		} else if info.Conf.NeedKey {
 			row.Badges = append(row.Badges, Badge{Text: "нет ключа", Level: LevelWarn})
 			withLevel(&row, LevelWarn)
+		} else {
+			parts = append(parts, "ключ не задан")
 		}
-	} else if len(info.Cards) > 0 {
+		if info.Conf.Label != "" && strings.HasPrefix(info.Group, "API · ") {
+			parts = append(parts, info.Conf.BaseURL)
+		}
+	} else if !desk && len(info.Cards) > 0 {
 		parts = append(parts, "ключ не нужен")
 	}
 	switch {
@@ -216,12 +225,10 @@ func balanceSummary(p engine.ProviderConf, b engine.Balance) string {
 // providersFine — «Тонкая настройка» вкладки: то, что общее для всех
 // провайдеров и правится раз в год. Умолчания — из реестра настроек.
 func (s *Server) providersFine(add func(Component)) {
-	skip := s.settingField("prices.skip_sections", "words", "Разделы страницы цен, которые не берём",
-		"слова в заголовках разделов, через запятую: прайс делит цены на основные и дополнительные услуги, и разбор однажды взял бы соседнюю ячейку. "+
-			"Раздел, в заголовке которого есть такое слово (и всё под ним), в разбор не идёт: там цены не про обычный вызов модели — "+
-			"дообучение, пакетный и гибкий тарифы, инструменты. Пусто — вернуть список по умолчанию", "")
+	skip := s.settingField("prices.skip_sections", "words", "Исключения при проверке цен",
+		"Слова из заголовков разделов прайса через запятую. Оставьте поле пустым, чтобы вернуть исходный список.", "")
 	limit := s.settingField("models.max_output", "max_output", "Предел ответа модели",
-		"моделям Anthropic через Agent API он обязателен — без него отказ 400; у других провайдеров он, наоборот, мешает, и тогда 0", "токенов")
+		"Максимальное число токенов в ответе. Укажите 0, чтобы не передавать лимит. Для Anthropic через Agent API лимит обязателен.", "токенов")
 	add(Component{Type: "section", ID: "providers-common", Title: "Общее для всех провайдеров", Tier: tierRare, Children: []Component{
 		{Type: "form", ID: "prices-skip", Style: formRows, Fields: []Field{skip},
 			Submit: &Action{Action: "save_price_skip", Label: "Сохранить"}},
@@ -267,23 +274,30 @@ func (s *Server) buildProvider(doc *Document, group, tab string, limit int) erro
 		s.providerBalance(add, conf)
 	default:
 		tab = providerTabKey
-		s.providerKey(add, info, limit)
+		s.providerKey(add, info, limit, doc.desk)
 	}
 
-	letter, color := providerTile(group)
+	tile := group
+	if doc.desk {
+		tile = info.title()
+	}
+	letter, color := providerTile(tile)
 	e := entity{Section: modelsScreen, BackTo: modelsScreen + "~" + modelsTabProviders, Back: "Провайдеры",
-		ID: modelsProviderPrefix + group, Name: groupTitle(group), Avatar: letter, AvatarColor: color,
-		Caption: s.providerCaption(info), Tab: tab, Tabs: tabs}
+		ID: modelsProviderPrefix + group, Name: info.title(), Avatar: letter, AvatarColor: color,
+		Caption: s.providerCaptionFor(info, doc.desk), Tab: tab, Tabs: tabs}
 	_, keySet := s.eng.ProviderKeySet(group)
 	switch {
 	case hasConf && conf.NeedKey && !keySet:
 		e.Level = LevelWarn
 		e.Badges = []Badge{{Text: "нет ключа", Level: LevelWarn}}
 		primary := Action{Action: "set_provider_key", Target: group, Label: "Задать ключ", Style: "primary",
-			Prompt: "Ключ API для «" + group + "» · одним ключом работают все его модели", Secure: true}
+			Prompt: "Ключ API для «" + info.title() + "» · одним ключом работают все его модели", Secure: true}
 		e.Primary = &primary
 	case hasConf && conf.Kind == "typesafe":
 		primary := Action{Action: "$goto", Target: mailClassifierScreen, Label: "Настроить классификатор", Style: "plain"}
+		e.Primary = &primary
+	case hasConf && conf.Kind == "cli" && (conf.BaseURL == "pi" || conf.BaseURL == "codex"):
+		primary := Action{Action: "add_cli_model", Target: group, Label: "Обновить список моделей"}
 		e.Primary = &primary
 	case hasConf && conf.Catalog && conf.Kind != "cli" && conf.Kind != "fal":
 		primary := Action{Action: "connect_provider_models", Target: group, Label: "Обновить список моделей"}
@@ -302,7 +316,8 @@ func (s *Server) buildProvider(doc *Document, group, tab string, limit int) erro
 }
 
 // providerCaption — одна строка фактов шапки: сколько моделей, ключ, остаток.
-func (s *Server) providerCaption(info providerInfo) string {
+func (s *Server) providerCaption(info providerInfo) string { return s.providerCaptionFor(info, true) }
+func (s *Server) providerCaptionFor(info providerInfo, desk bool) string {
 	var parts []string
 	if info.HasConf && info.Conf.Kind == "typesafe" {
 		parts = append(parts, "Классификатор Jev")
@@ -310,14 +325,20 @@ func (s *Server) providerCaption(info providerInfo) string {
 		parts = append(parts, plural(len(info.Cards), "модель", "модели", "моделей"))
 	}
 	switch {
-	case info.HasConf && info.Conf.NeedKey:
+	case info.acceptsKey():
 		if _, set := s.eng.ProviderKeySet(info.Group); set {
 			parts = append(parts, "ключ задан")
 		} else {
-			parts = append(parts, "ключа нет")
+			if desk {
+				parts = append(parts, "ключ не задан")
+			} else {
+				parts = append(parts, "ключа нет")
+			}
 		}
-	default:
+	case !desk:
 		parts = append(parts, "ключ не нужен")
+	case info.HasConf && info.Conf.Kind == "cli":
+		parts = append(parts, "подписка")
 	}
 	if info.priced() {
 		for _, b := range s.eng.BalancesFromCache() {
@@ -348,15 +369,24 @@ func (s *Server) balanceLevel(p engine.ProviderConf) string {
 }
 
 // providerKey — «Ключ и модели».
-func (s *Server) providerKey(add func(Component), info providerInfo, limit int) {
+func (s *Server) providerKey(add func(Component), info providerInfo, limit int, desk bool) {
 	var rows []Component
 	var keySet bool
-	if info.HasConf && info.Conf.NeedKey {
+	if desk && info.HasConf && info.Conf.BaseURL != "" {
+		hint := ""
+		if info.Conf.Kind != "cli" {
+			hint = info.Conf.BaseURL
+		}
+		add(Component{Type: "form", ID: "provider-label", Style: formRows, Fields: []Field{
+			{Type: "text", Name: "provider_label", Label: "Название провайдера", Value: info.Conf.Label, Hint: hint},
+		}, Submit: &Action{Action: "set_provider_label", Target: info.Group, Label: "Сохранить название"}})
+	}
+	if info.acceptsKey() {
 		var created string
 		created, keySet = s.eng.ProviderKeySet(info.Group)
 		row := Component{Type: "row", Layout: "wide", ID: "provkey-" + info.Group, Subtitle: "Ключ API",
 			Caption: "одним ключом работают все модели провайдера. Значение скрыто"}
-		if info.Conf.Hint != "" {
+		if info.Conf.NeedKey && info.Conf.Hint != "" {
 			row.Caption += " · " + info.Conf.Hint
 		}
 		label := "Задать…"
@@ -367,16 +397,21 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 			}
 			row.Badges = []Badge{{Text: text, Level: LevelOK}}
 			label = "Заменить…"
-		} else {
+		} else if info.Conf.NeedKey {
 			row.Badges = []Badge{{Text: "не задан", Level: LevelWarn}}
 			withLevel(&row, LevelWarn)
+		} else {
+			row.Badges = []Badge{{Text: "не задан"}}
+			row.Caption = "Укажите ключ, если провайдер требует авторизацию."
 		}
 		row.Actions = []Action{{Action: "set_provider_key", Target: info.Group, Label: label,
-			Prompt: "Ключ API для «" + info.Group + "» · одним ключом работают все его модели", Secure: true}}
+			Prompt: "Ключ API для «" + info.title() + "» · одним ключом работают все его модели", Secure: true}}
 		rows = append(rows, row)
-	} else {
+	} else if !desk {
+		rows = append(rows, Component{Type: "row", Layout: "wide", ID: "provkey-" + info.Group, Subtitle: "Ключ", Caption: noKeyWhy(info), Badges: []Badge{{Text: "не нужен"}}})
+	} else if info.HasConf && info.Conf.Kind == "cli" {
 		rows = append(rows, Component{Type: "row", Layout: "wide", ID: "provkey-" + info.Group, Subtitle: "Ключ",
-			Caption: noKeyWhy(info), Badges: []Badge{{Text: "не нужен"}}})
+			Caption: "Доступ настраивается в самом клиенте", Badges: []Badge{{Text: "не нужен"}}})
 	}
 	if len(info.Cards) > 0 && !(info.HasConf && info.Conf.Kind == "cli") {
 		search := "выключен у всех"
@@ -400,9 +435,10 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 				"Ключ нужен, а самую дешёвую модель Сёма подберёт сам по ценам fal.ai — выбор и «Подобрать заново» на вкладке «Роли»."})
 	}
 	if !info.HasConf || info.Conf.Kind != "typesafe" {
-		s.providerModels(add, info, limit)
+		s.providerModels(add, info, limit, desk)
 	}
 	if line := s.lastCheckLine(info.Group); line != "" {
+		line = info.title() + strings.TrimPrefix(line, info.Group)
 		add(Component{Type: "text", Style: "secondary", Text: line})
 	}
 	var danger []Component
@@ -440,25 +476,17 @@ func (s *Server) providerKey(add func(Component), info providerInfo, limit int) 
 	add(Component{Type: "section", ID: "provider-danger", Title: "Опасное", Style: "danger", Children: danger})
 }
 
-// noKeyWhy — почему ключ не нужен: модель на своей машине или клиент по
-// подписке.
-func noKeyWhy(info providerInfo) string {
-	if info.HasConf && info.Conf.Kind == "cli" {
-		return "клиент по подписке на этой машине: оплата подпиской, ключ не нужен"
-	}
-	if info.Group == engine.GroupThisMachine {
-		return "серверы моделей на этой же машине: ключ не нужен, цена 0, письма отсюда не уходят"
-	}
-	return "сервер без ключа: адрес в справочнике провайдеров или у самой модели"
-}
-
 // providerModels — модели провайдера тонкими строками, порцией: у OpenAI их под
 // сотню, и все строки разом — это те же тысячи узлов, что были.
-func (s *Server) providerModels(add func(Component), info providerInfo, limit int) {
+func (s *Server) providerModels(add func(Component), info providerInfo, limit int, desk bool) {
 	if len(info.Cards) == 0 {
 		if info.HasConf && info.Conf.Kind != "fal" && info.Conf.Kind != "cli" {
+			hint := "Ключ задан, а модели ещё не подключены: «Обновить список моделей» в шапке спросит у провайдера и подключит все"
+			if desk {
+				hint = "Нажмите «Обновить список моделей», чтобы получить каталог провайдера."
+			}
 			add(Component{Type: "section", Title: "Модели · 0", Children: []Component{emptyState("Моделей пока нет",
-				"Ключ задан, а модели ещё не подключены: «Обновить список моделей» в шапке спросит у провайдера и подключит все", "tray")}})
+				hint, "tray")}})
 		}
 		return
 	}
@@ -577,4 +605,27 @@ func (s *Server) priceWatchRow() *Component {
 func (s *Server) providerBalance(add func(Component), p engine.ProviderConf) {
 	add(Component{Type: "section", ID: "provider-balance", Children: []Component{s.balanceForm(p)}})
 	add(Component{Type: "section", ID: "balance-state", Title: "Сейчас", Children: s.balanceRow(p)})
+}
+
+func (i providerInfo) title() string {
+	if i.Conf.Label != "" {
+		return i.Conf.Label
+	}
+	return groupTitle(i.Group)
+}
+
+func (i providerInfo) acceptsKey() bool {
+	return i.HasConf && (i.Conf.NeedKey || (i.Conf.Kind == "openai" && i.Conf.BaseURL != ""))
+}
+
+// noKeyWhy — почему ключ не нужен: модель на своей машине или клиент по
+// подписке.
+func noKeyWhy(info providerInfo) string {
+	if info.HasConf && info.Conf.Kind == "cli" {
+		return "клиент по подписке на этой машине: оплата подпиской, ключ не нужен"
+	}
+	if info.Group == engine.GroupThisMachine {
+		return "серверы моделей на этой же машине: ключ не нужен, цена 0, письма отсюда не уходят"
+	}
+	return "сервер без ключа: адрес в справочнике провайдеров или у самой модели"
 }

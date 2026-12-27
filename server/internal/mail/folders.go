@@ -367,3 +367,34 @@ func (s *Session) ScanMailboxes(archive string, includeServer bool) ([]string, m
 	}
 	return sources, sentBoxesFrom(boxes), server, nil
 }
+
+type CountedMailbox struct {
+	Mailbox
+	Unread, Total *uint32
+}
+
+// DeskMailboxes получает доступные счётчики без SELECT и обхода писем.
+// Сервер без LIST-STATUS по-прежнему отдаёт обычный список.
+func (s *Session) DeskMailboxes() ([]CountedMailbox, error) {
+	var opt *imap.ListOptions
+	if s.c.Caps().Has(imap.CapListStatus) {
+		opt = &imap.ListOptions{ReturnStatus: &imap.StatusOptions{NumUnseen: true, NumMessages: true}}
+	}
+	list, err := s.c.List("", "*", opt).Collect()
+	if err != nil && opt != nil {
+		list, err = s.c.List("", "*", nil).Collect()
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CountedMailbox, 0, len(list))
+	for _, b := range list {
+		m := CountedMailbox{Mailbox: Mailbox{Name: b.Mailbox, Attrs: b.Attrs}}
+		if b.Status != nil && b.Status.Mailbox == b.Mailbox {
+			m.Unread = b.Status.NumUnseen
+			m.Total = b.Status.NumMessages
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}

@@ -12,44 +12,119 @@ import (
 type FolderEntry struct {
 	Fetched
 	Seen, Starred bool
+	ExchangeID    string `json:"-"`
 }
 
 type FolderMessage struct {
 	FolderEntry
-	Body      RichBody
-	Files     []*Attachment
-	FileNames []string
+	Body         RichBody
+	Files        []*Attachment
+	FileNames    []string
+	Parts        []DeskPart        `json:"-"`
+	Pictures     map[string]string `json:"-"`
+	SecurityNote string            `json:"-"`
 }
 
 func (s *Session) FolderEntries(folder string, limit int) (uint32, []FolderEntry, error) {
+	page, err := s.FolderPage(folder, limit, 0, 0)
+	return page.Validity, page.Entries, err
+}
+
+type HeaderPage struct {
+	Validity, Total, Next uint32
+	Entries               []FolderEntry
+}
+
+// The anchor is a UID in this folder generation, never a message offset.
+// An arrival after the first page must not shift the next batch.
+func (s *Session) FolderPage(folder string, limit int, validity, before uint32) (HeaderPage, error) {
 	selected, err := s.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
 	if err != nil {
-		return 0, nil, err
+		return HeaderPage{}, err
 	}
-	if selected.NumMessages == 0 {
-		return selected.UIDValidity, nil, nil
+	page := HeaderPage{Validity: selected.UIDValidity, Total: selected.NumMessages}
+	if limit <= 0 || before != 0 && (validity == 0 || validity != page.Validity) {
+		return HeaderPage{}, fmt.Errorf("папка обновилась, откройте список писем заново")
 	}
-	end := selected.NumMessages
-	start := end - min(end, uint32(limit)) + 1
+	end := page.Total
+	if before != 0 && end != 0 {
+		end, err = s.beforeSequence(before, end)
+		if err != nil {
+			return HeaderPage{}, err
+		}
+	}
+	if end == 0 {
+		return page, nil
+	}
+	start := end - uint32(min(int(end), limit)) + 1
 	set := imap.SeqSet{{Start: start, Stop: end}}
 	rows, err := s.c.Fetch(set, &imap.FetchOptions{UID: true, Envelope: true, Flags: true}).Collect()
 	if err != nil {
-		return 0, nil, err
+		return HeaderPage{}, err
 	}
-	out := make([]FolderEntry, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, folderEntry(row))
+		if row.UID == 0 || row.SeqNum < start || row.SeqNum > end || (before != 0 && uint32(row.UID) >= before) {
+			continue
+		}
+		page.Entries = append(page.Entries, folderEntry(row))
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UID > out[j].UID })
-	return selected.UIDValidity, out, nil
+	sort.Slice(page.Entries, func(i, j int) bool { return page.Entries[i].UID > page.Entries[j].UID })
+	if len(page.Entries) == 0 {
+		return HeaderPage{}, fmt.Errorf("список писем изменился, обновите папку")
+	}
+	if start > 1 {
+		page.Next = page.Entries[len(page.Entries)-1].UID
+	}
+	return page, nil
+}
+
+func (s *Session) beforeSequence(before, total uint32) (uint32, error) {
+	opt := &imap.FetchOptions{UID: true}
+	rows, err := s.c.Fetch(imap.UIDSetNum(imap.UID(before)), opt).Collect()
+	if err != nil {
+		return 0, err
+	}
+	for _, r := range rows {
+		if uint32(r.UID) == before && r.SeqNum > 0 {
+			return r.SeqNum - 1, nil
+		}
+	}
+	// The message at the boundary may have been removed. Find its insertion
+	// point with UID-only probes rather than downloading the whole mailbox.
+	lo, hi := uint32(0), total
+	for lo < hi {
+		mid := hi - (hi-lo)/2
+		rows, err = s.c.Fetch(imap.SeqSetNum(mid), opt).Collect()
+		if err != nil {
+			return 0, err
+		}
+		var uid uint32
+		for _, row := range rows {
+			if row.SeqNum == mid {
+				uid = uint32(row.UID)
+			}
+		}
+		if uid == 0 {
+			return 0, fmt.Errorf("папка обновилась, откройте список писем заново")
+		}
+		if uid < before {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo, nil
 }
 
 func folderEntry(row *imapclient.FetchMessageBuffer) FolderEntry {
 	result := FolderEntry{Fetched: Fetched{UID: uint32(row.UID)}}
 	if env := row.Envelope; env != nil {
-		result.MessageID, result.Subject, result.Date = env.MessageID, env.Subject, env.Date
+		result.MessageID, result.Subject, result.Date = env.MessageID, DecodeHeader(env.Subject), env.Date
 		if len(env.From) > 0 {
-			result.FromAddr, result.FromName = env.From[0].Addr(), env.From[0].Name
+			result.FromName = DecodeHeader(env.From[0].Name)
+			if env.From[0].Mailbox != "" && env.From[0].Host != "" {
+				result.FromAddr = env.From[0].Addr()
+			}
 		}
 		if addr := addrList(env.ReplyTo); len(addr) > 0 {
 			result.ReplyTo = addr[0]
