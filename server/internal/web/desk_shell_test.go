@@ -1,0 +1,250 @@
+package web
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"golang.org/x/net/html"
+)
+
+func TestDeskShellUsesActiveContextAndOneNotificationLink(t *testing.T) {
+	scr := Screen{Addr: "inbox@work", Tab: "mail-client:received", PanelKind: "mail", Items: []Item{
+		{Key: "ask", Addr: "ask", Name: "Чаты"},
+		{Key: "notifications", Addr: "notifications", Name: "Уведомления", Count: "171"},
+		{Key: "inbox", Go: "inbox", Name: "Почта", Children: []Item{{
+			Key: "inbox", Addr: "inbox", Children: []Item{{Key: "inbox@work", Addr: "inbox@work", Name: "Работа", Selected: true}},
+		}}},
+		{Key: "calendar", Addr: "calendar", Name: "Календарь"},
+		{Key: "tasks:personal", Addr: "tasks:personal", Name: "Задачи"},
+		{Key: "settings", Addr: "settings", Name: "Настройки"},
+	}}
+	doc := renderDeskShellTestScreen(t, scr)
+	var roots, selected []string
+	visitDeskShellTestNodes(doc, func(node *html.Node) {
+		if name := deskShellTestAttr(node, "data-desk-root"); name != "" {
+			roots = append(roots, name)
+			if deskShellTestAttr(node, "aria-current") == "page" {
+				selected = append(selected, name)
+			}
+			if name == "notifications" && deskShellTestAttr(node, "aria-label") != "Уведомления · 171" {
+				t.Error("потерян счётчик колокольчика")
+			}
+		}
+	})
+	if !reflect.DeepEqual(roots, []string{"inbox", "calendar", "tasks:personal", "ask", "settings", "notifications"}) {
+		t.Fatalf("порядок основной полосы: %v", roots)
+	}
+	if !reflect.DeepEqual(selected, []string{"inbox"}) {
+		t.Fatalf("активные пункты основной полосы: %v", selected)
+	}
+	nav := deskShellNavigation(scr)
+	if len(nav.Context) != 1 || nav.Context[0].Addr != "inbox@work" {
+		t.Fatalf("контекст активного раздела: %#v", nav.Context)
+	}
+	scr.PanelKind = "sections"
+	scr.Panel = []Item{{Addr: "settings", Name: "Обзор", Selected: true}}
+	scr.Addr = "settings"
+	if got := deskShellNavigation(scr); !got.Toggle || len(got.Context) != 0 {
+		t.Fatalf("выданной панели должен принадлежать контекст: %#v", got)
+	}
+}
+
+func TestDeskShellSharesTheContentContractAcrossSections(t *testing.T) {
+	for _, tt := range []struct {
+		address, kind, extension string
+	}{
+		{"inbox@work", "mail", "data-content-sidecar"},
+		{"msg:44", "mail", "data-content-sidecar"},
+		{"calendar:day", "calendar", "data-calendar-parity"},
+		{"agenda", "agenda", "data-agenda-parity"},
+		{"tasks:personal~working", "tasks", "data-personal-parity"},
+		{"tasks:personal~wiki@home", "wiki", "data-content-sidecar"},
+		{"memory:log", "memory", ""},
+		{"settings:models", "models", ""},
+		{"settings:agents", "agents", ""},
+		{"settings:files", "settings", ""},
+		{"files", "files", ""},
+		{"health", "health", ""},
+		{"chat:15", "chat", ""},
+		{"notifications", "notifications", ""},
+		{"scripts:one", "scripts", ""},
+		{"modules", "modules", ""},
+		{"setup", "setup", ""},
+		{"unknown", "general", ""},
+	} {
+		t.Run(tt.address, func(t *testing.T) {
+			doc := renderDeskShellTestScreen(t, Screen{Addr: tt.address, Title: "Раздел"})
+			var screen, feed *html.Node
+			hasExtension, hasPrivateAction := false, false
+			visitDeskShellTestNodes(doc, func(node *html.Node) {
+				switch deskShellTestAttr(node, "id") {
+				case "screen":
+					screen = node
+				case "feed":
+					feed = node
+				}
+				for _, attr := range node.Attr {
+					hasExtension = hasExtension || tt.extension != "" && attr.Key == tt.extension
+					hasPrivateAction = hasPrivateAction || attr.Key == "data-centre-open" || attr.Key == "data-desk-root"
+				}
+			})
+			if screen == nil || feed == nil || deskShellTestAttr(screen, "data-content-parity") != tt.kind ||
+				deskShellTestAttr(screen, "data-screen") != tt.address {
+				t.Fatalf("потерян договор оболочки для %s", tt.address)
+			}
+			if hasPrivateAction || tt.extension != "" && !hasExtension {
+				t.Fatalf("неожиданный набор действий или отсутствует точка расширения: %s", tt.address)
+			}
+			if feed.Parent != screen {
+				t.Fatal("у экрана без вкладок лента оказалась внутри шапки")
+			}
+		})
+	}
+}
+
+func TestDeskShellVersionedAssetsAndCentreScope(t *testing.T) {
+	handler := Handler()
+	for _, path := range []string{
+		"/", "/desk_shell.css", "/desk_shell.js", "/sw.js",
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s: статус %d", path, response.Code)
+		}
+		body := response.Body.String()
+		switch path {
+		case "/", "/sw.js":
+			for _, name := range []string{"desk_shell", "calendar_parity", "agenda_parity", "content_parity"} {
+				for _, ext := range []string{".css", ".js"} {
+					if !strings.Contains(body, "/"+name+ext+"?v="+Build()) || !IsShell("/"+name+ext) {
+						t.Errorf("%s: %s%s не подключён к версии оболочки", path, name, ext)
+					}
+				}
+			}
+			if path == "/" && !strings.Contains(body, `id="desk-settings"`) {
+				t.Error("нет отдельной области настроек")
+			}
+		case "/desk_shell.css":
+			if !strings.HasPrefix(response.Header().Get("Content-Type"), "text/css") {
+				t.Error("стили оболочки не отданы как CSS")
+			}
+			for _, token := range []string{"#FBFAF7", "#1B1D22", "#0B0E15", "52px", "236px", "248px", "520px"} {
+				if !strings.Contains(body, token) {
+					t.Errorf("отсутствует параметр оболочки %s", token)
+				}
+			}
+		case "/desk_shell.js":
+			if !strings.Contains(response.Header().Get("Content-Type"), "javascript") {
+				t.Error("скрипт оболочки не отдан как JavaScript")
+			}
+		}
+	}
+}
+
+func TestSharedInterfaceIconsAreVersionedAndAvailableOffline(t *testing.T) {
+	path := "/" + iconSpriteName + "?v=" + Build()
+	if !IsShell("/" + iconSpriteName) {
+		t.Fatal("общие значки недоступны на этапе загрузки оболочки")
+	}
+	response := httptest.NewRecorder()
+	Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "image/svg+xml" ||
+		!strings.Contains(response.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("значки: HTTP %d, заголовки %v", response.Code, response.Header())
+	}
+	sprite := response.Body.String()
+	for _, tt := range []struct{ name, class, symbol string }{
+		{"calendar", "tab-icon", "calendar-tab"},
+		{"calendar", "desk-rail-icon", "calendar"},
+		{"gearshape", "icon-18", "gearshape"},
+	} {
+		if !strings.Contains(sprite, `id="`+tt.symbol+`"`) ||
+			!strings.Contains(string(Icon(tt.name, tt.class)), `href="`+path+"#"+tt.symbol+`"`) {
+			t.Errorf("значок %s не найден в общей графике", tt.symbol)
+		}
+	}
+	response = httptest.NewRecorder()
+	Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	if !strings.Contains(response.Body.String(), path) {
+		t.Error("общая графика отсутствует среди ресурсов для работы без сети")
+	}
+}
+
+func TestSettingsChoiceLabelsKeepSubmittedValuesAndRevision(t *testing.T) {
+	const heading = "Статус"
+	for _, kind := range []string{"segments", "chips", "checks", "picker"} {
+		t.Run(kind, func(t *testing.T) {
+			doc := renderDeskShellTestScreen(t, Screen{Addr: "settings:sample", Blocks: []Block{{
+				Kind: "форма", Style: "rows", ID: "choices", Deferred: true,
+				Fields: []Field{{
+					Kind: kind, Name: "status", Label: heading, Value: "working",
+					Options: []string{"todo", "working", "done"}, OptionLabels: []string{"К выполнению", "В работе"},
+					Revision: "42",
+				}},
+			}}})
+			options := map[string]string{}
+			revision := ""
+			visitDeskShellTestNodes(doc, func(node *html.Node) {
+				if value := deskShellTestAttr(node, "data-revision"); value != "" {
+					revision = value
+				}
+				if node.Data == "option" {
+					options[deskShellTestAttr(node, "value")] = strings.TrimSpace(node.FirstChild.Data)
+					return
+				}
+				if node.Data != "label" {
+					return
+				}
+				for child := node.FirstChild; child != nil; child = child.NextSibling {
+					if child.Data != "input" || child.NextSibling == nil {
+						continue
+					}
+					value := deskShellTestAttr(child, "value")
+					if kind == "checks" && value == "true" {
+						value = strings.TrimPrefix(deskShellTestAttr(child, "name"), "status.")
+					} else if deskShellTestAttr(child, "name") != "status" {
+						continue
+					}
+					options[value] = strings.TrimSpace(child.NextSibling.Data)
+				}
+			})
+			want := map[string]string{"todo": "К выполнению", "working": "В работе", "done": "done"}
+			if !reflect.DeepEqual(options, want) || revision != "42" {
+				t.Fatalf("подписи, значения или ревизия потерялись: %v, ревизия %q", options, revision)
+			}
+		})
+	}
+}
+
+func renderDeskShellTestScreen(t *testing.T, scr Screen) *html.Node {
+	t.Helper()
+	markup, err := Render(scr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := html.Parse(strings.NewReader(string(markup)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func visitDeskShellTestNodes(node *html.Node, visit func(*html.Node)) {
+	visit(node)
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		visitDeskShellTestNodes(child, visit)
+	}
+}
+
+func deskShellTestAttr(node *html.Node, name string) string {
+	for _, attribute := range node.Attr {
+		if attribute.Key == name {
+			return attribute.Val
+		}
+	}
+	return ""
+}

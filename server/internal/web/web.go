@@ -60,6 +60,8 @@ var build = func() string {
 		h.Write([]byte(n))
 		h.Write(b)
 	}
+	h.Write([]byte(iconSpriteName))
+	h.Write(iconSprite)
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }()
 
@@ -106,7 +108,7 @@ func Handler() http.Handler {
 		if real, ok := iconAliases[r.URL.Path]; ok {
 			name = real
 		}
-		if _, err := fs.Stat(sub, name); err != nil {
+		if _, err := fs.Stat(sub, name); err != nil && name != iconSpriteName {
 			// не файл, а экран клиента — отдаём оболочку
 			r = r.Clone(r.Context())
 			r.URL.Path = "/"
@@ -144,10 +146,14 @@ func Handler() http.Handler {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		b, err := sub.(fs.ReadFileFS).ReadFile(name)
-		if err != nil {
-			fileServer.ServeHTTP(w, r)
-			return
+		b := iconSprite
+		if name != iconSpriteName {
+			var readErr error
+			b, readErr = sub.(fs.ReadFileFS).ReadFile(name)
+			if readErr != nil {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
 		}
 		if ct, ok := stamped[name]; ok {
 			w.Header().Set("Content-Type", ct)
@@ -233,7 +239,9 @@ var iconAliases = map[string]string{
 // данных, а страница входа всё равно нужна раньше сессии. Считаются один
 // раз: список просматривается на каждом запросе к Сёме.
 var shellPaths = func() []string {
-	out := []string{"/", "/index.html", "/workspace.html", "/workspace.js", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/sw.js", "/manifest.webmanifest"}
+	out := []string{"/", "/index.html", "/workspace.html", "/workspace.js", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/sw.js", "/manifest.webmanifest",
+		"/desk_shell.js", "/desk_shell.css", "/calendar_parity.js", "/calendar_parity.css",
+		"/agenda_parity.js", "/agenda_parity.css", "/content_parity.js", "/content_parity.css", "/" + iconSpriteName}
 	// значки приложения — тоже оболочка, и все разом: iPhone просит
 	// значок без cookie (до входа, из шторки «На экран “Домой”»), а в
 	// файле ничего, кроме картинки, нет. Из встроенных файлов isIcon

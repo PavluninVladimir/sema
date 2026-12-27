@@ -156,7 +156,8 @@ func TestDeskDoor(t *testing.T) {
 		t.Fatalf("возврат MCP с чужим state пущен: %d", resp.StatusCode)
 	}
 
-	for _, bad := range []string{"//evil.example/x", "http://evil.example/x", `/\evil`, "/door/abc", "/", deskDoorPath, "api/ui"} {
+	for _, bad := range []string{"//evil.example/x", "http://evil.example/x", `/\evil`, "/door/abc", "/", deskDoorPath, "api/ui",
+		"/api/desk/transfer/v1/source", "/api/desk/%74ransfer/v1/source", "/api/desk/x/../transfer/v1/source"} {
 		if _, err := s.doorLink(bad); err == nil {
 			t.Errorf("дверь согласилась вести на %q", bad)
 		}

@@ -1,0 +1,991 @@
+/* Календарный документ ядра используется в PWA и в Sema Desk. */
+(() => {
+  'use strict';
+  const minute = (text) => {
+    const m = /^(\d{2}):(\d{2})$/.exec(text || '');
+    if (!m) return null;
+    const h = Number(m[1]), n = Number(m[2]);
+    return n < 60 && (h < 24 || h === 24 && n === 0) ? 60 * h + n : null;
+  };
+  const time = (n) => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+  const range = (text) => {
+    const [a, b] = (text || '').split('–').map(minute);
+    return a != null && b != null && a < b ? [a, b] : null;
+  };
+  function layout(rows) {
+    const slots = rows.flatMap(row => {
+      const span = range(row.text);
+      return span ? [{row, start: span[0], end: span[1], lane: 0, lanes: 1}] : [];
+    }).sort((a, b) => a.start - b.start || b.end - a.end);
+    let ends = [], group = [];
+    const finish = () => group.forEach(slot => { slot.lanes = ends.length; });
+    for (const slot of slots) {
+      if (ends.every(end => end <= slot.start)) {
+        finish();
+        ends = [];
+        group = [];
+      }
+      const lane = ends.findIndex(end => end <= slot.start);
+      slot.lane = lane < 0 ? ends.length : lane;
+      ends[slot.lane] = slot.end;
+      group.push(slot);
+    }
+    finish();
+    return slots;
+  }
+  function gaps(rows, start, end) {
+    let cursor = start;
+    const free = [];
+    const known = rows.map(row => range(row.text)).filter(Boolean)
+      .filter(([a,b]) => a < end && b > start).sort((a,b) => a[0] - b[0]);
+    for (const [a,b] of [...known, [end,end]]) {
+      if (a - cursor >= 15) free.push([cursor, a]);
+      cursor = Math.max(cursor, b);
+    }
+    return free;
+  }
+  function quickEntry(input, chosen, today, allowVenue = true) {
+    const clean = input.trim();
+    const venue = allowVenue ? /^(.*) в «([^«»]+)»$/.exec(clean) : null;
+    const words = (venue ? venue[1] : clean).split(/\s+/).filter(Boolean);
+    let at = chosen, when = '', place = '';
+    const last = words.at(-1) || '';
+    if (words.length>1 && (last.includes(':') || words.length>2 && words.at(-2).toLowerCase()==='в')) {
+      const match = /^(\d{1,2})(?::(\d{2}))?$/.exec(last);
+      const n = match ? minute(match[1].padStart(2,'0')+':'+(match[2]||'00')) : null;
+      if (n != null && n<1440) {
+        when='T'+time(n); words.pop();
+        if (words.at(-1)?.toLowerCase()==='в') words.pop();
+      }
+    }
+    if (venue && !when) return quickEntry(clean,chosen,today,false);
+    if (venue) place=venue[2].trim();
+    if (words.length>1) {
+      const tail=words.at(-1).replace(/,$/,'').toLowerCase();
+      const names=['воскресенье','понедельник','вторник','среду','четверг','пятницу','субботу'];
+      const days={'сегодня':0,'завтра':1,'послезавтра':2};
+      const current=new Date(today+'T12:00:00Z');
+      let offset=days[tail];
+      const index=names.indexOf(tail);
+      const weekday=index>=0 && words.length>2 && ['в','во'].includes(words.at(-2).toLowerCase());
+      if (weekday) offset=(index-current.getUTCDay()+7)%7;
+      if (Number.isInteger(offset)) {
+        current.setUTCDate(current.getUTCDate()+offset);
+        at=current.toISOString().slice(0,10);
+        words.pop();
+        if (weekday) words.pop();
+      }
+    }
+    const title=words.join(' ').replace(/,$/,'');
+    return title ? {target:'calendar:new~'+at+when,title,place} : null;
+  }
+  if (typeof module !== 'undefined') module.exports = {minute, range, layout, gaps, quickEntry};
+  if (typeof document === 'undefined') return;
+
+  const modes = new Set(['calendar', 'calendar:day', 'calendar:three', 'calendar:week', 'calendar:work', 'calendar:seven', 'calendar:month', 'calendar:year', 'calendar:agenda']);
+  const preference = 'sema.calendar.presentation';
+  const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const id = (action) => (action?.target || '').replace(/^calendar:event~/, '');
+  const locationFor = (screen) => '#screen=' + encodeURIComponent(screen);
+  const localLink = (target) => {
+    try {
+      const u = new URL(target);
+      return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? u.href : null;
+    } catch {
+      return target?.startsWith('/api/pwa/calendar/file/') ? target : null;
+    }
+  };
+  function dom(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function button(label, fn, cls = '') {
+    const node = dom('button', 'cp-button ' + cls, label);
+    node.type = 'button';
+    node.addEventListener('click', fn);
+    return node;
+  }
+  function link(label, screen, cls = '') {
+    const node = dom('a', 'cp-button ' + cls, label);
+    node.href = locationFor(screen);
+    return node;
+  }
+  function restore() {
+    try { return JSON.parse(sessionStorage.getItem(preference) || '{}'); } catch { return {}; }
+  }
+  let prefs = restore();
+  let active;
+  let previousTimeline = 'calendar';
+  let quickSeed;
+  let memoryHidden = new Set();
+  async function sourceKey(source) {
+    if (!crypto.subtle) return null;
+    const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(source));
+    return Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2,'0')).join('');
+  }
+  const persist = () => {
+    try { sessionStorage.setItem(preference, JSON.stringify(prefs)); } catch {}
+  };
+  const switchTo = (screen) => { if (location.hash !== locationFor(screen)) location.hash = locationFor(screen); };
+  const titles = new Map([
+    ['Accept', 'Принять'], ['Tentative', 'Под вопросом'], ['Decline', 'Отклонить'],
+    ['NoResponseReceived', 'Без ответа'],
+  ]);
+  const colors = {
+    red: ['#e65f59','Красный'], gold: ['#cda144','Золотой'], green: ['#52a375','Зелёный'],
+    blue: ['#6082db','Синий'], purple: ['#9372c8','Фиолетовый'], pink: ['#ca6ea3','Розовый'],
+  };
+  async function request(screen, signal, data) {
+    const headers = {'X-Sema-TZ': zone()};
+    let method = 'GET', body;
+    if (data) {
+      method = 'POST';
+      headers['HX-Request'] = 'true';
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify({screen, ...data});
+    }
+    const response = await fetch('/api/pwa/calendar?screen=' + encodeURIComponent(screen), {
+      method, credentials: 'same-origin', headers, body, signal, cache: 'no-store', redirect: 'error',
+    });
+    if (!response.ok) throw Error((await response.text()).trim() || 'Календарь недоступен');
+    return response.json();
+  }
+
+  class Calendar {
+    constructor(node) {
+      this.node = node;
+      this.screen = node.dataset.screen || 'calendar';
+      this.hidden = new Set(memoryHidden);
+      this.sourceKeys = new Map();
+      this.sidebar = prefs.sidebar !== false;
+      this.showList = this.screen.startsWith('calendar:agenda') || !!prefs.list;
+      this.aborter = new AbortController();
+      this.live = dom('div', 'cp-status', 'Загружаю календарь…');
+      this.live.setAttribute('role', 'status');
+      this.node.replaceChildren(this.live);
+      this.update();
+      this.auto = setInterval(() => {
+        if (this.nav && !this.sending && !this.node.querySelector('form[data-typing], dialog[open]')) this.update(true);
+      }, 60000);
+    }
+    dispose() {
+      this.aborter.abort();
+      clearTimeout(this.timer);
+      clearInterval(this.auto);
+      this.selection?.abort();
+    }
+    async update(refresh = false) {
+      if (!this.node.isConnected) return;
+      if (this.busy) {
+        this.refreshPending ||= refresh;
+        return;
+      }
+      clearTimeout(this.timer);
+      this.busy = true;
+      try {
+        this.doc = await request(this.screen, this.aborter.signal);
+        if (!this.node.isConnected) return;
+        this.nav = this.doc.components?.find(item => item.style === 'calendar-nav');
+        const sources = this.nav?.children?.[1]?.children || [];
+        await Promise.all(sources.map(async ({id}) => {
+          const key = await sourceKey(id);
+          if (key) this.sourceKeys.set(id,key);
+          if (key && Array.isArray(prefs.hidden) && prefs.hidden.includes(key)) this.hidden.add(id);
+        }));
+        if (!this.node.isConnected) return;
+        this.key = this.nav?.id || this.screen.split('~')[1]?.slice(0, 10) || '';
+        this.render(this.doc);
+        const waiting = this.nav?.level === 'loading' || this.doc.components?.some(c => c.style === 'meeting-loading');
+        if (waiting) this.timer = setTimeout(() => this.update(true), 2500);
+      } catch (e) {
+        if (e.name !== 'AbortError' && this.node.isConnected) this.notice(e.message, true);
+      } finally {
+        this.busy = false;
+        if (this.refreshPending && this.node.isConnected) {
+          this.refreshPending = false;
+          this.update(true);
+        }
+      }
+    }
+    notice(message, error = false) {
+      this.live.textContent = message || '';
+      this.live.classList.toggle('cp-error', error);
+    }
+    async mutate(action, params = {}) {
+      if (this.sending) return false;
+      this.sending = true;
+      this.node.classList.add('cp-sending');
+      this.notice('Сохраняю…');
+      try {
+        const res = await request(this.screen, this.aborter.signal, {action: action.action, target: action.target || '', params});
+        if (!this.node.isConnected) return true;
+        this.notice('');
+        if (res.screen !== this.screen) switchTo(res.screen);
+        else this.update(true);
+        return true;
+      } catch (e) {
+        if (e.name !== 'AbortError') this.notice(e.message, true);
+        return false;
+      } finally {
+        this.sending = false;
+        this.node.classList.remove('cp-sending');
+      }
+    }
+    action(action, label, cls) {
+      if (action.action === '$goto') return link(label || action.label, action.target, cls);
+      if (action.action === '$open') {
+        const href = localLink(action.target);
+        if (href) {
+          const a = dom('a', 'cp-button ' + (cls || ''), label || action.label);
+          a.href = href;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          return a;
+        }
+      }
+      return button(label || action.label, () => {
+        if (action.confirm) this.confirm(action, {confirmed: 'true'});
+        else this.mutate(action);
+      }, cls);
+    }
+    render(doc) {
+      if (this.node.querySelector('dialog[open]') || this.node.querySelector('form[data-typing]')) return;
+      const scroll = this.node.querySelector('.cp-scroll');
+      if (scroll) this.position = scroll.scrollTop;
+      this.node.classList.add('cp-ready');
+      this.node.closest('#screen')?.classList.add('calendar-enhanced');
+      if (this.nav) {
+        previousTimeline = this.screen;
+        this.node.replaceChildren(this.live, this.planner());
+      } else {
+        this.node.replaceChildren(this.live, this.detail(doc));
+      }
+      const next = this.node.querySelector('.cp-scroll');
+      if (next) next.scrollTop = this.position ?? prefs.top ?? (minute(this.grid?.meta?.split('-')[0]) ?? 540) * 0.8;
+    }
+    planner() {
+      const [mini, sources, agenda] = this.nav.children || [];
+      this.agenda = agenda;
+      this.grid = this.doc.components.find(b => b.style === 'calendar-hours' || b.style === 'calendar-month' || b.style === 'calendar-year');
+      const wrap = dom('div','cp-planner');
+      const pane = dom('main','cp-main');
+      const panel = this.side(mini, sources);
+      panel.hidden = !this.sidebar;
+      pane.append(this.toolbar(this.nav));
+      if (this.showList) pane.append(this.agendaList(agenda));
+      else if (this.grid?.style === 'calendar-hours') pane.append(this.hours(this.grid, agenda));
+      else if (this.grid) pane.append(this.dateGrid(this.grid));
+      else pane.append(this.agendaList(agenda));
+      wrap.append(panel, pane);
+      if (this.selected) wrap.append(this.preview());
+      return wrap;
+    }
+    toolbar(nav) {
+      const toolbar = dom('nav', 'cp-toolbar');
+      toolbar.setAttribute('aria-label', 'Период календаря');
+      const first = dom('div','cp-period');
+      const toggle = button('☰', () => {
+        this.sidebar = !this.sidebar; prefs.sidebar = this.sidebar; persist();
+        this.node.querySelector('.cp-side').hidden = !this.sidebar;
+        toggle.setAttribute('aria-expanded',String(this.sidebar));
+      });
+      toggle.setAttribute('aria-label','Панель календарей и приглашений');
+      toggle.setAttribute('aria-expanded',String(this.sidebar));
+      first.append(toggle, dom('strong','cp-month-title', nav.title || this.doc.heading));
+      const [prev, today, next] = nav.actions || [];
+      for (const [a, label] of [[prev,'‹'],[today,'Сегодня'],[next,'›']]) {
+        if (a) {
+          const control = this.action(a,label);
+          control.setAttribute('aria-label', a.label);
+          first.append(control);
+        }
+      }
+      const modesRow = dom('div','cp-modes');
+      for (const tab of this.doc.tabs || []) {
+        const current = !this.showList && tab.id === this.doc.activeTab;
+        const tabLink = link(tab.title, tab.id, current ? 'cp-selected' : '');
+        if (current) tabLink.setAttribute('aria-current','page');
+        tabLink.addEventListener('click', event => {
+          prefs.list = false; persist();
+          if (tab.id === this.screen) { event.preventDefault(); this.showList = false; this.render(this.doc); }
+        });
+        modesRow.append(tabLink);
+      }
+      const list = button('Список', () => {
+        this.showList = true; prefs.list = true; persist(); this.render(this.doc);
+      }, this.showList ? 'cp-selected' : '');
+      list.setAttribute('aria-pressed', String(this.showList));
+      modesRow.append(list);
+      const extras = dom('div','cp-tools');
+      if (nav.caption) extras.append(dom('span','cp-muted', nav.caption));
+      const settings = dom('details','cp-menu');
+      const summary = dom('summary','cp-button','⚙');
+      summary.setAttribute('aria-label','Настройки календаря');
+      settings.append(summary);
+      const options = dom('div','cp-menu-items');
+      const workflows = [...(this.doc.toolbarActions || []), ...(this.doc.toolbarMenu || [])];
+      for (const action of workflows) {
+        if (action.action === 'desk_refresh_exchange' || action.action === 'calendar_google_refresh') {
+          const refresh = this.action(action,'⟳');
+          refresh.setAttribute('aria-label', action.label);
+          extras.append(refresh);
+        } else if (action.target?.startsWith('calendar:new')) {
+          const add = this.action(action,'＋');
+          add.setAttribute('aria-label',action.label);
+          extras.append(add);
+        } else options.append(this.action(action));
+      }
+      settings.append(options);
+      extras.append(settings);
+      toolbar.append(first, modesRow, extras);
+      return toolbar;
+    }
+    side(mini, sources) {
+      const side = dom('aside','cp-side');
+      side.style.setProperty('--cp-side-width', Math.max(272, Math.min(Number(prefs.width) || 288, 480)) + 'px');
+      const tabs = dom('nav','cp-side-tabs');
+      const change = (invitations) => { prefs.invites = invitations; persist(); this.render(this.doc); };
+      tabs.append(button('Календарь', () => change(false), !prefs.invites ? 'cp-selected' : ''),
+        button('Приглашения', () => change(true), prefs.invites ? 'cp-selected' : ''));
+      side.append(tabs);
+      if (prefs.invites) {
+        const all = (this.agenda?.children || []).flatMap(day => (day.children || [])
+          .filter(row => row.style === 'invitation').map(row => ({row, day: day.id})));
+        const picked = all.filter(({row}) => !this.hidden.has(row.role)
+          && (!!prefs.answered === (row.tint !== 'NoResponseReceived')));
+        const states = dom('div','cp-side-tabs');
+        states.append(button('Новые', () => { prefs.answered = false; persist(); this.render(this.doc); }, !prefs.answered ? 'cp-selected' : ''),
+          button('Обработанные', () => { prefs.answered = true; persist(); this.render(this.doc); }, prefs.answered ? 'cp-selected' : ''));
+        side.append(states);
+        for (const {row,day} of picked) side.append(this.eventRow(row,day,true));
+        for (const source of sources?.children || []) {
+          if (this.hidden.has(source.id)) continue;
+          for (const cancelled of source.children || []) {
+            const row = dom('div','cp-cancellation',cancelled.title);
+            row.append(dom('span','cp-muted',cancelled.text));
+            for (const action of cancelled.actions || []) {
+              row.append(button(action.label, () => this.mutate(action,{version: cancelled.id})));
+            }
+            side.append(row);
+          }
+        }
+        if (!picked.length) side.append(dom('p','cp-muted','Приглашений для этого периода нет.'));
+      } else {
+        const newEvent = this.doc.toolbarActions?.find(a => a.target?.startsWith('calendar:new'));
+        if (newEvent) {
+          const quick = dom('form','cp-quick');
+          const input = dom('input');
+          input.placeholder = 'Новое событие';
+          input.setAttribute('aria-label','Название нового события');
+          input.addEventListener('input', () => quick.dataset.typing = 'true');
+          const submit = button('Создать', () => {}, 'cp-primary');
+          submit.type = 'submit';
+          quick.append(input, submit);
+          quick.addEventListener('submit', event => {
+            event.preventDefault();
+            const today = new Intl.DateTimeFormat('sv-SE',{timeZone:this.doc.calendarZone || zone(),
+              year:'numeric',month:'2-digit',day:'2-digit'}).format(Date.now());
+            quickSeed = quickEntry(input.value,this.nav.id || today,today);
+            switchTo(quickSeed?.target || newEvent.target);
+          });
+          side.append(quick);
+        }
+        if (mini) side.append(this.mini(mini));
+        side.append(dom('h2','cp-side-heading','Мои календари'));
+        for (const source of sources?.children || []) {
+          const label = dom('label','cp-source');
+          label.dataset.source = this.sourceType(source.id);
+          const input = dom('input');
+          input.type = 'checkbox';
+          input.checked = !this.hidden.has(source.id);
+          input.addEventListener('change', () => {
+            if (input.checked) this.hidden.delete(source.id); else this.hidden.add(source.id);
+            memoryHidden = new Set(this.hidden);
+            prefs.hidden = [...this.hidden].flatMap(id => this.sourceKeys.get(id) || []);
+            persist(); this.render(this.doc);
+            const newControl = [...this.node.querySelectorAll('.cp-source input')].find(el => el.value === source.id);
+            newControl?.focus();
+          });
+          input.value = source.id;
+          label.append(input, dom('span','',source.title), dom('small','cp-muted',source.caption));
+          side.append(label);
+        }
+        side.append(link('Управление календарями','calendar:google','cp-manage'));
+      }
+      const handle = dom('button','cp-resize');
+      handle.type = 'button';
+      handle.setAttribute('aria-label','Изменить ширину панели календаря');
+      const width = n => {
+        prefs.width = Math.max(272, Math.min(Math.round(n),480));
+        side.style.setProperty('--cp-side-width', prefs.width + 'px');
+      };
+      handle.addEventListener('pointerdown', e => {
+        handle.setPointerCapture(e.pointerId);
+        const start = e.clientX, original = side.getBoundingClientRect().width;
+        handle.onpointermove = move => width(original + move.clientX - start);
+        handle.onlostpointercapture = () => { handle.onpointermove = null; persist(); };
+      });
+      handle.addEventListener('keydown', e => {
+        if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+        e.preventDefault();
+        width(side.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? -8 : 8)); persist();
+      });
+      side.append(handle);
+      return side;
+    }
+    mini(mini, year = false) {
+      const box = dom('section','cp-mini');
+      const head = dom('div','cp-mini-heading');
+      head.append(dom('strong','',mini.title));
+      for (const [i,a] of (mini.actions || []).entries()) {
+        const control = this.action(a,year ? mini.title : i === 0 ? '‹' : '›');
+        control.setAttribute('aria-label',a.label);
+        head.append(control);
+      }
+      box.append(head);
+      const table = dom('div','cp-mini-grid');
+      for (const title of mini.columns || []) table.append(dom('span','cp-muted',title));
+      for (const day of mini.children || []) {
+        const cell = day.actions?.[0] ? link(day.text || day.title,day.actions[0].target,'cp-mini-cell') : dom('span');
+        if (day.level === 'selected' || day.level === 'period') cell.classList.add('cp-selected');
+        if (day.style === 'today') cell.setAttribute('aria-current','date');
+        if (year && day.id && this.dayRows(this.agenda,day.id).length) cell.classList.add('cp-has-events');
+        if (day.props?.length) cell.title = day.props.map(p => p.value).filter(Boolean).join(' · ');
+        table.append(cell);
+      }
+      box.append(table);
+      return box;
+    }
+    sourceType(role) { return role?.startsWith('ews:') ? 'ews' : role?.startsWith('google:') ? 'google' : 'local'; }
+    visible(rows) { return (rows || []).filter(row => !this.hidden.has(row.role)); }
+    dayRows(agenda, day) { return this.visible(agenda?.children?.find(d => d.id === day)?.children); }
+    hours(grid, agenda) {
+      const days = grid.children || [];
+      const table = dom('div','cp-timetable');
+      table.style.setProperty('--cp-days', String(days.length || 1));
+      const scroll = dom('div','cp-scroll');
+      const header = dom('div','cp-grid cp-day-head');
+      header.append(dom('span'));
+      const pinned = dom('div','cp-grid cp-pinned');
+      pinned.append(dom('span','cp-muted','Весь день'));
+      let hasPinned = false;
+      const timed = dom('div','cp-grid cp-timed');
+      const axis = dom('div','cp-axis');
+      for (let h=0; h<24; h++) axis.append(dom('div','',time(h*60)));
+      timed.append(axis);
+      const [start, end] = (grid.meta || '').split('-').map(minute);
+      for (const [index, day] of days.entries()) {
+        const title = day.actions?.[0] ? this.action(day.actions[0]) : dom('span','',day.title);
+        title.textContent = (grid.columns?.[index] || '') + ' ' + (day.text || '');
+        if (day.style === 'today') title.setAttribute('aria-current','date');
+        if (day.level === 'selected') title.classList.add('cp-selected');
+        header.append(title);
+        const entries = this.dayRows(agenda, day.id);
+        const allDay = dom('div','cp-all-day');
+        for (const row of entries.filter(row => row.text === 'Весь день')) {
+          hasPinned = true;
+          allDay.append(this.eventRow(row,day.id));
+        }
+        pinned.append(allDay);
+        const column = dom('div','cp-hour-column');
+        if (index >= 5) column.classList.add('cp-weekend');
+        const work = dom('div','cp-work-hours');
+        work.style.setProperty('--cp-start',(start ?? 540) / 14.4 + '%');
+        work.style.setProperty('--cp-duration',((end ?? 1080)-(start ?? 540)) / 14.4 + '%');
+        column.append(work);
+        for (let h=0; h<24; h++) {
+          const hour = link('', 'calendar:new~'+day.id+'T'+time(h*60),'cp-hour');
+          hour.setAttribute('aria-label','Создать событие: '+day.id+' '+time(h*60));
+          hour.title = hour.getAttribute('aria-label');
+          column.append(hour);
+        }
+        for (const [a,b] of gaps(entries,start ?? 540,end ?? 1080)) {
+          const gap = link('Свободно','calendar:new~'+day.id+'T'+time(a),'cp-gap');
+          gap.title = time(a)+' – '+time(b);
+          gap.style.top = a / 14.4 + '%';
+          gap.style.height = (b-a) / 14.4 + '%';
+          column.append(gap);
+        }
+        for (const slot of layout(entries)) {
+          const card = this.eventRow(slot.row,day.id);
+          card.style.top = slot.start / 14.4 + '%';
+          card.style.height = (slot.end-slot.start) / 14.4 + '%';
+          card.style.left = slot.lane / slot.lanes * 100 + '%';
+          card.style.width = 100 / slot.lanes + '%';
+          column.append(card);
+        }
+        if (day.style === 'today' && minute(this.nav.meta) != null) {
+          const marker = dom('div','cp-now',this.nav.meta);
+          marker.style.top = minute(this.nav.meta) / 14.4 + '%';
+          column.append(marker);
+        }
+        column.addEventListener('dragover', event => {
+          if (this.drag?.day === day.id) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }
+        });
+        column.addEventListener('drop', event => {
+          if (this.drag?.day !== day.id) return;
+          event.preventDefault();
+          const rect = column.getBoundingClientRect();
+          const at = Math.max(0, Math.min(1425, Math.round((event.clientY-rect.top)/rect.height*96)*15));
+          this.move(this.drag.row, day.id, at);
+          this.drag = null;
+        });
+        timed.append(column);
+      }
+      table.append(header);
+      if (hasPinned) table.append(pinned);
+      scroll.append(timed);
+      scroll.addEventListener('scroll', () => { prefs.top = scroll.scrollTop; persist(); }, {passive:true});
+      table.append(scroll);
+      return table;
+    }
+    dateGrid(grid) {
+      if (grid.style === 'calendar-year') {
+        const year = dom('div','cp-year');
+        for (const month of grid.children || []) year.append(this.mini(month,true));
+        return year;
+      }
+      const table = dom('div','cp-month');
+      for (const title of grid.columns || []) table.append(dom('span','cp-muted',title));
+      for (const day of grid.children || []) {
+        const cell = dom('div','cp-date');
+        if (day.id) {
+          if (day.actions?.[0]) cell.append(this.action(day.actions[0],day.text || day.title,day.level === 'selected' ? 'cp-selected' : ''));
+          for (const row of this.dayRows(this.agenda,day.id).slice(0,4)) cell.append(this.eventRow(row,day.id));
+          const count = this.dayRows(this.agenda,day.id).length;
+          if (count > 4) cell.append(link('Ещё '+(count-4),'calendar:day~'+day.id));
+        }
+        table.append(cell);
+      }
+      return table;
+    }
+    agendaList(agenda) {
+      const list = dom('div','cp-agenda-list');
+      for (const day of agenda?.children || []) {
+        const rows = this.visible(day.children);
+        if (!rows.length) continue;
+        const section = dom('section','cp-agenda-day');
+        const h = dom('h2');
+        h.append(link(day.title || day.id,'calendar:day~'+day.id));
+        section.append(h);
+        for (const row of rows) section.append(this.eventRow(row,day.id));
+        list.append(section);
+      }
+      if (!list.childElementCount) list.append(dom('p','cp-muted','В этом периоде нет событий.'));
+      return list;
+    }
+    eventRow(row,day,withDate=false) {
+      const card = dom('div','cp-event');
+      card.dataset.source = this.sourceType(row.role);
+      const color=colors[row.badge]?.[0] || (/^#[0-9a-f]{6}$/i.test(row.badge || '') ? row.badge : '');
+      if (color) card.style.setProperty('--cp-rule',color);
+      const event = row.actions?.[0];
+      const label = event ? link(row.title || row.subtitle,event.target,'cp-event-name') : dom('strong','',row.title);
+      if (event?.target?.startsWith('calendar:event~')) {
+        label.addEventListener('click', e => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          this.selectEvent(event.target, label);
+        });
+      }
+      card.append(dom('span','cp-event-time',(withDate ? day+' · ' : '') + (row.text || '')), label);
+      card.title = [row.text,row.title,row.caption].filter(Boolean).join(' · ');
+      const hasMenu = !!(row.menu?.length || row.level || row.style === 'invitation' || row.id && event);
+      if (hasMenu) {
+        const menu = button('⋯',() => this.eventMenu(row,day),'cp-event-menu');
+        menu.setAttribute('aria-label','Действия: '+(row.title || 'встреча'));
+        card.append(menu);
+        card.addEventListener('contextmenu', e => { e.preventDefault(); this.eventMenu(row,day); });
+      }
+      if (row.level && range(row.text)) {
+        card.draggable = true;
+        card.addEventListener('dragstart', e => {
+          if (e.target.closest('.cp-event-menu')) { e.preventDefault(); return; }
+          this.drag = {row, day};
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('application/x-sema-calendar','move');
+        });
+        card.addEventListener('dragend', () => { this.drag = null; });
+      }
+      return card;
+    }
+    async selectEvent(screen, trigger) {
+      this.selection?.abort();
+      const requestScope = new AbortController();
+      this.selection = requestScope;
+      this.selected = {screen, loading: true};
+      this.trigger = trigger;
+      this.showPreview(true);
+      try {
+        const details = await request(screen, requestScope.signal);
+        if (!requestScope.signal.aborted && this.selected?.screen === screen) this.selected.doc = details;
+      } catch (error) {
+        if (!requestScope.signal.aborted && this.selected?.screen === screen) this.selected.error = error.message;
+      } finally {
+        if (!requestScope.signal.aborted && this.selected?.screen === screen) {
+          this.selected.loading = false;
+          this.showPreview(false);
+        }
+      }
+    }
+    showPreview(focus) {
+      const planner = this.node.querySelector('.cp-planner');
+      const old = planner?.querySelector('.cp-preview');
+      if (!planner) return;
+      const preview = this.preview();
+      if (old) old.replaceWith(preview); else planner.append(preview);
+      if (focus) preview.querySelector('button').focus();
+    }
+    preview() {
+      const box = dom('aside','cp-preview');
+      box.setAttribute('aria-label','Карточка встречи');
+      box.append(button('Закрыть', () => {
+        this.selection?.abort();
+        this.selected = undefined;
+        box.remove();
+        if (this.trigger?.isConnected) this.trigger.focus();
+      }),link('Открыть полностью',this.selected.screen));
+      const data = this.selected.doc;
+      if (!data) box.append(dom('p',this.selected.error ? 'cp-error' : 'cp-muted',this.selected.error || 'Загружаю встречу…'));
+      else {
+        const heading = dom('h2','',data.heading);
+        box.append(heading);
+        if (data.subheading) box.append(dom('p','cp-muted',data.subheading));
+        const blocks = (data.components || []).filter(item => item.type !== 'crumb' && item.type !== 'form');
+        for (const item of blocks) box.append(this.block(item));
+        if (data.components?.some(item => item.type === 'form')) {
+          box.append(link('Изменить событие',this.selected.screen,'cp-primary'));
+        }
+      }
+      return box;
+    }
+
+    dialog(title) {
+      const d = dom('dialog','cp-dialog');
+      const h = dom('h2','',title);
+      d.append(h);
+      d.addEventListener('close', () => d.remove(),{once:true});
+      this.node.append(d);
+      d.showModal();
+      return d;
+    }
+    eventMenu(row,day) {
+      const d = this.dialog(row.title || 'Встреча');
+      const open = row.actions?.[0];
+      if (open) d.append(this.action(open,'Открыть'));
+      if (row.level && range(row.text)) d.append(button('Перенести…', () => { d.close(); this.move(row,day); }));
+      if (row.style === 'invitation') {
+        d.append(button('Занятость участников…', () => { d.close(); this.availability(row,day); }));
+        for (const [answer,title] of titles) {
+          if (answer !== 'NoResponseReceived' && answer !== row.tint) {
+            d.append(button(title+'…', () => { d.close(); this.reply(row,day,answer); }));
+          }
+        }
+        if (row.dot !== 'local' && range(row.text)) {
+          d.append(button('Предложить время…', () => { d.close(); this.reply(row,day,'Tentative',true); }));
+        }
+      }
+      if (row.id && open && this.nav?.props?.length) {
+        const select = dom('select');
+        select.setAttribute('aria-label','Цвет встречи');
+        select.append(new Option('Цвет календаря','',false,!row.badge));
+        for (const p of this.nav.props) select.append(new Option(p.value || colors[p.label]?.[1] || p.label,p.label,false,p.label===row.badge));
+        select.addEventListener('change', async () => {
+          const value = select.value;
+          d.close();
+          await this.mutate({action:'desk_calendar_color',target:id(open)}, {color:value,version:row.id});
+        });
+        d.append(select);
+      }
+      for (const action of row.menu || []) {
+        d.append(button(action.label, () => {
+          d.close();
+          this.confirm(action,{confirmed:'true',version:row.id,scope:'single',mode:action.value || ''});
+        },'cp-danger'));
+      }
+      d.append(button('Закрыть', () => d.close()));
+    }
+    availability(row,day) {
+      const dialog = this.dialog('Занятость участников');
+      const form = dom('form','cp-form');
+      const label = dom('label','','День');
+      const date = dom('input'); date.type='date'; date.required=true; date.value=day;
+      label.append(date);
+      const extras = dom('label','','Дополнительные адреса через запятую');
+      const addresses = dom('input'); addresses.maxLength=4096;
+      extras.append(addresses);
+      const show = button('Проверить', () => {}, 'cp-primary');
+      show.type='submit';
+      form.append(label,extras,show);
+      const result = dom('div','cp-availability');
+      result.setAttribute('role','status');
+      dialog.append(form,result,button('Закрыть', () => dialog.close()));
+      let pending;
+      dialog.addEventListener('close', () => pending?.abort(),{once:true});
+      form.addEventListener('submit',async e => {
+        e.preventDefault();
+        pending?.abort();
+        const job=new AbortController();
+        pending=job;
+        result.textContent='Проверяю календарь Exchange…';
+        try {
+          const answer=await request(this.screen,job.signal,{
+            action:'calendar_availability',target:id(row.actions?.[0]),
+            params:{version:row.id,day:date.value,extra:addresses.value},
+          });
+          if (job.signal.aborted) return;
+          result.replaceChildren();
+          if (answer.status) result.append(dom('p','cp-muted',answer.status));
+          const names={'0':'Свободно','1':'Под вопросом','2':'Занято','3':'Нет на работе','4':'Работает в другом месте'};
+          for (const entry of answer.sources || []) {
+            const section=dom('section','cp-availability-row');
+            section.append(dom('strong','',entry.title || entry.email));
+            const slots=dom('div','cp-availability-slots');
+            for (const [i,value] of [...(entry.slots || '')].entries()) {
+              const name=names[value] || 'Нет данных';
+              const slot=dom('span','cp-slot');
+              slot.dataset.state=names[value] ? value : 'unknown';
+              const label=time(i*15)+' · '+name;
+              slot.title=label;
+              slot.setAttribute('aria-label',label);
+              slots.append(slot);
+            }
+            section.append(slots);
+            result.append(section);
+          }
+        } catch (error) { if (!job.signal.aborted) result.textContent=error.message; }
+      });
+      form.requestSubmit();
+    }
+
+    confirm(action, params) {
+      const d = this.dialog(action.label || 'Подтверждение');
+      d.append(dom('p','',action.confirm || 'Подтвердите действие.'));
+      d.append(button('Отмена', () => d.close()), button(action.confirmOk || 'Подтвердить', () => {
+        d.close(); this.mutate(action, params);
+      },action.style === 'destructive' ? 'cp-danger' : 'cp-primary'));
+    }
+    move(row,day,at) {
+      const span = range(row.text);
+      if (!span) return;
+      const first = Math.min(at ?? span[0], 1439-(span[1]-span[0]));
+      const initial = Math.max(0, first);
+      const d = this.dialog('Перенести встречу');
+      this.timeForm(d,day,initial,initial+(span[1]-span[0]),row.level === 'series',row.meta === 'notify' ?
+        'Участники получат уведомление о переносе.' : '', params => this.mutate({
+          action:'desk_calendar_move',target:id(row.actions?.[0]),
+        },{...params,version:row.id,notify:String(row.meta === 'notify'),confirmed:'true'}));
+    }
+    reply(row,day,answer,propose=false) {
+      const d = this.dialog(propose ? 'Предложить новое время' : titles.get(answer));
+      const action = {action:'desk_invitation_reply',target:id(row.actions?.[0])};
+      const deliver = (params) => this.mutate(action,{...params,answer,version:row.id,delivery:row.dot === 'local' ? 'local' : 'send',confirmed:'true'});
+      if (propose) {
+        const [start,end] = range(row.text);
+        this.timeForm(d,day,start,end,false,'Организатор получит предложение.',deliver);
+        return;
+      }
+      const scope = this.scope(row.layout === 'occurrence' && row.dot !== 'local');
+      if (row.dot === 'local') d.append(dom('p','cp-muted','Ящик только для чтения. Отметка останется у Сёмы.'));
+      else d.append(dom('p','cp-muted','Организатор получит ответ.'));
+      d.append(scope, button('Отмена', () => d.close()),button('Подтвердить', async () => {
+        const success = await deliver({scope:scope.value});
+        if (success) { d.close(); if (this.doc) this.update(true); }
+      },'cp-primary'));
+    }
+    scope(series) {
+      const scope = dom('select');
+      scope.setAttribute('aria-label','Повторения');
+      scope.append(new Option('Только это повторение','single'));
+      if (series) scope.append(new Option('Вся серия','series'));
+      return scope;
+    }
+    timeForm(dialog,day,start,end,series,hint,save) {
+      const form = dom('form','cp-form');
+      const inputs = ['Начало','Окончание'].map((name,i) => {
+        const label = dom('label','',name);
+        const input = dom('input');
+        input.type = 'time';
+        input.required = true;
+        input.value = time(i === 0 ? start : Math.min(end,1439));
+        label.append(input);
+        form.append(label);
+        return input;
+      });
+      if (hint) form.append(dom('p','cp-muted',hint));
+      const scope = this.scope(series);
+      if (series) form.append(scope);
+      const submit = button('Подтвердить', () => {}, 'cp-primary');
+      submit.type = 'submit';
+      form.append(button('Отмена', () => dialog.close()),submit);
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (await save({start:day+'T'+inputs[0].value,end:day+'T'+inputs[1].value,scope:scope.value})) {
+          dialog.close();
+          if (this.doc) this.update(true);
+        }
+      });
+      dialog.append(form);
+    }
+    detail(doc) {
+      const card = dom('article','cp-detail');
+      const back = doc.components?.find(item => item.type === 'crumb')?.actions?.[0];
+      card.append(link(back?.label || 'К календарю', back?.target || previousTimeline),dom('h1','',doc.heading));
+      if (doc.subheading) card.append(dom('p','cp-muted',doc.subheading));
+      for (const block of doc.components || []) if (block.type !== 'crumb') card.append(this.block(block));
+      for (const action of doc.toolbarMenu || []) card.append(this.action(action));
+      return card;
+    }
+    block(item) {
+      if (item.type === 'form') return this.form(item);
+      const group = dom(item.children?.length ? 'section' : 'div','cp-detail-block');
+      if (item.title || item.subtitle) group.append(dom(item.children?.length ? 'h2' : 'strong','',item.title || item.subtitle));
+      for (const content of [item.title ? item.subtitle : '',item.caption,item.text,item.detail]) {
+        if (content) group.append(dom('p','',content));
+      }
+      for (const a of item.actions || []) group.append(this.action(a));
+      for (const child of item.children || []) group.append(this.block(child));
+      return group;
+    }
+    editorLookup(form,fields,attendees) {
+      const area=dom('section','cp-editor-lookup');
+      let control, active;
+      const result=dom('div','cp-lookup-result');
+      result.setAttribute('role','status');
+      const preferred=()=>control?.value || '';
+      const latest=async (action,params={}) => {
+        active?.abort();
+        const job=new AbortController();
+        active=job;
+        this.aborter.signal.addEventListener('abort',()=>job.abort(),{once:true,signal:job.signal});
+        result.textContent='Проверяю Exchange…';
+        try {
+          const answer=await request(this.screen,job.signal,{action,params});
+          if (job.signal.aborted) return;
+          result.replaceChildren();
+          if (answer.status) result.append(dom('p','cp-muted',answer.status));
+          for (const match of answer.sources || []) {
+            if (action==='calendar_people' && match.email) {
+              result.append(button((match.title || match.email)+' · '+match.email,() => {
+                const recipients=attendees.value.split(',').map(p=>p.trim()).filter(Boolean);
+                if (recipients.length) recipients.pop();
+                recipients.push(match.email);
+                attendees.value=recipients.join(', ')+', ';
+                form.dataset.typing='true';
+                attendees.focus();
+                result.replaceChildren();
+              }));
+            } else if (action==='calendar_attendees') {
+              result.append(dom('p','',match.title+' · '+match.detail));
+            }
+          }
+          if (action==='calendar_exchange_sources' && answer.accounts?.length) {
+            control=dom('select');
+            control.setAttribute('aria-label','Справочник Exchange');
+            for (const account of answer.accounts) control.append(new Option(account,account));
+            area.prepend(control);
+            result.replaceChildren();
+          }
+        } catch (error) {
+          if (!job.signal.aborted) result.textContent=error.message;
+        }
+      };
+      const find=button('Найти участника',()=> {
+        const query=attendees.value.split(',').at(-1).trim();
+        if (query.length<2) { result.textContent='Введите фамилию или часть адреса.'; attendees.focus(); return; }
+        latest('calendar_people',{query,account:preferred()});
+      });
+      const availability=button('Занятость участников',()=> {
+        const params=Object.fromEntries(fields.map(f=>[f.name,f.type==='checkbox'?String(f.checked):f.value]));
+        latest('calendar_attendees',{...params,account:preferred()});
+      });
+      area.append(button('Справочники',()=>latest('calendar_exchange_sources')),find,availability,result);
+      form.append(area);
+    }
+
+    form(item) {
+      const form = dom('form','cp-form');
+      const fields = [];
+      const more = dom('details','cp-form-extra');
+      more.append(dom('summary','cp-button','Ещё'));
+      const make = (name,label,node,value) => {
+        const wrap = dom('label','',label);
+        node.name = name;
+        if (node.type === 'checkbox') node.checked = value === 'true'; else node.value = value || '';
+        wrap.append(node);
+        fields.push(node);
+        return wrap;
+      };
+      for (const field of item.fields || []) {
+        const type = field.type;
+        let input = dom('input');
+        let wrap;
+        if (type === 'timespan') {
+          const [a,b] = (field.value || '').split('-');
+          const row = dom('div','cp-time-pair');
+          const from = dom('input'), to = dom('input');
+          from.type = 'time'; to.type = b === '24:00' ? 'text' : 'time';
+          row.append(make(field.name+'_from',field.label+' с',from,a),make(field.name+'_to','До',to,b));
+          form.append(row);
+          continue;
+        }
+        if ((type === 'picker' || type === 'segments') && field.options?.length) {
+          input = dom('select');
+          for (const [i,option] of field.options.entries()) input.append(new Option(field.optionLabels?.[i] || option,option));
+        } else if (type === 'textarea') input = dom('textarea');
+        else input.type = ({toggle:'checkbox',date:'date',time:'time',number:'number',secure:'password'})[type] || 'text';
+        if (field.min != null) input.min = field.min;
+        if (field.max != null) input.max = field.max;
+        const seed = this.screen.startsWith('calendar:new') ? quickSeed?.[field.name] : undefined;
+        wrap = make(field.name,field.label,input,seed || field.value);
+        if (field.hint) wrap.append(dom('small','cp-muted',field.hint));
+        if (field.more && !field.value) more.append(wrap); else form.append(wrap);
+      }
+      if (this.screen.startsWith('calendar:new')) quickSeed = undefined;
+      if (more.childElementCount > 1) form.append(more);
+      for (const action of item.actions || []) form.append(this.action(action));
+      const attendees = fields.find(f => f.name==='attendees');
+      if (attendees) this.editorLookup(form,fields,attendees);
+
+      if (item.submit) {
+        const submit = button(item.submit.label, () => {}, 'cp-primary');
+        submit.type = 'submit';
+        form.append(submit);
+        form.addEventListener('submit', async e => {
+          e.preventDefault();
+          const params = Object.fromEntries(fields.map(f => [f.name,f.type === 'checkbox' ? String(f.checked) : f.value]));
+          submit.disabled = true;
+          if (await this.mutate(item.submit,params)) delete form.dataset.typing;
+          submit.disabled = false;
+        });
+      }
+      form.addEventListener('input', () => { form.dataset.typing = 'true'; });
+      return form;
+    }
+  }
+
+  function mount() {
+    const node = document.querySelector('[data-calendar-parity]');
+    if (active?.node === node) return;
+    active?.dispose();
+    active = node ? new Calendar(node) : undefined;
+  }
+  document.addEventListener('DOMContentLoaded', mount);
+  document.addEventListener('htmx:after:swap', mount);
+  document.addEventListener('htmx:after:settle', mount);
+  document.addEventListener('keydown', event => {
+    if (!active?.nav || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+        event.target.closest('input, textarea, select, [contenteditable], dialog')) return;
+    if (event.key.toLowerCase() === 'c' && modes.has(active.screen.split('~')[0])) {
+      event.preventDefault();
+      const input = active.node.querySelector('.cp-quick input');
+      if (input && active.sidebar) input.focus();
+      else if (active.key) switchTo('calendar:new~'+active.key);
+    }
+  });
+  document.addEventListener('sema:refresh', () => {
+    if (active && !active.node.querySelector('form[data-typing], dialog[open]')) active.update(true);
+  });
+})();

@@ -135,6 +135,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
 	s.registerWorkspace(mux)
+	s.registerTransfer(mux)
+	mux.HandleFunc("GET /api/pwa/calendar", s.handlePWACalendar)
+	mux.HandleFunc("POST /api/pwa/calendar", s.handlePWACalendar)
+	mux.HandleFunc("GET /api/pwa/calendar/file/{id}/{file}", s.handlePWACalendarFile)
+	mux.HandleFunc("GET /api/pwa/agenda", s.handlePWAAgenda)
+	mux.HandleFunc("PUT /api/pwa/agenda", s.handlePWAAgenda)
 	mux.HandleFunc("GET /api/ui", s.timedAPI("/api/ui", s.handleUI))
 	mux.HandleFunc("GET /api/desk/agenda", s.timedAPI("/api/desk/agenda", s.handleDeskAgenda))
 	mux.HandleFunc("PUT /api/desk/agenda", s.timedAPI("/api/desk/agenda", s.handleDeskAgenda))
@@ -219,6 +225,8 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 		opts := s.viewerOpts(r)
 		if !снимок && r.Header.Get("X-Sema-Layout") == "desk" && s.mayAdmin(r) {
 			opts = append(opts, deskLayout)
+		} else if r.URL.Query().Get("screen") == "settings" && !снимок {
+			opts = s.webViewerOpts(r)
 		}
 		doc, err = s.buildScreenForPhone(r.URL.Query().Get("screen"), r.URL.Query().Get("filter"), search, limit, false, снимок, opts...)
 		if err != nil {
@@ -259,6 +267,7 @@ type actionRequest struct {
 	// присланным клиентом адресом возврата OAuth воспользоваться нельзя.
 	origin    string // адрес Сёмы, с которого нажали: схема и хост
 	desk      bool   // нажали в Sema Desk: браузер вернётся во временную дверь
+	pwa       bool   // проставляется на сервере для действий из форм владельца
 	who       string // кто нажал (Identity.Who)
 	ctx       context.Context
 	mailFiles []store.MailDraftFile
@@ -505,7 +514,8 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	for _, opt := range opts {
 		opt(&viewer)
 	}
-	if viewer.desk {
+	viewer.pwa = viewer.pwa && !viewer.guest && !viewer.prefetch && !snapshot
+	if viewer.desk || viewer.pwa {
 		switch {
 		case initial:
 			screen = "inbox"
@@ -636,6 +646,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		offline:    viewer.prefetch,
 		desk:       viewer.desk,
 		deskLive:   viewer.desk && !viewer.guest && !viewer.prefetch && !snapshot,
+		pwaLive:    viewer.pwa,
 		Screens: []Screen{
 			// три группы по вопросу «зачем я сюда захожу»: что ждёт
 			// сегодня, что Сёма делает сам, и настройки за чертой.
@@ -704,13 +715,16 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		doc.Screens = append(doc.Screens, Screen{ID: sc.ID, Title: sc.Title, Icon: icon, Tint: "grey", Group: "Своё"})
 	}
 
-	if doc.deskLive {
+	if doc.deskLive || doc.pwaLive {
 		if target := deskMemoryRedirect(screenName); target != screenName {
 			screenName, screen = target, target
 		}
 	}
-	if viewer.desk {
+	if viewer.desk || viewer.pwa {
 		doc.Screens = deskMenu(doc.Screens)
+		if viewer.pwa {
+			doc.Screens = append(doc.Screens, Screen{ID: "agenda", Title: "Все пространства", Icon: "square.grid.2x2", Words: "общий календарь задачи повестка"})
+		}
 		if doc.deskLive {
 			s.deskFolderMenu(doc, screenName)
 		}
@@ -740,8 +754,8 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 	var err error
 	chatBack, chatNeedsModel := "ask", false
-	independent := viewer.desk && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
-		isPersonalScreen(screenName) || deskMemoryScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
+	independent := screenName == "agenda" || isPersonalScreen(screenName) || (viewer.desk || viewer.pwa) && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
+		deskMemoryScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
 	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) && !independent {
 		local := false
 		if chatScreen && screenName != "ask" && !viewer.guest && !snapshot && !viewer.prefetch && chatsErr == nil {
@@ -766,7 +780,12 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		}
 	}
 	switch {
-	case viewer.desk && (screenName == "inbox" || strings.HasPrefix(screenName, deskLetters)):
+	case screenName == "agenda":
+		if !doc.pwaLive && !doc.deskLive {
+			return nil, fmt.Errorf("Общая повестка доступна только владельцу онлайн")
+		}
+		doc.Active, doc.Heading, doc.Layout = "agenda", "Все пространства", "read"
+	case (viewer.desk || viewer.pwa) && (screenName == "inbox" || strings.HasPrefix(screenName, deskLetters)):
 		err = s.deskMail(doc, screenName, account, search, limit)
 	case doc.deskLive && screenName == deskFoldersPage:
 		// Группы ящиков собраны одновременно с меню.
@@ -792,7 +811,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		err = s.buildSenders(doc, filter, strings.TrimPrefix(strings.TrimPrefix(screenName, "senders"), "~"), search, отсев, limit)
 	case screenName == "health":
 		err = s.buildHealth(doc, filter, limit, highlight == hlSection(slowRequestsPart))
-		if viewer.desk {
+		if viewer.desk || viewer.pwa {
 			if err == nil {
 				s.deskHealth(doc, false)
 			}
@@ -842,7 +861,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	case deskMemoryScreen(screenName):
 		doc.Active = "memory"
 		err = s.buildMemoryScreen(doc, screenName, filter, limit)
-		if err == nil && doc.deskLive {
+		if err == nil && (doc.deskLive || doc.pwaLive) {
 			projects, e := st.PersonalProjects()
 			if e != nil {
 				return nil, e
@@ -860,13 +879,13 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			err = s.wikiView(doc, screenName, search)
 		} else {
 			err = s.personalPage(doc, screenName)
-			if doc.deskLive {
+			if doc.deskLive || doc.pwaLive {
 				doc.Active = wikiScreen
 			}
 		}
 	case screenName == "tasks":
 		err = s.buildTasks(doc, limit)
-		if viewer.desk {
+		if viewer.desk || viewer.pwa {
 			doc.Active, doc.Heading = "tasks", "Задачи Сёмы"
 			doc.Subheading = "Задания, которые Сёма выполняет автоматически по расписанию."
 		}
@@ -938,14 +957,14 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		} else if baseScreen(screenName) == deskMemorySettings {
 			_, tab := splitSubtab(screenName)
 			err = s.buildDeskMemorySettings(doc, tab)
-		} else if viewer.desk && screenName == deskHealthSettings {
+		} else if (viewer.desk || viewer.pwa) && screenName == deskHealthSettings {
 			err = s.buildHealth(doc, "", limit, false)
 			if err == nil {
 				s.deskHealth(doc, true)
 			}
 		} else {
 			search, err = s.buildSettingsBody(doc, screenName, filter, search, limit)
-			if viewer.desk && screenName == settingsSystem && err == nil {
+			if (viewer.desk || viewer.pwa) && screenName == settingsSystem && err == nil {
 				doc.Components = append(doc.Components, Component{Type: "section", Title: "Диагностика", Children: []Component{{Type: "row", Subtitle: "Мониторинг и обслуживание", Caption: "Пороги, бюджеты, обновления и предупреждения", Actions: []Action{{Action: "$goto", Target: deskHealthSettings, Label: "Открыть"}}}}})
 			}
 		}

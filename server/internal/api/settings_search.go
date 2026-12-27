@@ -229,7 +229,7 @@ func (s *Server) searchBlocks(doc *Document, req string, limit int) []Component 
 		limit = defaultRows
 	}
 	sections := s.foundInSettings(doc.sections, req, doc.guest)
-	if doc.deskLive {
+	if doc.deskLive || doc.pwaLive {
 		rules := settingsSection{Screen: deskMemorySettings + "~guardrails", Title: "Память · Guardrails",
 			Why: "Маски секретов, лимиты, сроки хранения и разрешения модулей и агентов"}
 		sections = append(sections, s.foundInSettings([]settingsSection{rules}, req, false)...)

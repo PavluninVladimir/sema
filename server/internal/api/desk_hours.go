@@ -66,10 +66,13 @@ func (s *Server) deskHoursForm(doc *Document, value string) {
 			Submit: &Action{Action: "desk_save_hours", Label: "Сохранить", Target: back, Style: "primary"}}}
 }
 func (s *Server) deskSaveHours(req actionRequest) (string, error) {
-	if req.Action == "desk_save_colors" && req.desk {
+	if !req.desk && !browserCalendarAction(req) {
+		return "", errUnhandled
+	}
+	if req.Action == "desk_save_colors" {
 		return s.saveDeskColors(req)
 	}
-	if req.Action != "desk_save_hours" || !req.desk {
+	if req.Action != "desk_save_hours" {
 		return "", errUnhandled
 	}
 	span, err := workSpan(req.Params["hours_from"], req.Params["hours_to"])

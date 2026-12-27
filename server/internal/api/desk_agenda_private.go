@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -120,6 +121,10 @@ func (s *Server) handleDeskAgenda(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Только в приложении Desk", 403)
 		return
 	}
+	s.serveAgenda(w, r, false, identity)
+}
+
+func (s *Server) serveAgenda(w http.ResponseWriter, r *http.Request, shared bool, identity auth.Identity) {
 	st := s.eng.Store()
 	calendars, err := s.agendaCalendars()
 	if err != nil {
@@ -189,6 +194,10 @@ func (s *Server) handleDeskAgenda(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, current, err := st.AgendaSettings(); err != nil || current != rev {
 		http.Error(w, "Разрешения изменились", 409)
+		return
+	}
+	if shared {
+		pwaAgendaShare(w, d, identity)
 		return
 	}
 	writeJSON(w, d)

@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/htmlsafe"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 	"strconv"
@@ -137,7 +138,9 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	}
 	body := bodies[m.ID]
 	entry := mail.FolderMessage{Body: mail.RichBody{Text: body.Text, HTML: body.HTML}}
-	s.archivedDeskPictures(m.ID, &entry)
+	if !doc.pwaLive {
+		s.archivedDeskPictures(m.ID, &entry)
+	}
 	entry.Body.ShowCalendarReply(calendarText)
 	subject := strings.TrimSpace(m.Subject)
 	if subject == "" {
@@ -151,6 +154,29 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	}
 	actions = append(actions, calendarLink("calendar:from-mail~"+id, "В календарь"))
 	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions})
+	if doc.pwaLive {
+		// В HTML тело письма открывается существующей изолированной рамкой.
+		text := entry.Body.Text
+		if strings.TrimSpace(text) == "" {
+			text = mail.DisplayText(m.Snippet)
+		}
+		if strings.TrimSpace(text) == "" {
+			text = "Текст не загружен. Откройте письмо в папке на сервере."
+		}
+		letter := Component{Type: "row", ID: "thr-" + id, Detail: text, Expanded: true, Expandable: true}
+		if strings.TrimSpace(entry.Body.HTML) != "" {
+			letter.Frame = messageBodyAddr(m.ID, false)
+			letter.FrameImages = htmlsafe.Clean(entry.Body.HTML, false).Images
+			if t, ok := s.eng.MessageTranslation(m.ID); ok && strings.TrimSpace(t.HTML) != "" {
+				letter.FrameTranslated = "на «" + t.Lang + "»"
+			}
+		}
+		doc.Components = append(doc.Components, Component{Type: "section", ID: "тело-письма", Children: []Component{letter}})
+		if files := s.messageAttachments(m.ID); len(files) > 0 {
+			doc.Components = append(doc.Components, Component{Type: "section", Title: "Вложения · " + strconv.Itoa(len(files)), Children: files})
+		}
+		return nil
+	}
 	s.deskLetterContent(doc, screen, entry, m.Snippet, "Текст не загружен. Откройте письмо в папке на сервере.", false)
 	if files := s.messageAttachments(m.ID); len(files) > 0 {
 		addDeskFiles(doc, files, entry.Parts)

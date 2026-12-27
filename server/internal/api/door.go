@@ -31,6 +31,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	urlpath "path"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,7 +181,8 @@ func (s *Server) doorLink(path string) (string, error) {
 		strings.Contains(path, `\`) || u.Host != "" || u.Scheme != "" {
 		return "", errors.New("дверь для браузера ведёт только на путь Сёмы, например /api/calendar/google/authorize")
 	}
-	if strings.HasPrefix(u.Path, doorEnter) || u.Path == deskDoorPath || u.Path == "/" {
+	if strings.HasPrefix(u.Path, doorEnter) || u.Path == deskDoorPath || u.Path == "/" ||
+		strings.HasPrefix(urlpath.Clean(u.Path)+"/", "/api/desk/transfer/") {
 		return "", errors.New("через дверь этот путь не открывается")
 	}
 	d := &s.door
@@ -237,6 +239,9 @@ func (s *Server) doorHandler() http.Handler {
 		d := &s.door
 		p := r.URL.Path
 		switch {
+		case strings.HasPrefix(urlpath.Clean(p)+"/", "/api/desk/transfer/"):
+			http.Error(w, "Перенос доступен только в приложении Desk", http.StatusForbidden)
+			return
 		case strings.HasPrefix(p, doorEnter):
 			s.doorEnter(w, r, strings.TrimPrefix(p, doorEnter))
 			return

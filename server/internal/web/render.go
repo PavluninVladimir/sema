@@ -116,6 +116,9 @@ type Screen struct {
 }
 
 type Item struct {
+	Preview   string
+	DayLabel  string
+	Query     string
 	Pinned    bool // блок «ждут вас» над меню, а не строка в списке
 	Addr      string
 	Name      string
@@ -477,7 +480,11 @@ var tmpl = template.Must(template.New("screen").Funcs(template.FuncMap{
 	"moreFields":     moreFields,
 	"formGroups":     formGroups,
 	"moreWord":       moreWord,
-}).Parse(markupTemplate))
+	"deskNav":        deskShellNavigation,
+	"deskKind":       deskContentKind,
+	"deskAddress":    deskAddressIn,
+	"deskRailIcon":   deskRailIcon,
+}).Parse(markupTemplate + deskShellTemplate))
 
 // has — есть ли строка в списке. Нужен шаблону, чтобы понять, отключён ли
 // вариант сегментного переключателя.

@@ -46,6 +46,12 @@ html, body { background: #FBFAF7; }
    заголовки — те же, что поставил бы сам клиент (screenFromHash, phone). */
 (function () {
   try {
+    var theme = localStorage.getItem('sema.desk.theme') || 'system';
+    if (!['system', 'light', 'dark', 'night'].includes(theme)) theme = 'system';
+    var shade = theme === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
+    document.documentElement.dataset.deskTheme = shade;
+  } catch (e) {}
+  try {
     var screen = new URLSearchParams(location.hash.replace(/^#/, '')).get('screen') || '';
     var url = screen ? '/ui?screen=' + encodeURIComponent(screen) : '/ui';
     var headers = { 'HX-Request': 'true', 'HX-Request-Type': 'partial' };
@@ -57,8 +63,16 @@ html, body { background: #FBFAF7; }
 </script>
 <link rel="stylesheet" href="/fonts.css?v=__СБОРКА__">
 <link rel="stylesheet" href="/style.css?v=__СБОРКА__">
+<link rel="stylesheet" href="/desk_shell.css?v=__СБОРКА__">
+<link rel="stylesheet" href="/calendar_parity.css?v=__СБОРКА__">
+<link rel="stylesheet" href="/agenda_parity.css?v=__СБОРКА__">
+<link rel="stylesheet" href="/content_parity.css?v=__СБОРКА__">
 <script src="/htmx.js?v=__СБОРКА__" defer></script>
 <script src="/app.js?v=__СБОРКА__" defer></script>
+<script src="/desk_shell.js?v=__СБОРКА__" defer></script>
+<script src="/calendar_parity.js?v=__СБОРКА__" defer></script>
+<script src="/agenda_parity.js?v=__СБОРКА__" defer></script>
+<script src="/content_parity.js?v=__СБОРКА__" defer></script>
 </head>
 <body>
 <!-- «К содержимому» — первая остановка Tab: без неё до экрана было 37
@@ -74,31 +88,38 @@ html, body { background: #FBFAF7; }
   <div id="splash-status"><span class="wait">Подключаюсь к Сёме…</span><span class="slow">Связь медленная, жду ответа</span><span class="said"></span></div>
 </div>
   <template id="centre-template">
-    <dialog class="centre" aria-labelledby="centre-title">
-      <header>
+    <aside id="desk-settings" class="desk-settings" aria-labelledby="centre-title" hidden>
+      <header class="desk-settings-top">
         <h2 id="centre-title">Настройки</h2>
+        <form data-centre-search>
+          <input type="search" aria-label="Поиск по настройкам" placeholder="Поиск по настройкам" autocomplete="off">
+          <button type="submit" class="action">Найти</button>
+        </form>
+        <button type="button" class="action" data-centre-back hidden>К разделам</button>
         <button type="button" class="action" data-centre-close>Закрыть</button>
       </header>
-      <div class="centre-scroll">
-        <p class="centre-server"><strong data-centre-host></strong><span data-centre-owner-label></span></p>
-        <details class="centre-profile">
-          <summary>Пространства и профили</summary>
-          <p>Параметры ниже относятся к этому экземпляру Сёмы. В другое окно пропуск не передаётся.</p>
-          <form data-centre-address>
-            <label>Адрес другого сервера<input type="url" required autocomplete="off" placeholder="https://sema.example.org" dir="ltr"></label>
-            <button type="submit" class="action">Проверить адрес</button>
-            <div role="status" data-centre-address-result></div>
-          </form>
-          <a data-centre-connect target="_blank" rel="noopener noreferrer">Проверить мой доступ на этом сервере ↗</a>
-        </details>
-        <label class="centre-search">Поиск по настройкам
-          <input type="search" placeholder="Например, уведомления" autocomplete="off" autofocus>
-        </label>
-        <p role="status" data-centre-state></p>
-        <button type="button" hidden class="action" data-centre-retry>Повторить</button>
-        <nav aria-label="Разделы настроек" data-centre-list></nav>
+      <div class="desk-settings-scroll">
+        <div class="desk-settings-catalog">
+          <details class="centre-profile">
+            <summary>Пространства и профили</summary>
+            <p><strong data-centre-host></strong><span data-centre-owner-label></span></p>
+            <p>Параметры относятся к этому экземпляру Сёмы. Для другого сервера проверьте доступ отдельно.</p>
+            <form data-centre-address>
+              <label>Адрес другого сервера<input type="url" required autocomplete="off" placeholder="https://sema.example.org" dir="ltr"></label>
+              <button type="submit" class="action">Проверить адрес</button>
+              <div role="status" data-centre-address-result></div>
+            </form>
+            <a href="/workspace.html" target="_blank" rel="noopener noreferrer">Проверить мой доступ на этом сервере ↗</a>
+          </details>
+          <nav aria-label="Разделы настроек" data-centre-list></nav>
+        </div>
+        <div data-centre-document hidden></div>
       </div>
-    </dialog>
+      <div class="desk-settings-foot">
+        <button type="button" hidden class="action" data-centre-retry>Повторить</button>
+        <p class="desk-settings-status" role="status" data-centre-state></p>
+      </div>
+    </aside>
   </template>
 <div id="window"></div>
 </body>

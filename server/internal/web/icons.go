@@ -7,7 +7,12 @@ package web
 // текста. Значка нет в наборе — пункт остаётся без значка: пустой кружок
 // вместо смысла хуже, чем ничего.
 
-import "html/template"
+import (
+	"html/template"
+	"maps"
+	"slices"
+	"strings"
+)
 
 // iconPaths — путь внутри viewBox="0 0 16 16". Имена те же, что шлёт сервер.
 var iconPaths = map[string]string{
@@ -77,19 +82,31 @@ var iconPaths = map[string]string{
 	"wrench.and.screwdriver":   `<path d="M2.5 4.2a2.6 2.6 0 0 0 3.4 3.4l6 6 1.6-1.6-6-6A2.6 2.6 0 0 0 4.1 2.6z"/><path d="M11.5 2.5l2 2-2.5 2.5-2-2z"/>`,
 }
 
-// Icon — svg по имени SF Symbol; пустая строка, если такого нет.
-func Icon(name, class string) template.HTML {
-	d, ok := iconPaths[name]
-	if !ok || name == "" {
-		return ""
+const iconSpriteName = "icon-interface.svg"
+
+var iconSprite = func() []byte {
+	var out strings.Builder
+	out.WriteString(`<svg xmlns="http://www.w3.org/2000/svg">`)
+	for _, name := range slices.Sorted(maps.Keys(iconPaths)) {
+		out.WriteString(`<symbol id="` + name + `" viewBox="0 0 16 16">` + iconPaths[name] + `</symbol>`)
 	}
 	// В нижней навигации у календаря лёгкая рамка без сетки дней.
+	out.WriteString(`<symbol id="calendar-tab" viewBox="0 0 16 16"><g stroke-width="1.2"><rect x="2.667" y="3.333" width="10.666" height="10" rx="1.333"/><path d="M5.333 2v2.667M10.667 2v2.667M2.667 6.667h10.666"/></g></symbol>`)
+	out.WriteString(`</svg>`)
+	return []byte(out.String())
+}()
+
+// Icon — ссылка на общий значок оболочки по имени SF Symbol.
+func Icon(name, class string) template.HTML {
+	if !HasIcon(name) {
+		return ""
+	}
 	if name == "calendar" && class == "tab-icon" {
-		d = `<g stroke-width="1.2"><rect x="2.667" y="3.333" width="10.666" height="10" rx="1.333"/><path d="M5.333 2v2.667M10.667 2v2.667M2.667 6.667h10.666"/></g>`
+		name = "calendar-tab"
 	}
 	return template.HTML(`<svg class="` + template.HTMLEscapeString(class) +
-		`" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" ` +
-		`stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` + d + `</svg>`)
+		` ui-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="/` + iconSpriteName +
+		`?v=` + build + `#` + name + `"/></svg>`)
 }
 
 // HasIcon — знает ли набор такое имя. Нужно шаблону: у пункта без

@@ -118,7 +118,7 @@ func (m *deskCache[T]) expireAccount(name string) {
 }
 
 func (s *Server) deskRefresh(req actionRequest) (string, error) {
-	if !req.desk {
+	if !req.desk && (!browserCalendarAction(req) || !allowPWACalendarAction(req.Action)) {
 		return "", errUnhandled
 	}
 	switch req.Action {

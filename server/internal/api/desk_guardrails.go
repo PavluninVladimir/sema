@@ -22,8 +22,8 @@ func deskMemoryRedirect(screen string) string {
 }
 
 func (s *Server) buildDeskMemorySettings(doc *Document, tab string) error {
-	if !doc.deskLive {
-		return fmt.Errorf("Настройки памяти доступны владельцу в Desk")
+	if !doc.deskLive && !doc.pwaLive {
+		return fmt.Errorf("Настройки памяти доступны владельцу онлайн")
 	}
 	doc.Heading, doc.Layout = "Память", "wide"
 	selected := tab

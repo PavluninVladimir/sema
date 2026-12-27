@@ -7,6 +7,7 @@ const markupTemplate = `
 <aside id="menu" aria-label="Разделы"
   hx-get="/ui?screen={{.Addr | urlquery}}" hx-select="#menu" hx-target="#menu" hx-swap="outerHTML" hx-trigger="sema:menu"
   data-waiting="{{.Waiting}}">
+  {{template "desk-navigation" (deskNav .)}}
   <!-- ручка и шапка видны только на телефоне: там меню приезжает снизу
        шторкой, и ей нужно за что тянуть и чем представиться -->
   <div class="grabber" aria-hidden="true"><span></span></div>
@@ -27,6 +28,7 @@ const markupTemplate = `
     </button>
   </div>
   <div class="menu-nothing" hidden>Ничего не нашлось. Ищется по названию раздела и по словам, которыми его обычно называют.</div>
+  <div class="phone-theme">{{template "desk-theme" .}}</div>
   {{range .Items}}{{if .Pinned}}
   <button class="pinned {{.Level}}" hx-get="/ui?screen={{.Addr}}" hx-target="#window" hx-swap="innerHTML">
     {{if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
@@ -55,7 +57,7 @@ const markupTemplate = `
 <main id="middle">
 {{if or .Panel .PanelTitle}}
 {{$sections := eq .PanelKind "sections"}}
-<div id="panel"{{if .PanelKind}} class="{{.PanelKind}}"{{end}}{{if $sections}} role="navigation" aria-label="Группы настроек"{{end}}>
+<div id="panel"{{if .PanelKind}} class="{{.PanelKind}}"{{end}}{{if ne .PanelKind "mail"}} data-desk-collapsible{{end}}{{if $sections}} role="navigation" aria-label="Группы настроек"{{end}}>
   {{$sectionTools := and $sections .Search}}
   {{if $sectionTools}}<div class="section-tools">{{end}}
   <div class="panel-header">
@@ -76,6 +78,7 @@ const markupTemplate = `
   {{end}}
   {{$panelGroup := ""}}
   {{range .Panel}}
+    {{if .DayLabel}}<div class="letter-day" role="heading" aria-level="2">{{.DayLabel}}</div>{{end}}
     {{if eq .Kind "heading"}}<div class="panel-heading" role="heading" aria-level="2">{{.Name}}</div>{{else}}
     {{if and .Group (ne .Group $panelGroup)}}<button type="button" class="group expanded" data-group="{{if .InGroup}}{{.InGroup}}{{else}}{{.Group}}{{end}}"
       aria-expanded="true" data-act="panel-group"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg>{{.Group}}</button>{{$panelGroup = .Group}}{{end}}
@@ -87,12 +90,13 @@ const markupTemplate = `
               aria-expanded="{{if .Open}}true{{else}}false{{end}}" aria-label="Свернуть «{{.Name}}»"
               data-act="container" data-addr="{{.Addr}}"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg></button>{{end}}
       <button class="item {{if .Selected}}selected{{end}}"{{if .Selected}} aria-current="page"{{end}}
-              hx-get="/ui?screen={{.Addr}}" hx-target="#window" hx-swap="innerHTML">
+              hx-get="/ui?screen={{.Addr}}{{if .Query}}&amp;search={{.Query}}{{end}}" hx-target="#window" hx-swap="innerHTML">
+        {{if eq .Kind "letter"}}<span class="letter-avatar" aria-hidden="true">{{firstLetter .Name}}</span>{{end}}
         {{if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
         {{if and .Level (not $sections)}}<span class="dot" style="background:var(--{{.Level}})"></span>{{end}}
         {{if eq .Kind "thread"}}<svg class="thread-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 3.5h9v6H5l-3 2.5z"></path><path d="M11 6.5h3v6l-2-1.5H7"></path></svg>{{end}}
         <span class="body"><span class="title">{{.Name}}</span>
-        {{if .Small}}<span class="caption">{{.Small}}</span>{{end}}</span>
+        {{if .Small}}<span class="caption">{{.Small}}</span>{{end}}{{if .Preview}}<span class="letter-preview">{{.Preview}}</span>{{end}}</span>
         {{if .Count}}<span class="counter{{if and $sections .Level}} {{.Level}}{{end}}">{{.Count}}</span>{{else if and .Level $sections}}<span class="mark {{.Level}}" role="img" aria-label="есть замечания"></span>{{end}}
       </button>
       {{with .Delete}}
@@ -113,7 +117,8 @@ const markupTemplate = `
      Список собирается клиентом в тот миг, когда его открыли. */}}
 <script id="option-sets" type="application/json">{{optionSets .OptionSets}}</script>
 {{end}}
-<section id="screen" class="screen"
+{{$contentKind := deskKind .}}
+<section id="screen" class="screen" data-content-parity="{{$contentKind}}"{{if deskAddress .Addr "tasks:personal"}} data-personal-parity{{end}}
   data-screen="{{.Addr}}" data-limit="{{.Limit}}" data-filter="{{.Filter}}"
   data-poll="{{.PollSec}}" data-poll-wired="{{.PollSecWired}}"
   data-prefetch="{{.Prefetch}}" data-prefetch-ms="{{.PrefetchMs}}"
@@ -206,10 +211,12 @@ const markupTemplate = `
     {{if and .Search (ne .PanelKind "sections")}}
     <label class="search-box">
       {{icon "magnifyingglass" "search-icon"}}
-      <input class="search" id="search" type="search" name="search" placeholder="{{if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}" aria-label="{{if .SearchHint}}{{.SearchHint}}{{else}}Поиск по экрану{{end}}" value="{{.SearchQuery}}"
+      <input class="search" id="search" type="search" name="search" placeholder="{{if eq $contentKind "files"}}Поиск по файлам{{else if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}" aria-label="{{if eq $contentKind "files"}}Поиск по файлам{{else if .SearchHint}}{{.SearchHint}}{{else}}Поиск по экрану{{end}}" value="{{.SearchQuery}}"
              hx-get="/ui?screen={{.Addr}}{{if .Filter}}&filter={{.Filter}}{{end}}" hx-target="#window" hx-swap="innerHTML"
-             hx-trigger="input changed delay:350ms, search">
+             hx-trigger="{{if or (eq $contentKind "wiki") (eq $contentKind "files")}}content-find{{else}}input changed delay:350ms, search{{end}}">
     </label>
+    {{if or (eq $contentKind "wiki") (eq $contentKind "files")}}<button class="action" type="button" data-content-find>Найти</button>
+    {{if or .SearchQuery (eq $contentKind "files")}}<button class="action" type="button" data-content-clear aria-label="Очистить поиск">×</button>{{end}}{{end}}
     {{end}}
     {{if .Filters}}
     <div class="segments" role="tablist">
@@ -256,6 +263,8 @@ const markupTemplate = `
   </div>
   {{end}}
 
+  {{if eq $contentKind "calendar"}}<div class="calendar-parity" data-calendar-parity data-screen="{{.Addr}}"></div>{{end}}
+  {{if eq $contentKind "agenda"}}<div class="agenda-parity" data-agenda-parity data-screen="{{.Addr}}"></div>{{end}}
   <div class="feed" id="feed"{{if .Composer}} role="log" aria-live="polite" aria-relevant="additions" aria-label="Переписка"{{end}}>
     {{with .Inbox}}
     <div class="inbox-layout">
@@ -284,6 +293,9 @@ const markupTemplate = `
     {{else}}
     <div class="column {{if eq .Width "read"}}read{{end}}">
       {{range .Blocks}}{{template "block" .}}{{end}}
+      {{if and (not .Blocks) (not .Wizard) (not .Composer) (ne $contentKind "calendar") (ne $contentKind "agenda")}}
+        <p class="desk-empty">Здесь пока пусто.</p>
+      {{end}}
     </div>
     {{end}}
   </div>
@@ -321,6 +333,7 @@ const markupTemplate = `
   </div>
   {{end}}
 </section>
+{{if or (eq $contentKind "mail") (eq $contentKind "wiki")}}<aside data-content-sidecar hidden></aside>{{end}}
 </main>
 
 <!-- нижняя полоса вкладок: на телефоне это оболочка, на широком экране
@@ -348,10 +361,10 @@ const markupTemplate = `
 {{end}}
 
 {{define "centre-launch"}}
-    {{range .Items}}{{if eq .Addr "settings"}}
-    <button class="centre-launch icon-action" type="button" aria-label="Настройки" aria-haspopup="dialog"
+    {{with (deskNav .).Settings}}
+    <button class="centre-launch icon-action" type="button" aria-label="Настройки" aria-controls="desk-settings" aria-expanded="false"
       title="Настройки" data-centre-owner="{{$.Owner}}" data-centre-open>{{icon "gearshape" "icon-18"}}</button>
-    {{break}}{{end}}{{end}}
+    {{end}}
 {{end}}
 
 {{/* Ссылка перехода строки. Приставка адреса стоит в самом шаблоне, а
@@ -417,7 +430,7 @@ const markupTemplate = `
   {{if eq .Kind "черта"}}<hr class="divider">{{end}}
   {{/* «callout» — подсвеченное пояснение над настройками: жирное начало
        (Component.Title) и обычный текст следом */}}
-  {{if eq .Kind "текст"}}{{if eq .Style "callout"}}<div class="callout">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Text}}</div>{{else}}<div class="{{if eq .Style "secondary"}}caption{{else if eq .Style "day"}}feed-day{{else if eq .Style "error"}}error{{else}}paragraph{{end}}">{{.Text}}</div>{{end}}{{end}}
+  {{if eq .Kind "текст"}}{{if eq .Style "callout"}}<div class="callout">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Text}}</div>{{else}}<div class="{{if eq .Style "secondary"}}caption{{else if eq .Style "day"}}feed-day{{else if eq .Style "error"}}error{{else if eq .Style "mail-empty"}}letter-empty{{else if eq .Style "wiki-body"}}wiki-body{{else}}paragraph{{end}}">{{.Text}}</div>{{end}}{{end}}
 
   {{if eq .Kind "граф"}}
   {{template "graph" .Graph}}
@@ -1098,22 +1111,22 @@ const markupTemplate = `
 
 {{define "field-control"}}
       {{if eq .Kind "segments"}}
-        {{$fieldName := .Name}}{{$val := .Value}}
+        {{$fieldName := .Name}}{{$val := .Value}}{{$labels := .OptionLabels}}
         <div class="segments field-segments" role="radiogroup" aria-label="{{.Label}}">
           {{$tones := .Tones}}
           {{$off := .Disabled}}
           {{range $i, $opt := .Options}}
           <label class="segment{{if eq $opt $val}} selected{{end}}{{with at $tones $i}} tone-{{.}}{{end}}{{if and (has $off $opt) (ne $opt $val)}} disabled{{end}}">
-            <input type="radio" name="{{$fieldName}}" value="{{$opt}}" {{if eq $opt $val}}checked{{end}}{{if and (has $off $opt) (ne $opt $val)}} disabled{{end}}>{{$opt}}
+            <input type="radio" name="{{$fieldName}}" value="{{$opt}}" {{if eq $opt $val}}checked{{end}}{{if and (has $off $opt) (ne $opt $val)}} disabled{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}
           </label>
           {{end}}
         </div>
       {{else if eq .Kind "chips"}}
-        {{$fieldName := .Name}}{{$val := .Value}}
+        {{$fieldName := .Name}}{{$val := .Value}}{{$labels := .OptionLabels}}
         <div class="field-chips">
-          {{range .Options}}
-          <label class="chip-choice{{if eq . $val}} selected{{end}}">
-            <input type="radio" name="{{$fieldName}}" value="{{.}}" {{if eq . $val}}checked{{end}}>{{.}}
+          {{range $i, $opt := .Options}}
+          <label class="chip-choice{{if eq $opt $val}} selected{{end}}">
+            <input type="radio" name="{{$fieldName}}" value="{{$opt}}" {{if eq $opt $val}}checked{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}
           </label>
           {{end}}
         </div>
@@ -1121,11 +1134,11 @@ const markupTemplate = `
         {{/* несколько вариантов чипами: у каждого свой флажок «имя.вариант» —
              несколько одноимённых полей форма превращает в одно значение, а
              снятый флажок браузер не шлёт вовсе, и его список идёт в toggles */}}
-        {{$fieldName := .Name}}{{$val := .Value}}
+        {{$fieldName := .Name}}{{$val := .Value}}{{$labels := .OptionLabels}}
         <div class="field-chips" role="group" aria-label="{{.Label}}">
-          {{range .Options}}
-          <label class="chip-choice{{if chosen $val .}} selected{{end}}">
-            <input type="checkbox" name="{{$fieldName}}.{{.}}" value="true" {{if chosen $val .}}checked{{end}}>{{.}}
+          {{range $i, $opt := .Options}}
+          <label class="chip-choice{{if chosen $val $opt}} selected{{end}}">
+            <input type="checkbox" name="{{$fieldName}}.{{$opt}}" value="true" {{if chosen $val $opt}}checked{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}
           </label>
           {{end}}
         </div>

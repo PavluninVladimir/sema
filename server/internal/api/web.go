@@ -29,6 +29,15 @@ import (
 // заголовком: экран, а не стиль, решает, что показать в «Чатах».
 func phoneUA(r *http.Request) bool { return r.Header.Get("X-Sema-Phone") == "1" }
 
+func (s *Server) webViewerOpts(r *http.Request) []screenOpt {
+	opts := s.viewerOpts(r)
+	kind := s.auth.Identify(r).Kind
+	if (kind == "session" || kind == "local") && !crossSite(r) {
+		opts = append(opts, func(o *screenOptions) { o.pwa = true })
+	}
+	return opts
+}
+
 func (s *Server) handleWebUI(w http.ResponseWriter, r *http.Request) {
 	if !s.allowScreen(w, r, r.URL.Query().Get("screen")) {
 		return
@@ -52,7 +61,7 @@ func (s *Server) handleWebUI(w http.ResponseWriter, r *http.Request) {
 	// параметром: клиент просит её вторым заходом, когда прошлый ответ
 	// сказал Document.SnapshotDiffers (группа 2а offline-snapshot)
 	снимок := r.URL.Query().Get("snapshot") == "1"
-	opts := s.viewerOpts(r)
+	opts := s.webViewerOpts(r)
 	// подогрев при наведении (perf-pass 7): только разрешённые экраны и
 	// без всего, что ходит наружу, — наведение не намерение человека.
 	// Экрану без сети показать нечего — 204, и нажатие откроет его как
@@ -179,6 +188,12 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	if !s.allowAction(w, r, req) {
 		return
 	}
+	if req.Action == "desk_wiki_save" || req.Action == "personal_project" {
+		if !s.pwaOwner(w, r) {
+			return
+		}
+		req.pwa = true
+	}
 
 	// Контрольный замер хранится в проверяемой записи, а не как новая задержка «Здоровья».
 	if req.Action != "slow_request_recheck" {
@@ -235,7 +250,7 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter, search, limit := keepListContext(r, redirect, req.Screen, req.Filter, search)
-	doc, err := s.buildScreenForPhone(redirect, filter, search, limit, phoneUA(r), false, s.viewerOpts(r)...)
+	doc, err := s.buildScreenForPhone(redirect, filter, search, limit, phoneUA(r), false, s.webViewerOpts(r)...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -309,7 +324,7 @@ func replyJSON(w http.ResponseWriter, err error) {
 // страницей с текстом ошибки.
 func (s *Server) webError(w http.ResponseWriter, r *http.Request, req actionRequest, err error) {
 	filter, search, limit := keepListContext(r, req.Screen, req.Screen, req.Filter, "")
-	doc, berr := s.buildScreenForPhone(req.Screen, filter, search, limit, phoneUA(r), false, s.viewerOpts(r)...)
+	doc, berr := s.buildScreenForPhone(req.Screen, filter, search, limit, phoneUA(r), false, s.webViewerOpts(r)...)
 	if berr != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -317,6 +332,7 @@ func (s *Server) webError(w http.ResponseWriter, r *http.Request, req actionRequ
 	if (req.Action == "assign_managed" || req.Action == "assign_managed_resume" || req.Action == "assign_reply") && !errors.Is(err, engine.ErrManagedSecret) {
 		restoreManagedForm(doc.Components, req)
 	}
+	restorePersonalPWAForm(doc, req)
 	doc.Components = append([]Component{{Type: "text", Style: "error", Text: err.Error()}}, doc.Components...)
 	doc.OwnDevice = s.ownDevice(r)
 	s.writeWeb(w, r, doc, search, limit)
@@ -331,12 +347,20 @@ func (s *Server) writeWeb(w http.ResponseWriter, r *http.Request, doc *Document,
 	if limit <= 0 {
 		limit = defaultRows
 	}
+	s.pwaPersonalView(doc)
 	э := toScreen(doc)
 	э.Limit = limit
 	if doc.rows > 0 {
 		э.Limit = doc.rows // показанная порция — её и удвоит «Показать ещё»
 	}
 	э.SearchQuery = search
+	if doc.PanelKind == "mail" && search != "" {
+		for i := range э.Panel {
+			if э.Panel[i].Kind == "letter" || э.Panel[i].Kind == "page" {
+				э.Panel[i].Query = search
+			}
+		}
+	}
 	ls := s.eng.LiveSettings()
 	э.PollSec, э.PollSecWired = ls.PollS, ls.PollLiveS
 	э.Prefetch, э.PrefetchMs = strings.Join(prefetchPrefixes, " "), s.eng.PrefetchMs()
@@ -448,10 +472,18 @@ func toScreen(d *Document) web.Screen {
 		э.TabBar = append(э.TabBar, web.Item{Addr: в.ID, Name: в.Title, Icon: icon,
 			Count: счёт, Level: level, Selected: в.ID == d.Active || insidePath(в, d.Screen)})
 	}
+	lastDay := ""
 	for _, п := range d.Panel {
 		пункт := web.Item{Addr: п.ID, Name: п.Title, Icon: п.Icon, Small: п.Subtitle, Level: п.Level,
 			Count: п.Meta, Group: п.Group, Selected: п.ID == d.ActivePanel, Nested: п.Nested,
 			Depth: п.Depth, Kind: п.Kind, Open: п.Open, Inside: п.Under, InGroup: п.InGroup}
+		if п.Kind == "letter" {
+			пункт.Preview = п.Preview
+			пункт.Group = ""
+			if п.DayLabel != lastDay {
+				пункт.DayLabel, lastDay = п.DayLabel, п.DayLabel
+			}
+		}
 		if п.Delete != nil {
 			к := toButton(*п.Delete)
 			пункт.Delete = &к
@@ -968,7 +1000,7 @@ func toBlock(к Component) web.Block {
 			// в карточке дела и в цепочке кликается не весь блок, а
 			// кнопка: без этого «Открыть скрипт» и «Ещё N писем»
 			// пропадали молча — действие было, а нажать нечего
-			if б.Kind == "карточка-дела" || б.Kind == "цепочка" {
+			if б.Kind == "кнопки" || б.Kind == "карточка-дела" || б.Kind == "цепочка" {
 				б.Buttons = append(б.Buttons, toButton(д))
 				continue
 			}
@@ -1152,7 +1184,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	doc, err := s.buildScreenForPhone(screen, "", "", 0, phoneUA(r), false, s.viewerOpts(r)...)
+	doc, err := s.buildScreenForPhone(screen, "", "", 0, phoneUA(r), false, s.webViewerOpts(r)...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
