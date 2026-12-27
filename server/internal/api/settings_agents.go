@@ -36,6 +36,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -89,6 +90,9 @@ type freshInvite struct {
 
 func (s *Server) buildAgents(doc *Document, screen, filter string, limit int) error {
 	a := parseAgentsAddr(screen)
+	if screen == exchangeScreen {
+		return s.buildExchange(doc)
+	}
 	if a.Name == "" && strings.HasPrefix(a.Tab, "federation-") {
 		return s.buildFederation(doc, strings.TrimPrefix(a.Tab, "federation-"))
 	}
@@ -434,8 +438,6 @@ func (s *Server) buildAgentsSection(doc *Document, tab string) error {
 	// где слушать агентов — «Тонкая настройка» (settings_rare.go): это заводят
 	// один раз, а не правят
 	where := s.eng.AgentListen()
-	add(Component{Type: "form", ID: "federation-switch", Tier: tierRare, Style: formRows, Title: "Другие Сёмы", Fields: []Field{s.settingField(engine.FederationEnabled.Key, "federation", "Обмен через агента", "Нужны два подтверждения и отдельные разрешения проектов.", "")}, Submit: &Action{Action: "set_federation", Label: "Сохранить"}})
-	add(Component{Type: "row", Title: "Другие Сёмы", Caption: "Связи, права, поручения и общая память", Actions: []Action{{Action: "$goto", Target: fedAddr("1"), Label: "Открыть"}}})
 	hint := "Например 0.0.0.0:8766; пусто — не принимать соединений из сети"
 	if where == "" {
 		hint += ". Сейчас не слушает: агенты подключаются только по петле"
@@ -446,14 +448,14 @@ func (s *Server) buildAgentsSection(doc *Document, tab string) error {
 		Fields: []Field{s.settingField("agents.listen", "listen", "Адрес", hint, "")},
 		Submit: &Action{Action: "set_agent_listen", Label: "Сохранить"}})
 
-	add(Component{Type: "form", ID: "development-enabled", Title: "Обмен через агента", Tier: tierRare, Style: formRows,
-		Fields: []Field{s.settingField(engine.DevelopmentEnabled.Key, "development_enabled", "Обмен заметками разработки", "Только для разрешённых проектов. При выключении сохраняются правила и останавливается обмен.", "")},
-		Submit: &Action{Action: "set_development_enabled", Label: "Сохранить"}})
-	exchange, err := s.developmentSection()
-	if err != nil {
-		return err
+	// До подключения совместимого агента переход доступен через тонкую настройку и поиск.
+	tier := tierRare
+	if s.eng.FederationOn() || s.eng.DevelopmentOn() || slices.ContainsFunc(agents, func(a *store.Agent) bool {
+		return (a.Role == "" || a.Role == engine.RoleResident) && slices.Contains(a.Can, "обмен")
+	}) {
+		tier = ""
 	}
-	add(exchange)
+	add(Component{Type: "row", Tier: tier, Title: "Обмен через агента", Caption: "Другие Сёмы и заметки разработки", Actions: []Action{{Action: "$goto", Target: exchangeScreen, Label: "Открыть"}}})
 
 	// когда говорить о пропаже — тоже «Тонкая настройка»: шлюз
 	// переподключается за секунду, и пуш на каждый обрыв будил зря
@@ -751,4 +753,29 @@ func sortedNames(agents []*store.Agent) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+const exchangeScreen = agentsScreen + "~exchange"
+
+func (s *Server) buildExchange(doc *Document) error {
+	doc.Heading = "Обмен через агента"
+	doc.Layout = "wide"
+	doc.ToolbarActions = []Action{{Action: "$goto", Target: agentsScreen, Label: "Агенты"}}
+	add := func(c Component) { doc.Components = append(doc.Components, c) }
+	add(Component{Type: "form", ID: "federation-switch", Style: formRows, Title: "Другие Сёмы", Fields: []Field{s.settingField(engine.FederationEnabled.Key, "federation", "Обмен через агента", "Нужны два подтверждения и отдельные разрешения проектов.", "")}, Submit: &Action{Action: "set_federation", Label: "Сохранить"}})
+	add(Component{Type: "row", Title: "Другие Сёмы", Caption: "Связи, права, поручения и общая память", Actions: []Action{{Action: "$goto", Target: fedAddr("1"), Label: "Открыть"}}})
+	add(Component{Type: "form", ID: "development-enabled", Title: "Обмен через агента", Style: formRows,
+		Fields: []Field{s.settingField(engine.DevelopmentEnabled.Key, "development_enabled", "Обмен заметками разработки", "Только для разрешённых проектов. При выключении сохраняются правила и останавливается обмен.", "")},
+		Submit: &Action{Action: "set_development_enabled", Label: "Сохранить"}})
+
+	if doc.offline {
+		doc.partial = true
+		return nil
+	}
+	exchange, err := s.developmentSection()
+	if err != nil {
+		return err
+	}
+	add(exchange)
+	return nil
 }

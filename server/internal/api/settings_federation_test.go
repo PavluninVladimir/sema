@@ -137,3 +137,57 @@ func TestFederationDisabledWebAndDesk(t *testing.T) {
 		t.Fatal("создана группа при выключенном обмене")
 	}
 }
+
+func TestFederationAgentCompatibility(t *testing.T) {
+	s, st := testServer(t)
+	check := func(want bool) {
+		t.Helper()
+		doc, err := s.buildScreen(agentsScreen, "", "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		has := func(cs []Component) bool {
+			for _, c := range cs {
+				for _, a := range c.Actions {
+					if a.Target == exchangeScreen {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		if has(doc.Components) != want || (!want && !has(rareBody(t, s, agentsScreen))) {
+			t.Fatal("нет перехода к обмену", want)
+		}
+		page, err := s.buildScreen(exchangeScreen, "", "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"federation", "development_enabled"} {
+			form := rareFormOf(page.Components, name)
+			if form == nil || form.Submit == nil {
+				t.Fatal(name)
+			}
+		}
+	}
+	a := &store.Agent{Name: "local", State: store.AgentOK, Can: []string{"память"}}
+	if err := st.SaveAgent(a); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	a.Can = append(a.Can, "обмен")
+	if err := st.SaveAgent(a); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	for _, key := range []string{"agents.federation", "agents.development_enabled"} {
+		if err := st.SetSetting(key, "true"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Can = nil
+	if err := st.SaveAgent(a); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}

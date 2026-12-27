@@ -24,7 +24,7 @@ func (s *Server) federationAction(req actionRequest) (dest string, err error) {
 		if !f.Enabled() {
 			f.Stop()
 		}
-		return agentsScreen, err
+		return stayOnAgents(req, agentsScreen), err
 	}
 	if !strings.HasPrefix(req.Action, "fed1_") {
 		return "", errUnhandled

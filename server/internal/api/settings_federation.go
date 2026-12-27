@@ -76,7 +76,7 @@ func (s *Server) buildFederation(doc *Document, tab string) error {
 	}
 	f := s.eng.Federation()
 	if !f.Enabled() {
-		row("Обмен выключен", "Откройте «Агенты → Тонкая настройка → Другие Сёмы». Локальная работа доступна.")
+		row("Обмен выключен", "Локальная работа доступна.", Action{Action: "$goto", Target: exchangeScreen, Label: "Обмен через агента"})
 		return nil
 	}
 	me, e := f.Identity()

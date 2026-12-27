@@ -784,6 +784,7 @@ func (s *Server) indexEntities(section string) []indexEntity {
 			out = append(out, indexEntity{Title: botTitle(bot), Caption: botCaption(bot), Addr: botScreenAddr(bot.ID)})
 		}
 	case agentsScreen:
+		out = append(out, indexEntity{Title: "Обмен через агента", Caption: "Другие Сёмы и заметки разработки", Addr: exchangeScreen, Walk: true})
 		agents, _ := st.Agents()
 		for _, a := range agents {
 			out = append(out, indexEntity{Title: a.Name, Caption: "агент",
