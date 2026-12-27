@@ -209,13 +209,33 @@ func (e *Engine) Ask(ctx context.Context, query string) (string, error) {
 		return "", fmt.Errorf("в вопросе есть закрытое, а эмбеддер чужой: " +
 			"пометьте его доверенным на «Инструментах» или поставьте свой")
 	}
-	closed := e.ClosedAccounts(e.ModelIsCloud(e.ActiveProvider()))
-	nn, err := e.nearestOpen(vec, e.AskTopK(), closed)
-	if err != nil {
+	primary := e.ActiveProvider()
+	answer, retry, err := e.askDefault(ctx, query, vec, primary)
+	if !retry || err == nil || ctx.Err() != nil {
+		return answer, err
+	}
+	spare := e.DefaultSpare()
+	if spare == roleNoneName || spare == primary {
 		return "", err
 	}
+	if err = e.budgetCheck(ctx); err != nil {
+		return "", err
+	}
+	answer, _, err = e.askDefault(ctx, query, vec, spare)
+	return answer, err
+}
+func (e *Engine) askDefault(ctx context.Context, query string, vec []float32, name string) (string, bool, error) {
+	cloud := e.ModelIsCloud(name)
+	if allow, _ := e.outsideCut(cloud, sentClass(query), ""); !allow {
+		return "", false, fmt.Errorf("запрос недоступен этой модели")
+	}
+	closed := e.ClosedAccounts(cloud)
+	nn, err := e.nearestOpen(vec, e.AskTopK(), closed)
+	if err != nil {
+		return "", false, err
+	}
 	if len(nn) == 0 {
-		return "В базе пока нет писем — нечего искать.", nil
+		return "В базе пока нет писем — нечего искать.", false, nil
 	}
 	ids := make([]int64, len(nn))
 	for i, n := range nn {
@@ -223,30 +243,34 @@ func (e *Engine) Ask(ctx context.Context, query string) (string, error) {
 	}
 	msgs, err := e.store.MessagesByIDs(ids)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	var b strings.Builder
 	for i, m := range msgs {
 		// по буквам, а не по байтам: русская выжимка иначе режется вдвое
 		// раньше срока, да ещё и посреди буквы
+		if allow, _ := e.outsideCut(cloud, e.ClassOfMessage(m), m.FromAddr); !allow {
+			continue
+		}
 		snippet := clip(m.Snippet, 500)
 		fmt.Fprintf(&b, "Email %d (%s):\nFrom: %s (%s)\nSubject: %s\n%s\n\n",
 			i+1, m.Date.Format("2006-01-02"), m.FromAddr, m.FromName, m.Subject, snippet)
 	}
 	// вложения (чеки, документы) — отдельным блоком контекста; личное
 	// облачной модели не отдаём
-	cloud := e.ModelIsCloud(e.ActiveProvider())
+
 	files, secret, sensitive := e.attContext(query, vec, 4, closed, cloud)
 	b.WriteString(files)
 	b.WriteString(cutNotice(secret, sensitive, nil))
 	b.WriteString(closedNotice(closed))
-	provider := e.provider(e.ActiveProvider())
+	provider := e.provider(name)
 	if provider == nil {
-		return "", fmt.Errorf("LLM-провайдер не настроен")
+		return "", false, fmt.Errorf("LLM-провайдер не настроен")
 	}
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	return provider.Complete(cctx, fmt.Sprintf(askPrompt, b.String(), query))
+	answer, err := provider.Complete(cctx, fmt.Sprintf(askPrompt, b.String(), query))
+	return answer, true, err
 }
 
 // mover — часть mail.Session, нужная RAG-решению (для тестов).

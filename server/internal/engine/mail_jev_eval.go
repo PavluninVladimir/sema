@@ -97,8 +97,8 @@ func (e *Engine) RunJevEvaluation(ctx context.Context, sample []JevSample) (JevE
 	defer e.jevBenchmarkRunning.Store(false)
 	policy := e.JevPolicy()
 	if policy.Mode != JevShadow || !policy.ThresholdsAgreed || policy.MaxP95MS <= 0 ||
-		policy.AttemptMicros <= 0 || e.ProviderKey(TypeSafeProvider) == "" {
-		return report, fmt.Errorf("для прогона нужны тень, ключ TypeSafe, бюджет и согласованные пороги")
+		policy.AttemptMicros <= 0 || !e.DecisionReady(policy) {
+		return report, fmt.Errorf("для прогона нужны тень, доступная модель, бюджет и согласованные пороги")
 	}
 
 	ids, err := validateJevSample(sample)

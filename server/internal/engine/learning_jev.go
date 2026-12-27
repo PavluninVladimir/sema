@@ -59,8 +59,8 @@ func (e *Engine) reviewLearningWithJev(ctx context.Context, d *store.SkillDraft)
 		return ""
 	}
 	policy := e.JevPolicy()
-	key := e.ProviderKey(TypeSafeProvider)
-	if key == "" || policy.AttemptMicros <= 0 || policy.DailyMicros < policy.AttemptMicros ||
+	key := e.decisionKey(policy)
+	if !e.DecisionReady(policy) || policy.AttemptMicros <= 0 || policy.DailyMicros < policy.AttemptMicros ||
 		policy.Parallel < 1 || policy.TimeoutMS < 50 || policy.TimeoutMS > 5000 {
 		return ""
 	}
@@ -69,12 +69,12 @@ func (e *Engine) reviewLearningWithJev(ctx context.Context, d *store.SkillDraft)
 	defer cancel()
 	start := time.Now()
 	deadline, _ := ctx.Deadline()
-	ref := "learn:" + store.DraftPrint(fmt.Sprintf("%d:%s:%s", d.Chat, learningReview.CriteriaVersion, policy.Model), d.Print)
+	ref := "learn:" + store.DraftPrint(fmt.Sprintf("%d:%s:%s", d.Chat, learningReview.CriteriaVersion, policy.Model+policy.Route), d.Print)
 	reserved := false
 	current := func() bool {
-		return !e.protectedProfile() && allowed(ctx) && e.JevPolicy() == policy && e.ProviderKey(TypeSafeProvider) == key
+		return !e.protectedProfile() && allowed(ctx) && e.JevPolicy() == policy && e.DecisionReady(policy) && e.decisionKey(policy) == key
 	}
-	result, sent, err := llm.ChooseTypeSafe(e.profileModelContext(ctx), e.jevTransport, key, policy.Model, learningReview, learningReviewInstruction,
+	result, sent, err := e.chooseDecision(e.profileModelContext(ctx), policy, key, learningReview, learningReviewInstruction,
 		map[string]string{"draft": clip(text, 3000), "experience": experience}, func() error {
 			if !current() {
 				return fmt.Errorf("оценка Jev отключена или передача запрещена")
@@ -112,18 +112,20 @@ func (e *Engine) reviewLearningWithJev(ctx context.Context, d *store.SkillDraft)
 	if err := e.store.FinishJevAttempt(ref, outcome, result.Confidence, time.Since(start), cost); err != nil {
 		log.Printf("развитие: не записалась оценка Jev: %v", err)
 	}
-	usage := result.Usage
-	usage.Cost, usage.Currency, usage.CostEstimated = float64(cost)/1e6, "USD", true
-	llm.Report(llm.WithClass(ctx, store.ClassPlain), TypeSafeProvider+" · "+policy.Model, "decide",
-		"Оценка черновика скилла", outcome, usage, start, err)
+	if policy.Connection == "" {
+		usage := result.Usage
+		usage.Cost, usage.Currency, usage.CostEstimated = float64(cost)/1e6, "USD", true
+		llm.Report(llm.WithClass(ctx, store.ClassPlain), TypeSafeProvider+" · "+policy.Model, "decide",
+			"Оценка черновика скилла", outcome, usage, start, err)
+	}
 	if err != nil || !current() || result.Confidence*100 < float64(policy.ConfidencePercent) {
 		return ""
 	}
 	switch result.Choice {
 	case "reusable":
-		return "Jev · в черновике есть повторяемый приём"
+		return policy.decisionName() + " · в черновике есть повторяемый приём"
 	case "needs_check":
-		return "Jev · стоит уточнить условия, шаги или проверку результата"
+		return policy.decisionName() + " · стоит уточнить условия, шаги или проверку результата"
 	}
 	return ""
 }
