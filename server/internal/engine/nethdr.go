@@ -25,7 +25,10 @@ type secretFiller func(name string) (string, error)
 // moduleSecretFiller — подстановка по правам модуля.
 func (e *Engine) moduleSecretFiller(m *Module, who string) secretFiller {
 	return func(name string) (string, error) {
-		use := store.SecretUse{Name: name, Module: m.Name, Who: who + " · заголовок запроса"}
+		use := store.SecretUse{Name: name, Who: who + " · заголовок запроса"}
+		if m != nil {
+			use.Module = m.Name
+		}
 		if m == nil || !m.HasGrant(name) {
 			use.Note = "право не выдано"
 			e.store.LogSecret(use)
@@ -37,11 +40,11 @@ func (e *Engine) moduleSecretFiller(m *Module, who string) secretFiller {
 			e.store.LogSecret(use)
 			return "", fmt.Errorf("секрет %q не выдан — выдайте его на экране «Ключи и секреты»", name)
 		}
-		v, ok := e.store.SecretValue(name)
+		v, ok := e.store.ModuleSecretValue(name)
 		if !ok {
-			use.Note = "не расшифровался"
+			use.Note = "вид недоступен модулю или значение не читается"
 			e.store.LogSecret(use)
-			return "", fmt.Errorf("секрет %q не читается — проверьте ключ шифрования сервера", name)
+			return "", fmt.Errorf("секрет %q недоступен модулю", name)
 		}
 		use.Granted = true
 		e.store.LogSecret(use)
