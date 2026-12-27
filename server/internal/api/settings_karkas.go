@@ -5,6 +5,7 @@ package api
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -145,6 +146,13 @@ type sectionMark struct {
 func (s *Server) sectionIndex(doc *Document) map[string]settingsSection {
 	if doc.sections == nil {
 		doc.sections = s.allSections()
+		if doc.deskLive {
+			doc.sections = append(doc.sections, settingsSection{Screen: deskMemorySettings,
+				Title: "Память", Why: "Автоматический разбор памяти и порог уверенности"})
+		}
+		if doc.desk {
+			doc.sections = slices.DeleteFunc(doc.sections, func(sec settingsSection) bool { return sec.Screen == serversScreen })
+		}
 	}
 	idx := make(map[string]settingsSection, len(doc.sections))
 	for _, section := range doc.sections {
@@ -194,6 +202,12 @@ func (s *Server) settingsFrame(doc *Document, screen string, phone bool) {
 	}
 
 	group, section, ok := settingsSectionOf(screen)
+	if doc.deskLive && screen == developmentScreen {
+		group, section, ok = settingsGroup{ID: developmentScreen, Name: "Разработка"}, developmentScreen, true
+	}
+	if doc.deskLive && baseScreen(screen) == deskMemorySettings {
+		group, section, ok = settingsGroup{ID: deskMemorySettings, Name: "Память"}, deskMemorySettings, true
+	}
 	if !ok {
 		return
 	}
@@ -211,6 +225,9 @@ func (s *Server) settingsFrame(doc *Document, screen string, phone bool) {
 		doc.ActivePanel = group.ID
 	}
 	doc.Panel = settingsPanel()
+	if doc.deskLive {
+		doc.Panel = append(doc.Panel, PanelItem{ID: deskMemorySettings, Title: "Память", Icon: "brain"}, PanelItem{ID: developmentScreen, Title: "Разработка", Icon: "code"})
+	}
 	if group.ID == "" || section == group.ID {
 		return
 	}

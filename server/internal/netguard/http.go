@@ -3,6 +3,7 @@ package netguard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -11,6 +12,9 @@ import (
 	"strings"
 	"time"
 )
+
+// ErrPrivateAddress позволяет отличить сетевую политику от сбоя загрузки.
+var ErrPrivateAddress = errors.New("DNS вернул служебный или частный адрес")
 
 var reserved = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
@@ -71,9 +75,12 @@ func publicDial(resolve resolver, dial dialFunc) dialFunc {
 		if len(ips) == 0 {
 			return nil, fmt.Errorf("у адреса нет IP")
 		}
+		if privateNetwork(ips) {
+			return nil, ErrPrivateNetwork
+		}
 		for _, ip := range ips {
 			if !publicIP(ip) {
-				return nil, fmt.Errorf("DNS вернул служебный или частный адрес")
+				return nil, ErrPrivateAddress
 			}
 		}
 		// Подключаемся к проверенному IP, без повторного разрешения имени.

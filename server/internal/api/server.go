@@ -32,6 +32,7 @@ type Server struct {
 	chatReadNow       func() time.Time // nil — системные часы
 	calendarNow       func() time.Time // nil — системные часы
 	screenNow         func() time.Time // nil — системные часы; см. Server.now
+	deskData          deskSources
 	calendarMu        sync.Mutex
 	calendarPending   *calendarOAuthLink
 	calendarProviders map[string]calendar.Provider
@@ -41,6 +42,7 @@ type Server struct {
 	// настройка — тоже запрос к базе, а нужна она после каждого экрана
 	slowSQL      slowLimit
 	slowRequests slowRequestQueue
+	deskAPI      deskTimings
 	// цвета областей памяти на время сборки экрана (areaPalette)
 	areaColorsMu  sync.Mutex
 	areaColorsMap map[string]string
@@ -131,7 +133,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/push/subscribe", s.handlePushSubscribe)
 	mux.HandleFunc("POST /api/push/unsubscribe", s.handlePushUnsubscribe)
 	s.registerWorkspace(mux)
-	mux.HandleFunc("GET /api/ui", s.handleUI)
+	mux.HandleFunc("GET /api/ui", s.timedAPI("/api/ui", s.handleUI))
+	mux.HandleFunc("POST /api/desk/assist", s.timedAPI("/api/desk/assist", s.handleDeskAssist))
 	mux.HandleFunc("POST "+deskDoorPath, s.handleDeskDoor)
 	mux.HandleFunc("GET "+jumpPath, s.handleJump)
 	mux.HandleFunc("POST "+releaseWebhookPath, s.handleGitHubRelease)
@@ -156,10 +159,11 @@ func (s *Server) Handler() http.Handler {
 	// (без метода в образце: у открытого пути чужой метод должен получить 405,
 	// а не оболочку интерфейса с общего маршрута «/»)
 	mux.HandleFunc(engine.MCPClientDocPath, s.handleMCPClientDoc)
-	mux.HandleFunc("POST /api/action", s.handleAction)
+	mux.HandleFunc("POST /api/action", s.timedAPI("/api/action", s.handleAction))
 	// файлы получают и загружают только через сервер: клиенту всё равно, где они лежат
 	mux.HandleFunc("GET /api/files/{id}", s.handleFileGet)
 	mux.HandleFunc("GET /api/mail-drafts/{id}/files/{index}", s.handleMailDraftFile)
+	mux.HandleFunc("GET /api/meeting-file/{id}/{file}", s.handleMeetingFile)
 	mux.HandleFunc("GET /api/mail-incoming/{ref}/files/{index}", s.handleIncomingClientFile)
 	// файл по подписанной ссылке — без входа (file-share-links)
 	mux.HandleFunc("GET "+engine.SharePath+"{token}", s.handleShare)
@@ -194,6 +198,8 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func deskLayout(o *screenOptions) { o.desk = true }
+
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 	if !s.allowScreen(w, r, r.URL.Query().Get("screen")) {
 		return
@@ -206,7 +212,11 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 		var err error
 		// снимочная сборка — тем же путём и тем же параметром, что у /ui
 		снимок := r.URL.Query().Get("snapshot") == "1"
-		doc, err = s.buildScreenForPhone(r.URL.Query().Get("screen"), r.URL.Query().Get("filter"), search, limit, false, снимок, s.viewerOpts(r)...)
+		opts := s.viewerOpts(r)
+		if !снимок && r.Header.Get("X-Sema-Layout") == "desk" && s.mayAdmin(r) {
+			opts = append(opts, deskLayout)
+		}
+		doc, err = s.buildScreenForPhone(r.URL.Query().Get("screen"), r.URL.Query().Get("filter"), search, limit, false, снимок, opts...)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -270,13 +280,34 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "действие с чужого сайта не выполняется", http.StatusForbidden)
 		return
 	}
+	desk := r.Header.Get("X-Sema-Layout") == "desk" && s.mayAdmin(r)
 	var req actionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var payload struct {
+		*actionRequest
+		Files []store.MailDraftFile `json:"deskFiles"`
+	}
+	payload.actionRequest = &req
+	var dst any = &req
+	if desk {
+		// 20 МиБ файлов в base64 плюс текст и служебные поля.
+		r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
+		dst = &payload
+	}
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
 		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	if !s.allowAction(w, r, req) {
 		return
+	}
+	deskOperation(r, req.Action)
+	if len(payload.Files) > 0 {
+		if req.Action != "mail_draft_save" && req.Action != "mail_draft_send" {
+			http.Error(w, "вложения допустимы только в редакторе письма", http.StatusBadRequest)
+			return
+		}
+		// clientMailActions проверяет сумму старых и новых вложений до записи.
+		req.mailFiles = payload.Files
 	}
 	redirect, err := s.executeSigned(r, req)
 	if err != nil && draftReply(w, err) {
@@ -294,11 +325,23 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	if redirect == "" {
 		redirect = req.Screen
 	}
+	// Reading is a background acknowledgement. Never rebuild a possibly
+	// different letter (or fetch the whole folder again) after the write.
+	if desk && req.Action == "mail_client_flag" && req.Params["ack"] == "read" && strings.HasSuffix(req.Target, ".read") {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(struct{}{})
+		return
+	}
 	// после действия сразу возвращаем обновлённый экран
 	if !s.allowScreen(w, r, redirect) {
 		return
 	}
-	doc, err := s.buildScreen(redirect, req.Filter, "", req.Limit)
+	var opts []screenOpt
+	if desk {
+		opts = append(s.viewerOpts(r), deskLayout)
+	}
+	doc, err := s.buildScreenForPhone(redirect, req.Filter, "", req.Limit, false, false, opts...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -376,7 +419,7 @@ func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
 		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
-		s.calendarActions,
+		s.developmentAction, s.deskSaveHours, s.deskRefresh, s.calendarActions, s.personalActions, s.saveWiki,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
 		redirect, err := group(req)
@@ -441,6 +484,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	if limit <= 0 {
 		limit = defaultRows
 	}
+	initial := screen == ""
 	if screen == "" {
 		// разговор во главе угла: Сёма открывается тем, что ждёт ответа,
 		// а не разбором почты
@@ -453,6 +497,14 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	var viewer screenOptions
 	for _, opt := range opts {
 		opt(&viewer)
+	}
+	if viewer.desk {
+		switch {
+		case initial:
+			screen = "inbox"
+		case screen == notifyScreen+"@servers":
+			screen = notifyScreen
+		}
 	}
 	// сборка целиком, вместе с колонкой настроек (её defer ниже и
 	// выполнится раньше этого) — для Server-Timing
@@ -535,6 +587,18 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// уровень и счётчик уведомлений стоят в меню дважды (у «Чатов» и у
 	// «Уведомлений») и ещё раз значком приложения — считаются один раз
 	notifyLvl, notifyCnt := md.notifyLvl, md.notifyCnt
+	var alertID int64
+	if viewer.desk {
+		notifyLvl, notifyCnt = "", ""
+		if !viewer.guest && !snapshot && !viewer.prefetch {
+			n, id, level := s.eng.Store().DeskAlertSummary(s.eng.NotifyCounterAll())
+			if n > 0 {
+				notifyCnt = strconv.Itoa(n)
+				alertID = id
+				notifyLvl = level
+			}
+		}
+	}
 	// список чатов — тоже один раз: он нужен и счётчику, и дереву разговоров
 	st := s.eng.Store()
 	allChats, chatsErr := md.chats, md.chatsErr
@@ -563,6 +627,8 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		Footer:     footer,
 		guest:      viewer.guest,
 		offline:    viewer.prefetch,
+		desk:       viewer.desk,
+		deskLive:   viewer.desk && !viewer.guest && !viewer.prefetch && !snapshot,
 		Screens: []Screen{
 			// три группы по вопросу «зачем я сюда захожу»: что ждёт
 			// сегодня, что Сёма делает сам, и настройки за чертой.
@@ -631,11 +697,23 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		doc.Screens = append(doc.Screens, Screen{ID: sc.ID, Title: sc.Title, Icon: icon, Tint: "grey", Group: "Своё"})
 	}
 
+	if doc.deskLive {
+		if target := deskMemoryRedirect(screenName); target != screenName {
+			screenName, screen = target, target
+		}
+	}
+	if viewer.desk {
+		doc.Screens = deskMenu(doc.Screens)
+		if doc.deskLive {
+			s.deskFolderMenu(doc, screenName)
+		}
+	}
 	// нижняя полоса телефона и чей это Сёма — в шапку меню
 	doc.PhoneTabs = barTabs(doc.Screens, md.phoneTabs, screen)
 	doc.Owner = md.owner
 	// число ждущих уведомлений для значка приложения: то же, что на пункте меню
 	doc.Wait = notifyCnt
+	doc.DeskAlert = alertID
 
 	// «Почта» — один раздел с вкладками «Письма» и «Отправители»
 	mailTabs := []Filter{{ID: "inbox", Title: "Письма"}, {ID: "senders", Title: "Отправители"}}
@@ -655,9 +733,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 	var err error
 	chatBack, chatNeedsModel := "ask", false
-	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) {
-		// Вход через «ask» по-прежнему ведёт в знакомство. Явный переход
-		// после «Новый чат» должен открыть уже созданную беседу.
+	independent := viewer.desk && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
+		isPersonalScreen(screenName) || deskMemoryScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
+	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) && !independent {
 		local := false
 		if chatScreen && screenName != "ask" && !viewer.guest && !snapshot && !viewer.prefetch && chatsErr == nil {
 			chats := localSetupChats(allChats)
@@ -681,21 +759,44 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		}
 	}
 	switch {
+	case viewer.desk && (screenName == "inbox" || strings.HasPrefix(screenName, deskLetters)):
+		err = s.deskMail(doc, screenName, account, search, limit)
+	case doc.deskLive && screenName == deskFoldersPage:
+		// Группы ящиков собраны одновременно с меню.
 	case strings.HasPrefix(screenName, mailClientScreen):
 		err = s.buildMailClient(doc, strings.TrimPrefix(screenName, mailClientScreen), limit)
+		if viewer.desk {
+			deskFolderTarget(doc, screenName)
+			for i := range doc.Components {
+				form := &doc.Components[i]
+				if form.ID != "mail-editor" {
+					continue
+				}
+				for j := range form.Fields {
+					if form.Fields[j].Type == "file" {
+						form.Fields[j].Name = "desk_files"
+					}
+				}
+			}
+		}
 	case screenName == "senders" || strings.HasPrefix(screenName, "senders~"):
 		doc.Active = "inbox"
 		doc.Tabs, doc.ActiveTab = mailTabs, mailTabs[1].ID
 		err = s.buildSenders(doc, filter, strings.TrimPrefix(strings.TrimPrefix(screenName, "senders"), "~"), search, отсев, limit)
 	case screenName == "health":
 		err = s.buildHealth(doc, filter, limit, highlight == hlSection(slowRequestsPart))
+		if viewer.desk {
+			if err == nil {
+				s.deskHealth(doc, false)
+			}
+		}
 	case screenName == "digest:groups":
 		doc.Active = "inbox"
 		err = s.buildDigestGroups(doc)
 	case screenName == "files":
 		err = s.buildFiles(doc, filter, search, limit, отсев)
 	case isCalendarScreen(screenName):
-		err = s.buildCalendar(doc, screenName)
+		err = s.buildCalendar(doc, screenName, viewer.desk)
 	case strings.HasPrefix(screenName, "account-sync:"):
 		err = s.buildAccountSyncList(doc, screenName, limit)
 	case screenName == purgedScreen:
@@ -731,13 +832,37 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		err = s.buildModules(doc)
 	case strings.HasPrefix(screenName, "modules@"):
 		err = s.buildModuleCode(doc, strings.TrimPrefix(screenName, "modules@"))
-	case screenName == "memory" || strings.HasPrefix(screenName, "memory:") || strings.HasPrefix(screenName, "memory@") || strings.HasPrefix(screenName, "memory~"):
+	case deskMemoryScreen(screenName):
 		doc.Active = "memory"
 		err = s.buildMemoryScreen(doc, screenName, filter, limit)
+		if err == nil && doc.deskLive {
+			projects, e := st.PersonalProjects()
+			if e != nil {
+				return nil, e
+			}
+			doc.Active, doc.ActivePanel = wikiScreen, "memory"
+			wikiPanel(doc, projects)
+		}
 	case strings.HasPrefix(screenName, "module:"):
 		err = s.buildModuleScreen(doc, screenName)
+	case isPersonalScreen(screenName):
+		if viewer.guest || snapshot {
+			return nil, fmt.Errorf("Этот раздел доступен только владельцу онлайн")
+		}
+		if strings.HasPrefix(screenName, wikiScreen) {
+			err = s.wikiView(doc, screenName, search)
+		} else {
+			err = s.personalPage(doc, screenName)
+			if doc.deskLive {
+				doc.Active = wikiScreen
+			}
+		}
 	case screenName == "tasks":
 		err = s.buildTasks(doc, limit)
+		if viewer.desk {
+			doc.Active, doc.Heading = "tasks", "Задачи Сёмы"
+			doc.Subheading = "Задания, которые Сёма выполняет автоматически по расписанию."
+		}
 	case screenName == "categories":
 		// категории трат переехали в модуль «Чеки» 3 сентября 2026, а
 		// адрес остался и молча открывал «Почту». Экран, который врёт
@@ -768,7 +893,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		// прежние адреса «Серверов» («~log:имя», «~rules:имя») помнят
 		// уведомления и закладки: они открывают экран сервера на своей вкладке,
 		// и подменяется адрес целиком — по той же причине, что выше
-		if canon := s.canonServersAddr(screenName); canon != screenName {
+		if viewer.desk && baseScreen(screenName) == serversScreen {
+			screenName, screen, highlight = settingsSystem, settingsSystem, ""
+		} else if canon := s.canonServersAddr(screenName); canon != screenName {
 			screenName, screen = canon, canon
 		}
 		// у «Интеграций» вкладок раздела нет: прежний хвост («~trackers») открывает
@@ -799,7 +926,22 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		// набранное уводило на «Главное», и списки раздела было не найти
 		// сам выбор экрана вынесен в buildSettingsBody (settings_body.go): его же
 		// зовёт индекс настроек, собирая экраны без оболочки
-		search, err = s.buildSettingsBody(doc, screenName, filter, search, limit)
+		if screenName == developmentScreen {
+			err = s.deskDevelopment(doc)
+		} else if baseScreen(screenName) == deskMemorySettings {
+			_, tab := splitSubtab(screenName)
+			err = s.buildDeskMemorySettings(doc, tab)
+		} else if viewer.desk && screenName == deskHealthSettings {
+			err = s.buildHealth(doc, "", limit, false)
+			if err == nil {
+				s.deskHealth(doc, true)
+			}
+		} else {
+			search, err = s.buildSettingsBody(doc, screenName, filter, search, limit)
+			if viewer.desk && screenName == settingsSystem && err == nil {
+				doc.Components = append(doc.Components, Component{Type: "section", Title: "Диагностика", Children: []Component{{Type: "row", Subtitle: "Мониторинг и обслуживание", Caption: "Пороги, бюджеты, обновления и предупреждения", Actions: []Action{{Action: "$goto", Target: deskHealthSettings, Label: "Открыть"}}}}})
+			}
+		}
 		if req := strings.TrimSpace(search); req != "" && err == nil && doc.ActiveTab != "settings" {
 			s.sectionSearch(doc, req, limit)
 		}
@@ -866,7 +1008,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// Молчание сервера на этот вопрос читается как «нельзя»: клиент не знает
 	// предметной области и не может отличить закрытый ящик от открытого.
 	// Сомнение — не хранимый: если не уверены, ошибка в сторону безопасности.
-	doc.Storable = s.canStoreScreen(screen)
+	doc.Storable = !viewer.desk && s.canStoreScreen(screen)
 	// Снимок отличается от показанного везде, где экран может нести почту:
 	// сама снимочная сборка — честный отсев, и второй раз объявлять о разнице
 	// незачем, иначе клиент, получив уже честную сборку, снова просил бы её.
@@ -884,6 +1026,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		doc.SnapshotDiffers = doc.Storable && holdsMail(screen)
 	}
 
+	if viewer.desk {
+		deskNavigation(doc)
+	}
 	tidyToolbar(doc)
 	collapseLong(doc.Components, 20)
 	doc.Screen = screen
@@ -1322,6 +1467,7 @@ func plainServer(addr string, h http.Handler) *http.Server {
 
 func Serve(ctx context.Context, addr string, eng *engine.Engine) error {
 	s := liveServer(eng)
+	s.deskData.syncer.parent = ctx
 	s.auth.SetListen(addr)
 	handler := s.Handler()
 	srv := plainServer(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

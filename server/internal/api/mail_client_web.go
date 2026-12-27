@@ -94,7 +94,12 @@ func (s *Server) handleIncomingClientFile(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	f, err := s.eng.ClientFolderAttachment(ref, index)
+	var f *mail.Attachment
+	if token := r.URL.Query().Get("part"); token != "" {
+		f, err = s.deskExchangeAttachment(ref, index, token)
+	} else {
+		f, err = s.eng.ClientFolderAttachment(ref, index)
+	}
 	if err != nil || f == nil {
 		http.Error(w, "вложение недоступно", http.StatusNotFound)
 		return

@@ -22,17 +22,18 @@ const providersKey = "providers.json"
 const providersSeedKey = "providers.seed"
 
 // providersSeedNow — что досыпано на сегодня. Растёт вместе со списком.
-const providersSeedNow = "7-typesafe"
+const providersSeedNow = "8-pi"
 
 // providersMineKey — что Сёма засеял сам. По нему видно, правил ли
 // человек пресет: совпадает с засеянным — не правил, можно обновлять.
 const providersMineKey = "providers.seeded"
 
 type ProviderConf struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`     // openai | anthropic | cli | perplexity | fal | typesafe
-	BaseURL string `json:"base_url"` // для cli — команда
-	Hint    string `json:"hint"`     // где взять ключ или что установить
+	Name    string `json:"name"`            // stable identifier used for credentials, actions and roles
+	Label   string `json:"label,omitempty"` // user-facing name only
+	Kind    string `json:"kind"`            // openai | anthropic | cli | perplexity | fal | typesafe
+	BaseURL string `json:"base_url"`        // для cli — команда
+	Hint    string `json:"hint"`            // где взять ключ или что установить
 	NeedKey bool   `json:"need_key"`
 	Catalog bool   `json:"catalog"` // умеет отдавать список моделей
 
@@ -82,11 +83,12 @@ var seedProviders = []ProviderConf{
 		Hint: "aistudio.google.com/apikey", NeedKey: true, Catalog: true,
 		PriceKind: PricePage, PriceURL: "https://ai.google.dev/gemini-api/docs/pricing", BalanceKind: BalanceEstimate},
 	{Name: "LM Studio (в своей сети)", Kind: "openai", BaseURL: "http://127.0.0.1:1234/v1",
-		Hint: "сервер моделей на своей машине или в своей сети · ключ не нужен · из контейнера 127.0.0.1 — это сам контейнер, укажите имя хозяина · доверие закрытому включается отдельно", Catalog: true},
+		Hint: "Укажите ключ, если в LM Studio включена авторизация. Доверие настраивается отдельно для каждой модели.", Catalog: true},
 	{Name: "Ollama (в своей сети)", Kind: "openai", BaseURL: "http://127.0.0.1:11434/v1",
-		Hint: "сервер моделей на своей машине или в своей сети · ключ не нужен · из контейнера укажите имя хозяина", Catalog: true},
+		Hint: "Укажите ключ, если доступ к Ollama защищён.", Catalog: true},
 	{Name: "Claude Code (подписка)", Kind: "cli", BaseURL: "claude",
 		Hint: "официальный клиент Anthropic на этой машине · оплата подпиской, лимиты подписки"},
+	{Name: "Pi", Kind: "cli", BaseURL: "pi", Hint: "Использует модель и вход, выбранные в Pi."},
 	{Name: "Codex (подписка)", Kind: "cli", BaseURL: "codex",
 		Hint: "официальный клиент OpenAI на этой машине · оплата подпиской, лимиты подписки"},
 	{Name: "Perplexity", Kind: "perplexity", BaseURL: "https://api.perplexity.ai",
@@ -220,9 +222,12 @@ func (e *Engine) topUpProviders(have []ProviderConf) []ProviderConf {
 	}
 
 	added := 0
-	if e.store.Setting(providersSeedKey, "") != providersSeedNow {
+	if seed := e.store.Setting(providersSeedKey, ""); seed != providersSeedNow {
 		var fresh []ProviderConf
 		for _, p := range seedProviders {
+			if seed == "7-typesafe" && p.BaseURL != "pi" {
+				continue
+			}
 			if !seen[p.Name] {
 				fresh = append(fresh, p)
 			}

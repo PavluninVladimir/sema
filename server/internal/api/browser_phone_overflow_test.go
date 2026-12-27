@@ -68,6 +68,27 @@ func phoneChrome(t *testing.T, base string, timeout time.Duration) context.Conte
 func phoneFixtures(t *testing.T) (*Server, map[string]string) {
 	t.Helper()
 	s, st := rulesMCPFix(t)
+	// Профиль стенда уже настроен. В новой базе области больше не создаются автоматически.
+	areas := []*store.MemoryArea{
+		{Name: "личное", Title: "Личное", Confirm: store.ConfirmAsk},
+		{Name: "финансы", Title: "Финансы", Confirm: store.ConfirmAuto, TTLDays: 90},
+		{Name: "код", Title: "Код", Confirm: store.ConfirmAuto, TTLDays: 180},
+		{Name: "серверы", Title: "Серверы", Confirm: store.ConfirmAuto, TTLDays: 30},
+	}
+	var names []string
+	for _, area := range areas {
+		if e := st.SaveMemoryArea(area); e != nil {
+			t.Fatal(e)
+		}
+		names = append(names, area.Name)
+	}
+	chatConsumer, seedErr := st.MemoryConsumer(store.ConsumerChat, "Сёма", "")
+	if seedErr != nil {
+		t.Fatal(seedErr)
+	}
+	if e := st.SetConsumerAreas(chatConsumer.ID, names); e != nil {
+		t.Fatal(e)
+	}
 	экраны := map[string]string{}
 
 	// Основной разговор с записями: ночные смены, строка без

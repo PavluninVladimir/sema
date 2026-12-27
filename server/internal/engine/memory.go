@@ -59,21 +59,9 @@ func (e *Engine) SetMemorySetting(key string, v int) error {
 	return e.store.SetSetting(key, fmt.Sprint(v))
 }
 
-// ensureMemorySeed — первичное заполнение справочников: области, маски
-// секретов, типы узлов и связей, потребитель «Сёма-чат» со всеми областями.
+// ensureMemorySeed создаёт общие справочники. Области и разрешения
+// задаёт владелец, в том числе по запросу установленных модулей.
 func (e *Engine) ensureMemorySeed() {
-	areas, _ := e.store.MemoryAreas()
-	if len(areas) == 0 {
-		for _, a := range []*store.MemoryArea{
-			{Name: "личное", Title: "Личное", Confirm: store.ConfirmAsk, TTLDays: 0},
-			{Name: "финансы", Title: "Финансы", Confirm: store.ConfirmAuto, TTLDays: 90},
-			{Name: "код", Title: "Код", Confirm: store.ConfirmAuto, TTLDays: 180},
-			{Name: "серверы", Title: "Серверы", Confirm: store.ConfirmAuto, TTLDays: 30},
-		} {
-			_ = e.store.SaveMemoryArea(a)
-		}
-		areas, _ = e.store.MemoryAreas()
-	}
 	if masks, _ := e.store.MemoryRules("mask"); len(masks) == 0 {
 		for _, m := range []string{"enc:v1:", "sk-", "glpat-", "ghp_", "xoxb-", "-----BEGIN", "password=", "пароль=", "Bearer "} {
 			_ = e.store.AddMemoryRule("mask", m, "первичный набор")
@@ -90,14 +78,7 @@ func (e *Engine) ensureMemorySeed() {
 			_ = e.store.SaveMemoryType("edge", t[0], t[1])
 		}
 	}
-	// чат Сёмы — потребитель со всеми областями: это ассистент самого человека
-	if c, err := e.store.MemoryConsumer(store.ConsumerChat, "Сёма", ""); err == nil && len(c.Areas) == 0 {
-		var names []string
-		for _, a := range areas {
-			names = append(names, a.Name)
-		}
-		_ = e.store.SetConsumerAreas(c.ID, names)
-	}
+	_, _ = e.store.MemoryConsumer(store.ConsumerChat, "Сёма", "")
 }
 
 // ChatConsumer — потребитель «Сёма-чат».
@@ -1158,6 +1139,9 @@ func (e *Engine) BindChatWithPlace(chatID int64, memoryID int64, text string) in
 //
 // Возвращает, сколько предложено.
 func (e *Engine) SuggestPitfall(ctx context.Context, o Origin, pitfall []string) int {
+	if o.Consumer == nil || len(o.Consumer.Areas) == 0 {
+		return 0
+	}
 	n := 0
 	for _, text := range pitfall {
 		text = strings.TrimSpace(text)

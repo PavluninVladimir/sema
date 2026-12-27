@@ -306,3 +306,15 @@ func (s *Store) WorkspaceSettingsChanged() <-chan struct{} {
 	}
 	return s.settingsChanged
 }
+
+func (s *Store) migrateDeskSettingVersions() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = migrateWorkspaceSettings(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
