@@ -362,11 +362,11 @@ func (e *Engine) secretTool(m *Module, who string) script.Tool {
 				e.store.LogSecret(use)
 				return nil, fmt.Errorf("секрет %q модулю не выдаётся: токеном пользуется только ядро", name)
 			}
-			value, ok := e.store.SecretValue(name)
+			value, ok := e.store.ModuleSecretValue(name)
 			if !ok {
-				use.Note = "не расшифровался: проверьте ключ шифрования"
+				use.Note = "вид недоступен модулю или значение не читается"
 				e.store.LogSecret(use)
-				return nil, fmt.Errorf("секрет %q не читается — проверьте ключ шифрования сервера", name)
+				return nil, fmt.Errorf("секрет %q недоступен модулю", name)
 			}
 			use.Granted = true
 			e.store.LogSecret(use)

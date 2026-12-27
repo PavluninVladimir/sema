@@ -239,6 +239,19 @@ func (s *Store) SecretValue(name string) (string, bool) {
 	return out, out != ""
 }
 
+// ModuleSecretValue проверяет вид и выбирает значение одним запросом.
+// Даже при замене записи между проверкой прав и чтением закрытые виды
+// не попадут в расшифровку. Вызывающий код проверяет право на имя и ведёт журнал.
+func (s *Store) ModuleSecretValue(name string) (string, bool) {
+	var v string
+	if err := s.db.QueryRow(`SELECT value FROM secrets WHERE name = ? AND kind IN (?, ?, ?)`,
+		name, SecretToken, SecretPassword, SecretOther).Scan(&v); err != nil {
+		return "", false
+	}
+	out := s.open(v)
+	return out, out != ""
+}
+
 // LogSecret записывает обращение или правку (use.Change). Журнал не должен
 // расти бесконечно: у одного секрета храним последние keepSecretLog записей
 // каждого рода — иначе частые чтения вытеснили бы из журнала единственную
