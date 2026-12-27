@@ -68,6 +68,9 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 		return nil, err
 	}
 	can, _, ok := strings.Cut(method, ".")
+	if method == "обмен.v1" {
+		return e.federationAsk(ctx, agent, params)
+	}
 	if !ok {
 		return nil, fmt.Errorf("непонятный вызов %q", method)
 	}
@@ -110,6 +113,9 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 	}
 	if !e.AgentAllowed(agent, CanMemory) {
 		return nil, fmt.Errorf("способность «%s» агенту «%s» не разрешена — включите её на экране «Агенты»", CanMemory, agent)
+	}
+	if method == "память.development.v1" {
+		return e.developmentNote(agent, params)
 	}
 	return e.memoryAsk(ctx, memoryWho(agent, params), strings.TrimPrefix(method, CanMemory+"."), params)
 }

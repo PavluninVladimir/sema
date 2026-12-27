@@ -37,6 +37,7 @@ package engine
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/PavluninVladimir/sema/server/internal/store"
 	"strconv"
 	"strings"
 )
@@ -75,6 +76,7 @@ func (e *Engine) traces() map[string]workTrace {
 	}
 
 	return map[string]workTrace{
+		store.WorkFederation: e.store.FederationTrace,
 		// разбор файла пишет вид, продавца, сумму, сводку и сроки; длина
 		// извлечённого текста — тоже он, её меняет перечитывание
 		WorkFileParse: byFields("attachments", "id",

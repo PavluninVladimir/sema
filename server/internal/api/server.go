@@ -27,6 +27,7 @@ import (
 )
 
 type Server struct {
+	fedInvite         *freshFederation
 	chatReadNow       func() time.Time // nil — системные часы
 	calendarNow       func() time.Time // nil — системные часы
 	calendarMu        sync.Mutex
@@ -273,6 +274,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect, err := s.executeSigned(r, req)
+	if federationRefusal(w, err) {
+		return
+	}
 	if err != nil {
 		log.Printf("action %s(%s): %v", req.Action, req.Target, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)

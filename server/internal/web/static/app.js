@@ -2375,6 +2375,11 @@ document.body.addEventListener('htmx:error', (evt) => {
 // чтобы вернуться на этот же экран
 document.body.addEventListener('htmx:response:error', (evt) => {
   const resp = evt.detail && evt.detail.ctx && evt.detail.ctx.response;
+  if (resp?.status === 403 && resp.headers?.get('X-Sema-Federation') === 'denied') {
+    evt.preventDefault();
+    sema.banner('Обмен не разрешён');
+    return;
+  }
   if (!resp || resp.status !== 401) return;
   evt.preventDefault();
   // вход кончился — снимок, черновики и очередь уходят вместе с сессией: до

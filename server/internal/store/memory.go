@@ -166,6 +166,15 @@ func (s *Store) migrateMemory() error {
 			created TEXT NOT NULL,
 			UNIQUE(kind, name, path)
 		)`,
+		`CREATE TABLE IF NOT EXISTS development_rules (
+       id TEXT PRIMARY KEY, agent TEXT NOT NULL, client TEXT NOT NULL, path TEXT NOT NULL,
+       peer TEXT NOT NULL, fingerprint TEXT NOT NULL, can_process INTEGER NOT NULL,
+       can_import INTEGER NOT NULL, can_export INTEGER NOT NULL,
+       UNIQUE(agent,client,path,peer)
+    )`,
+		`CREATE TABLE IF NOT EXISTS development_receipts (
+			event TEXT PRIMARY KEY, digest TEXT NOT NULL, expires INTEGER NOT NULL
+		)`,
 		`CREATE TABLE IF NOT EXISTS memory_sessions (
 			id          INTEGER PRIMARY KEY AUTOINCREMENT,
 			consumer_id INTEGER NOT NULL,

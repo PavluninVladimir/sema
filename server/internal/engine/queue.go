@@ -54,23 +54,25 @@ type workHandler func(ctx context.Context, w *store.WorkItem) error
 
 func (e *Engine) queueHandlers() map[string]workHandler {
 	return map[string]workHandler{
-		WorkMemoryReview: e.handleMemoryReview,
-		WorkFileParse:    e.handleFileParse,
-		WorkSkillLearn:   e.handleSkillLearn,
-		WorkSessionFold:  e.handleSessionFold,
-		WorkTranslate:    e.handleTranslate,
-		WorkMsgJudge:     e.handleMsgJudge,
+		store.WorkFederation: e.handleFederation,
+		WorkMemoryReview:     e.handleMemoryReview,
+		WorkFileParse:        e.handleFileParse,
+		WorkSkillLearn:       e.handleSkillLearn,
+		WorkSessionFold:      e.handleSessionFold,
+		WorkTranslate:        e.handleTranslate,
+		WorkMsgJudge:         e.handleMsgJudge,
 	}
 }
 
 // QueueKinds — понятные имена видов работы для экрана.
 var QueueKinds = map[string]string{
-	WorkMemoryReview: "Разбор памяти",
-	WorkFileParse:    "Разбор файлов",
-	WorkSkillLearn:   "Учусь на работе",
-	WorkSessionFold:  "Свёртка сводки сессии",
-	WorkTranslate:    "Перевод писем",
-	WorkMsgJudge:     "Разбор писем задним числом",
+	store.WorkFederation: "Обмен между Сёмами",
+	WorkMemoryReview:     "Разбор памяти",
+	WorkFileParse:        "Разбор файлов",
+	WorkSkillLearn:       "Учусь на работе",
+	WorkSessionFold:      "Свёртка сводки сессии",
+	WorkTranslate:        "Перевод писем",
+	WorkMsgJudge:         "Разбор писем задним числом",
 }
 
 func (e *Engine) queueInt(key, def string) int {

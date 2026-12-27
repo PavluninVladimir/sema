@@ -22,6 +22,9 @@ func stayOnAgents(req actionRequest, def string) string {
 }
 
 func (s *Server) agentsActions(req actionRequest) (string, error) {
+	if req.Action == "set_federation" || strings.HasPrefix(req.Action, "fed1_") {
+		return s.federationAction(req)
+	}
 	if to, err := s.agentUpdateActions(req); err != errUnhandled {
 		return to, err
 	}
@@ -97,6 +100,13 @@ func (s *Server) agentsActions(req actionRequest) (string, error) {
 		s.lastAgentCheck = agentCheck{Name: req.Target, Text: text}
 		s.mu.Unlock()
 		return stayOnAgents(req, agentsScreen), nil
+	case "set_development_enabled":
+		return stayOnAgents(req, agentsScreen), st.SaveSetting(engine.DevelopmentEnabled, req.Params["development_enabled"])
+	case "revoke_development_rule":
+		return stayOnAgents(req, agentsScreen), s.eng.ChangeDevelopmentRule(nil, req.Target)
+	case "add_development_rule":
+		rule := engine.DevelopmentRule{Agent: strings.TrimSpace(req.Params["agent"]), Client: strings.TrimSpace(req.Params["client"]), Path: strings.TrimSpace(req.Params["path"]), Peer: strings.TrimSpace(req.Params["peer"]), Process: req.Params["process"] == "true", Export: req.Params["export"] == "true", Import: req.Params["import"] == "true"}
+		return stayOnAgents(req, agentsScreen), s.eng.ChangeDevelopmentRule(&rule, "")
 	case "set_agent_listen":
 		return stayOnAgents(req, agentsScreen), st.SetSetting("agents.listen", strings.TrimSpace(req.Params["listen"]))
 	case "set_agent_off_notify":
