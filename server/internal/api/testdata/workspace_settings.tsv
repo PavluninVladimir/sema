@@ -1,4 +1,6 @@
 key	kind	careful	Владелец определения	Хранилище	Читатели и привязки	Доступ
+agents.development_enabled	flag	true	engine/development.go:18 DevelopmentEnabled	SQLite/settings	engine/development.go:20, api/agents.go:104, api/settings_agents.go:450	S
+agents.federation	flag	true	engine/federation.go:13 FederationEnabled	SQLite/settings	engine/federation.go:15, api/federation_actions.go:23, api/settings_agents.go:437	S
 agents.gateway	text	true	engine/setting_defs.go:183 gatewayAddrDef	SQLite/settings	engine/agent_gateway.go:75, api/agents.go:106, api/settings_agents.go:514	S
 agents.gateway_upstream	text	true	engine/setting_defs.go:184 gatewayUpDef	SQLite/settings	engine/agent_gateway.go:91, engine/agent_gateway.go:115, api/agents.go:109, api/settings_agents.go:518	S
 agents.listen	text	true	engine/setting_defs.go:182 agentListenDef	SQLite/settings	engine/agent_link.go:143, api/agents.go:101, api/settings_agents.go:441	S
