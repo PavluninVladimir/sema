@@ -32,13 +32,18 @@ class Element {
     this.children = [];
     this.style = { setProperty() {} };
     this.dataset = {};
-    this.classList = { add() {} };
+    this.classList = { add: name => { this.className = [this.className, name].filter(Boolean).join(' '); } };
     this.attributes = new Map();
     this.handlers = new Map();
   }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
-  addEventListener(name, callback) { this.handlers.set(name, callback); }
+  addEventListener(name, callback, options) {
+    this.handlers.set(name, callback);
+    options?.signal?.addEventListener('abort', () => {
+      if (this.handlers.get(name) === callback) this.handlers.delete(name);
+    });
+  }
   setAttribute(name, value) { this.attributes.set(name, value); }
   getAttribute(name) { return this.attributes.get(name); }
   querySelector(selector) {
@@ -55,9 +60,13 @@ class Element {
 let source = fs.readFileSync('internal/web/static/calendar_parity.js', 'utf8');
 source = source.replace('  function mount() {', '  globalThis.Calendar = Calendar;\n  function mount() {');
 const scope = {
-  document: { createElement: tag => new Element(tag), addEventListener() {} },
+  document: {
+    currentScript: { src: '/calendar_parity.js?v=fixture' },
+    createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+    addEventListener() {}, querySelector: () => null,
+  },
   location: { hash: '' },
-  AbortController,
+  AbortController, URLSearchParams,
   navigator: {},
 };
 runInNewContext(source, scope);
@@ -93,8 +102,14 @@ const free=calendar.todayPanel().querySelector('.cp-gaps');
 assert.match(free.children[0].textContent,/без учёта событий на весь день/);
 assert.equal(free.children[1].textContent,'10:45–11:30, 12:30–15:00, 15:30–18:00');
 const allNodes = el => [el, ...el.children.flatMap(allNodes)];
-const cards = allNodes(calendar.hours(grid, calendar.agenda)).filter(el => el.dataset.size);
+const timetable = calendar.hours(grid, calendar.agenda);
+const cards = allNodes(timetable).filter(el => el.dataset.size);
 assert.ok(cards.some(el => el.dataset.size === 'short' && el.querySelector('.cp-event-name').textContent === 'Позднее событие'));
+assert.equal(timetable.querySelector('.cp-now').children[0].textContent, '10:20');
+assert.equal(timetable.querySelector('.cp-axis').children[10].textContent, '');
+const short = cards.find(el => el.querySelector('.cp-event-name').textContent === 'Позднее событие');
+assert.equal(short.style.height, '22px');
+assert.equal(short.style.top, '721px');
 calendar.hidden.add('ews:work');
 assert.equal(calendar.todayPanel().querySelector('.cp-gaps'), null);
 calendar.hidden.clear();
@@ -112,11 +127,57 @@ planner.showList = true;
 planner.renderDock(dock);
 assert.equal(dock.hidden, true);
 const quick = planner.quickForm({ target: 'calendar:new~' + day });
-assert.equal(quick.children[0].value, 'Обед в субботу в 13');
+assert.equal(quick.children[0].children[1].value, 'Обед в субботу в 13');
+assert.equal(quick.children[0].children[0].children[0].getAttribute('href'), '/icon-interface.svg?v=fixture#desk-plus');
 assert.equal(quick.children[1].textContent, 'Подробнее');
 quick.handlers.get('submit')({ preventDefault() {} });
 assert.equal(scope.location.hash, '#screen=calendar%3Anew~2027-01-02T13%3A00');
 assert.equal(planner.quickText, '');
+
+const prev = { action: '$goto', label: 'Предыдущий период', target: 'calendar:week~' + earlier };
+const today = { action: '$goto', label: 'Сегодня', target: 'calendar:week~' + day };
+const next = { action: '$goto', label: 'Следующий период', target: 'calendar:week~2027-01-03' };
+planner.sidebar = true;
+planner.doc.tabs = [{ id: 'calendar:three', title: 'Три дня' }, { id: 'calendar:week', title: 'Неделя' }];
+const toolbar = planner.toolbar({ title: 'Декабрь 2026', actions: [prev, today, next] });
+assert.equal(toolbar.querySelector('.cp-month-title').textContent, 'Декабрь 2026');
+assert.equal(toolbar.querySelector('.cp-period-arrow').getAttribute('aria-label'), prev.label);
+assert.equal(toolbar.querySelector('.cp-period-arrow').children[0].children[0].getAttribute('href'), '/icon-interface.svg?v=fixture#desk-chevron-left');
+assert.deepEqual(toolbar.querySelector('.cp-modes').children.map(el => el.textContent), ['Неделя', 'Список']);
+const mini = planner.mini({ title: 'Декабрь 2026', actions: [prev, next],
+  children: [{ id: day, text: '27', title: '27 декабря', style: 'today', level: 'selected', actions: [today] }] });
+const miniCell = mini.querySelector('.cp-mini-cell');
+assert.equal(miniCell.getAttribute('aria-current'), 'date');
+assert.equal(miniCell.querySelector('.cp-mini-number').textContent, '27');
+const side = planner.side(null, null);
+const switcher = side.querySelector('.cp-side-switch');
+assert.equal(switcher.children[0].getAttribute('aria-label'), 'Календарь');
+assert.equal(switcher.children[0].getAttribute('aria-pressed'), 'true');
+assert.equal(switcher.children[1].children[0].children[0].getAttribute('href'), '/icon-interface.svg?v=fixture#desk-inbox');
+
+const rail = new Element('button');
+rail.hidden = true;
+scope.document.querySelector = selector => selector === '[data-calendar-rail-toggle]' ? rail : null;
+planner.node = new Element('div');
+planner.node.append(toolbar, side);
+planner.compact = { matches: false };
+assert.equal(planner.bindRailToggle(true), true);
+assert.equal(rail.hidden, false);
+assert.equal(rail.getAttribute('aria-controls'), 'cp-calendar-sources');
+rail.handlers.get('click')();
+assert.equal(side.hidden, true);
+assert.equal(rail.getAttribute('aria-expanded'), 'false');
+assert.equal(toolbar.querySelector('.cp-side-toggle').getAttribute('aria-expanded'), 'false');
+toolbar.querySelector('.cp-side-toggle').handlers.get('click')();
+assert.equal(side.hidden, false);
+assert.equal(rail.getAttribute('aria-expanded'), 'true');
+planner.bindRailToggle(false);
+assert.equal(rail.hidden, true);
+assert.equal(rail.handlers.has('click'), false);
+scope.document.querySelector = () => null;
+assert.equal(planner.bindRailToggle(true), false);
+toolbar.querySelector('.cp-side-toggle').handlers.get('click')();
+assert.equal(side.hidden, true);
 
 (async () => {
   const calls = [];

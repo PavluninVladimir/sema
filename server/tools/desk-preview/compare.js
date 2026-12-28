@@ -4,7 +4,8 @@
 const screens = {
   'calendar:week':'Календарь', 'agenda':'Все пространства', 'inbox':'Почта',
   'tasks:personal':'Задачи', 'tasks:personal~wiki':'Вики', 'chat:1':'Чат',
-  'memory':'Память', 'files':'Файлы', 'settings:models':'Модели', 'settings:agents':'Агенты',
+  'memory':'Память', 'memory:graph':'Граф памяти', 'memory:node:1':'Карточка узла',
+  'files':'Файлы', 'settings:models':'Модели', 'settings:agents':'Агенты',
   'health':'Здоровье', 'notifications':'Уведомления'
 };
 const sizes = [[1680,914],[1280,820],[900,640],[430,932],[390,844],[320,640]];
@@ -13,7 +14,7 @@ const referenceSizes = [sizes[0], [1291,915]];
 const options = [...referenceSizes,...sizes.slice(1)];
 const more = ['mail-client:received~0~1~','mail-client:new','mail-client:folders','mail-client:drafts',
   'calendar:month','calendar:year','calendar:new','calendar:event~demo-meeting-1','tasks:personal~new',
-  'tasks:personal~wiki:view:demo-wiki','tasks:personal~wiki:edit:demo-wiki','memory:graph','memory~areas',
+  'tasks:personal~wiki:view:demo-wiki','tasks:personal~wiki:edit:demo-wiki','memory~areas',
   'settings:models~list','settings:models~providers','settings:agents~gateway','settings:access',
   'settings:system~monitor','scripts','modules','skills','queue','setup','settings'];
 const el = id => document.getElementById(id);
@@ -117,7 +118,7 @@ function measure(doc) {
   return {count, width:view.innerWidth, overflow:Math.max(0,html.scrollWidth-html.clientWidth),
     small:[...small.values()], geometry, theme:html.dataset.deskTheme, active};
 }
-async function sample(id,pair) {
+async function sample(id,pair,exercise) {
   const frame = document.createElement('iframe');
   frame.title = screens[id] || id;
   loadFrame(frame,id,pair);
@@ -150,6 +151,19 @@ async function sample(id,pair) {
     // У старой ссылки «Области» есть канонический адрес настроек памяти.
     const target = id === 'memory~areas' ? 'settings:memory~guardrails' : id;
     if (data.active !== target) throw new Error('Открыт другой экран ' + data.active);
+    if (id === 'settings:models') {
+      // Общая ширина страницы не показывает, что текст внутри ячейки стал вертикальным.
+      const buttons = doc.querySelectorAll('#screen .who .role-options-link');
+      const label = buttons[0]?.querySelector('span');
+      if (buttons.length !== 1 || !label || !label.clientWidth) throw new Error('Нет кнопки настроек классификатора');
+      const range = doc.createRange();
+      range.selectNodeContents(label);
+      if (range.getClientRects().length !== 1 || label.scrollWidth > label.clientWidth + 1 ||
+          buttons[0].scrollWidth > buttons[0].clientWidth + 1) {
+        throw new Error('Не помещается подпись кнопки классификатора');
+      }
+    }
+    if (exercise) await exercise(doc);
     return data;
   } finally {clearTimeout(timeout); observer?.disconnect(); frame.remove();}
 }
@@ -159,7 +173,7 @@ function row(parent, values, fail) {
   for (const value of values) tr.insertCell().textContent = value;
 }
 async function check() {
-  el('run').disabled = true;
+  el('run').disabled = el('test-graph').disabled = true;
   const widths = params.get('check') === 'mobile' ? sizes.filter(s => s[0] <= 430) : sizes;
   const ids = params.get('check') === 'more' ? more : ['all','mobile'].includes(params.get('check')) ? Object.keys(screens) : [...Object.keys(screens),...more];
   const jobs = ids.flatMap(id => widths.map(pair => ({id,pair})));
@@ -191,7 +205,77 @@ async function check() {
     }
   }
   await Promise.all(Array.from({length:5},worker));
-  el('run').disabled = false;
+  el('run').disabled = el('test-graph').disabled = false;
+}
+// Отдельный прогон в тех же изолированных кадрах, только с вымышленными записями.
+// Проверяем переход по фактической цели нажатия и штатный обработчик клавиатуры.
+async function openNode(doc, index, input) {
+  const win = doc.defaultView;
+  const links = doc.querySelectorAll('.graph .node[role=link][data-goto]');
+  const link = links[index];
+  if (links.length !== 4 || !link || link.tabIndex !== 0) throw new Error('Нет четырёх доступных ссылок');
+  const address = link.dataset.goto;
+  const name = link.getAttribute('aria-label');
+  const hit = link.querySelector('.node-hit');
+  if (!hit || !name || !/^memory:node:\d+$/.test(address)) throw new Error('Нет адреса, подписи или области нажатия');
+  if (input === 'Enter') {
+    link.dispatchEvent(new win.KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}));
+  } else {
+    hit.scrollIntoView({block:'center', inline:'center', behavior:'instant'});
+    const box = hit.getBoundingClientRect();
+    const target = doc.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    if (box.width < 43.99 || box.height < 43.99 || !link.contains(target)) throw new Error('Центр перекрыт или область меньше 44 × 44');
+    target.dispatchEvent(new win.MouseEvent('click', {bubbles:true, cancelable:true}));
+  }
+  await new Promise((resolve,reject) => {
+    const observer = new MutationObserver(ready);
+    const timeout = setTimeout(() => {
+      if (ready()) return;
+      observer.disconnect();
+      reject(new Error('Не открыт ' + address + '. На экране ' + (doc.getElementById('screen')?.dataset.screen || 'нет данных')));
+    }, 8000);
+    function ready() {
+      const screen = doc.getElementById('screen');
+      if (screen?.dataset.screen !== address) return false;
+      clearTimeout(timeout);
+      observer.disconnect();
+      const current = screen.querySelector('.graph .node[aria-current="page"]');
+      if (current?.dataset.goto !== address || !screen.textContent.includes('Узел · ' + name)) {
+        reject(new Error('Выделение и карточка не совпали'));
+      } else resolve();
+      return true;
+    }
+    // htmx может вернуть data-screen после подмены дочерних узлов.
+    observer.observe(doc.body, {subtree:true, childList:true, attributes:true, attributeFilter:['data-screen']});
+    ready();
+  });
+  return name;
+}
+async function checkGraph() {
+  el('run').disabled = el('test-graph').disabled = true;
+  const table = document.createElement('table');
+  row(table.createTHead(), ['Узел','Ширина','Действие','Результат']);
+  const results = table.createTBody();
+  el('report').replaceChildren(table);
+  let passed = 0, total = 0;
+  try {
+    await Promise.all([referenceSizes[1], sizes.at(-1), sizes.at(-2)].map(async pair => {
+      for (const input of ['Enter','Нажатие']) {
+        for (let index = 0; index < 4; index++) {
+          el('status').textContent = 'Проверяю переходы по графу… ' + (++total);
+          let name = String(index + 1);
+          try {
+            await sample('memory:graph', pair, async doc => {name = await openNode(doc, index, input);});
+            row(results, [name, pair[0], input, 'Карточка и выделение совпали']);
+            passed++;
+          } catch (error) {
+            row(results, [name, pair[0], input, error.message], true);
+          }
+        }
+      }
+    }));
+    el('status').textContent = 'Граф памяти. Успешные переходы ' + passed + ' из ' + total + '.';
+  } finally {el('run').disabled = el('test-graph').disabled = false;}
 }
 section.onchange = display;
 size.onchange = () => {matchDesk = false; display();};
@@ -200,6 +284,8 @@ el('blend').oninput = () => blend(+el('blend').value);
 el('native').onclick = () => blend(100);
 el('web').onclick = () => blend(0);
 el('run').onclick = check;
+el('test-graph').onclick = checkGraph;
 window.addEventListener('resize',scaleStage);
 display();
+if (!capture && params.get('check') === 'graph') checkGraph();
 if (!capture && ['all','mobile','more','full'].includes(params.get('check'))) check();

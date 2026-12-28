@@ -83,14 +83,16 @@
   font: inherit; text-decoration: none; cursor: pointer; list-style: none;
 }
 .desk-rail-button.desk-space {
-  width: 32px; min-height: 32px; background: var(--avatar-bg);
+  width: 32px; min-height: 32px; border-radius: 9px; background: var(--avatar-bg);
   font-size: 14px; font-weight: 600; color: #fff;
 }
 .desk-rail-button.desk-space:hover { background: var(--desk-primary); }
 .desk-rail-button::-webkit-details-marker { display: none; }
 .desk-rail-button svg { width: 18px; height: 18px; flex: none; }
+.desk-menu-toggle svg { width: 19px; height: 19px; }
+.desk-rail-button[hidden], [data-calendar-rail-toggle]:not([hidden]) + .desk-rail-spacer { display: none; }
 .desk-rail-button:is(:hover, .selected), .desk-theme[open] > summary { background: var(--surface); }
-.desk-rail-button.selected { color: var(--accent); }
+.desk-rail-button.selected { color: var(--text); box-shadow: inset 0 0 0 1px var(--border-subtle); }
 .desk-rail-button:focus-visible, .desk-context-link:focus-visible, .desk-context-summary:focus-visible,
 .desk-theme-options button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .desk-rail-count {
@@ -127,9 +129,9 @@
     align-items: center; gap: 12px; padding-block: 12px;
     background: var(--menu-bg); border-inline-end: 1px solid var(--border);
   }
-  .desk-rail-spacer { height: 32px; }
+  .desk-rail-spacer { flex: 0 0 32px; }
   .desk-rail-scroll, .desk-rail-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .desk-rail-scroll { width: 100%; flex: 1; min-height: 0; overflow-y: auto; padding-block: 2px; }
+  .desk-rail-scroll { width: 100%; flex: 1; min-height: 0; overflow-y: auto; }
   .desk-rail-foot { padding-bottom: 0; }
   .desk-context {
     display: flex; flex-direction: column; flex: 0 0 var(--desk-context-width); width: var(--desk-context-width);
@@ -385,4 +387,23 @@
 @media (min-width: 1430px) and (max-width: 1649px) {
   html[data-desk-centre="open"][data-desk-centre-panel] #window { padding-inline-end: 0; }
   html[data-desk-centre-panel] .desk-settings { width: 100%; }
+}
+
+/* Параметры роли раскрываются с места её назначения. */
+.role-preferences { margin-block-start: 4px; }
+.role-options-link { margin-block-start: 4px; background: none; border: 0; font: inherit; }
+.role-preferences > summary, .role-options-link {
+  display: inline-flex; align-items: center; gap: 5px; width: max-content;
+  max-width: 100%; padding: 4px 6px; border-radius: 6px; cursor: pointer;
+  color: var(--accent); list-style: none; font-size: var(--fs-meta);
+}
+.role-preferences > summary::-webkit-details-marker { display: none; }
+.role-preferences > summary:is(:hover, :focus-visible), .role-options-link:is(:hover, :focus-visible) { background: var(--surface); }
+@media (max-width: 720px) { .role-options-link { min-height: 44px; } }
+.role-preference-fields { margin-block-start: 6px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+.role-preference-fields .row { flex-wrap: wrap; padding-inline: 0; }
+.role-preference-fields .right-side, .role-preference-fields label.select { justify-content: start; max-width: 100%; }
+.role-preference-fields label.select select { max-width: 100%; }
+@media (max-width: 720px) {
+  .role-preferences > summary { min-height: 44px; min-width: 44px; }
 }

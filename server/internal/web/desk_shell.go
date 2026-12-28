@@ -16,6 +16,7 @@ type deskNavigation struct {
 	Context  []Item
 	Footer   []FooterLine
 	Toggle   bool
+	Calendar bool
 }
 
 type deskNavItem struct {
@@ -26,6 +27,7 @@ type deskNavItem struct {
 
 func deskShellNavigation(scr Screen) deskNavigation {
 	out := deskNavigation{Owner: scr.Owner, Footer: scr.Footer, Toggle: len(scr.Panel) != 0 || scr.PanelTitle != ""}
+	out.Calendar = deskAddressIn(scr.Addr, "calendar")
 	rootKeys := make(map[string]bool, len(scr.Items))
 	var active *Item
 	best := 0
@@ -204,18 +206,41 @@ func deskContentKind(scr Screen) string {
 func deskRailIcon(item deskNavItem) string {
 	switch item.Family {
 	case "inbox":
-		return "envelope"
+		return "desk-mail"
 	case "calendar":
-		return "calendar"
-	case "tasks:personal", "tasks:personal~wiki":
-		return "checklist"
+		return "desk-calendar"
+	case "tasks:personal":
+		return "desk-list-checks"
+	case "tasks:personal~wiki":
+		return "desk-book-open"
+	case "tasks":
+		return "desk-clock"
+	case "ask":
+		return "desk-messages-square"
+	case "files":
+		return "desk-files"
+	case "scripts":
+		return "desk-code-xml"
+	case "modules":
+		return "desk-puzzle"
+	case "health":
+		return "desk-activity"
 	case "settings":
-		return "gearshape"
+		return "desk-settings"
 	case "notifications":
-		return "bell"
+		return "desk-bell"
+	case "mail-client:folders":
+		return "desk-folder"
+	case "mail-client:drafts":
+		return "desk-file"
+	case "mail-client:sent":
+		return "desk-send"
 	}
-	if HasIcon(item.Icon) {
-		return item.Icon
+	if strings.HasPrefix(item.Family, "inbox@") {
+		return "desk-inbox"
 	}
-	return "cube"
+	if strings.HasPrefix(item.Family, "mail-client:folder~") {
+		return "desk-folder"
+	}
+	return "desk-blocks"
 }

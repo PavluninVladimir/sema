@@ -422,7 +422,7 @@ const markupTemplate = `
     {{with (deskNav .).Settings}}
     {{$labelled := or (deskAddress $.Addr "files") (deskAddress $.Addr "memory")}}
     <button class="centre-launch icon-action{{if $labelled}} centre-launch-labelled{{end}}" type="button" aria-label="Настройки" aria-controls="desk-settings" aria-expanded="false"
-      title="Настройки" data-centre-owner="{{$.Owner}}" data-centre-open>{{icon "gearshape" "icon-18"}}{{if $labelled}}<span aria-hidden="true">Настройки</span>{{end}}</button>
+      title="Настройки" data-centre-owner="{{$.Owner}}" data-centre-open>{{icon "desk-settings" "icon-18"}}{{if $labelled}}<span aria-hidden="true">Настройки</span>{{end}}</button>
     {{end}}
 {{end}}
 
@@ -511,10 +511,12 @@ const markupTemplate = `
   {{if eq .Kind "текст"}}{{if eq .Style "callout"}}<div class="callout">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Text}}</div>{{else}}<div class="{{if eq .Style "secondary"}}caption{{else if eq .Style "day"}}feed-day{{else if eq .Style "error"}}error{{else if eq .Style "mail-empty"}}letter-empty{{else if eq .Style "wiki-body"}}wiki-body{{else}}paragraph{{end}}">{{.Text}}</div>{{end}}{{end}}
 
   {{if eq .Kind "граф"}}
+  <div class="memory-diagram">
   {{template "graph" .Graph}}
-  <details class="expansion-wrap"><summary>Списком</summary>
+  <details class="expansion-wrap"><summary><span class="graph-count">{{len .Graph.Nodes}} из {{.Graph.Total}} узлов</span><span class="graph-open">Списком</span><span class="graph-close">Свернуть список</span></summary>
     {{range .Children}}{{template "block" .}}{{end}}
   </details>
+  </div>
   {{end}}
 
   {{if eq .Kind "пусто"}}
@@ -596,22 +598,32 @@ const markupTemplate = `
         {{/* подписи колонок едут и в ячейки (data-label): на телефоне шапки
              нет, строка раскладывается карточкой, и подпись печатается перед
              значением. Первая колонка — название строки, ячейки идут со второй */}}
-        {{$cols := .Columns}}
+        {{$cols := .Columns}}{{$rolesTable := eq .ID "roles-table"}}
         {{range .Children}}
           {{if eq .Kind "текст"}}
           <tr><td class="table-empty" colspan="{{len $cols}}">{{.Text}}</td></tr>
           {{else}}
+          {{$inlineRole := and $rolesTable (eq (len .Buttons) 1) (not (or .Menu .Toggle .Selects .Children)) (eq (index .Buttons 0).Action "$goto")}}
           <tr{{if .Level}} class="table-row {{.Level}}"{{end}}{{if .ID}} data-hl="r:{{.ID}}"{{end}}>
             <td class="who">
               <span class="title">{{.Name}}{{range .Pills}}<span class="pill {{.Level}}">{{.Text}}</span>{{end}}</span>
               {{if .Caption}}<small>{{.Caption}}</small>{{end}}
+              {{if $inlineRole}}{{with index .Buttons 0}}
+              <button type="button" class="role-options-link" aria-label="{{.Name}}" title="{{.Name}}" {{attrs .}}>{{icon "desk-settings" "icon-16"}}<span>Настроить</span></button>
+              {{end}}{{end}}
+              {{if and $rolesTable .Children}}
+              <details class="role-preferences" data-role-preferences="{{.ID}}">
+                <summary id="role-options-{{.ID}}" title="Настроить · {{.Name}}" aria-label="Настроить · {{.Name}}">{{icon "desk-settings" "icon-16"}}<span>Настроить</span></summary>
+                <div class="role-preference-fields">{{range .Children}}{{template "block" .}}{{end}}</div>
+              </details>
+              {{end}}
             </td>
             {{range $i, $cell := .Cells}}
             <td class="table-cell{{if $cell.Mono}} mono{{end}}{{if $cell.Level}} {{$cell.Level}}{{end}}{{if $cell.Select}} has-select{{end}}"{{if at $cols (inc $i)}} data-label="{{at $cols (inc $i)}}"{{end}}{{if $cell.Tooltip}} title="{{$cell.Tooltip}}"{{end}}>
               {{if $cell.Select}}{{template "select" $cell.Select}}{{else if $cell.Button.Action}}<button class="action link" {{attrs $cell.Button}}>{{if $cell.Text}}{{$cell.Text}}{{else}}{{$cell.Button.Name}}{{end}}</button>{{else}}{{$cell.Text}}{{end}}
             </td>
             {{end}}
-            {{if or .Toggle .Buttons .Selects .Menu}}
+            {{if and (not $inlineRole) (or .Toggle .Buttons .Selects .Menu)}}
             <td class="table-cell controls">
               <div class="right-side">
                 {{template "row-controls" .}}
@@ -1112,26 +1124,30 @@ const markupTemplate = `
      ячейке таблицы. Общий набор вариантов (OptionSet) собирает клиент в тот
      миг, когда список открыли, — в самой разметке остаётся одно значение */}}
 {{define "select"}}<label class="select">{{if .Label}}<span class="select-label">{{.Label}}</span>{{end}}<select name="{{.Name}}"{{if .SpokenLabel}} aria-label="{{.SpokenLabel}}"{{end}} hx-post="/do" hx-target="#window" hx-swap="innerHTML"
-          hx-vals='{"action":"{{.Action.Action}}","target":"{{.Action.Target}}"}'{{if .OptionSet}} data-option-set="{{.OptionSet}}"{{end}}>
-    {{if .OptionSet}}<option value="{{.Value}}" selected>{{.Value}}</option>{{else}}{{$val := .Value}}{{range .Options}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}{{end}}
+          hx-vals='{"action":"{{.Action.Action}}","target":"{{.Action.Target}}"}'{{if .OptionSet}} data-option-set="{{.OptionSet}}"{{end}}{{if .Action.Confirm}} data-role-confirm="{{.Action.Confirm}}"{{end}}>
+    {{if .OptionSet}}<option value="{{.Value}}" selected>{{.Value}}</option>{{else}}{{$val := .Value}}{{if and (not $val) (or (eq .Action.Action "choose_image_connection") (eq .Action.Action "choose_vector_connection"))}}<option value="" selected disabled>Выбрать</option>{{end}}{{range .Options}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}{{end}}
   </select></label>{{end}}
 
 {{define "graph"}}
-<figure class="graph" role="img" aria-label="Граф памяти: {{len .Nodes}} узлов и {{len .Edges}} связей">
-  <svg viewBox="0 0 {{.Width}} {{.Height}}" preserveAspectRatio="xMidYMid meet">
-    {{range .Edges}}<line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}" class="edge"/>{{end}}
+<figure class="graph" role="group" aria-label="Граф памяти">
+  <div class="graph-viewport">
+  <svg role="group" aria-label="Связи записей">
+    {{range .Edges}}<line x1="{{graphAt .X1 $.Width}}" y1="{{graphAt .Y1 $.Height}}" x2="{{graphAt .X2 $.Width}}" y2="{{graphAt .Y2 $.Height}}" class="edge"/>{{end}}
     {{/* узел — переход на свой экран (связи, записи-источники), как строка
          списка: клик, Enter, наведение подгружает экран заранее. Полное имя
          и область — подсказкой: подпись под кружком обрезана */}}
     {{range .Nodes}}
-      <g class="node{{if .Dim}} dim{{end}}{{if .Selected}} selected{{end}}"{{if .Addr}} data-goto="{{.Addr}}" tabindex="0" role="link" aria-label="{{.Name}}"{{end}}>
+      {{$x := graphAt .X $.Width}}{{$y := graphAt .Y $.Height}}
+      <g class="node{{if .Dim}} dim{{end}}{{if .Selected}} selected{{end}}"{{if .Addr}} data-goto="{{.Addr}}" tabindex="0" role="link" aria-label="{{.Name}}"{{if .Selected}} aria-current="page"{{end}}{{end}}>
         <title>{{.Name}}{{if .Area}} · {{.Area}}{{end}}</title>
-        <circle cx="{{.X}}" cy="{{.Y}}" r="{{.Radius}}"{{if .Color}} style="fill:{{.Color}}"{{end}}/>
-        <text x="{{.X}}" y="{{add .Y .Radius 14}}" text-anchor="middle">{{nodeLabel .Name}}</text>
+        {{if .Addr}}<rect class="node-hit" x="{{$x}}" y="{{$y}}" transform="translate(-22,-22)" width="44" height="44" fill="transparent"/>{{end}}
+        <circle cx="{{$x}}" cy="{{$y}}" r="{{.Radius}}"{{if .Color}} style="fill:{{.Color}}"{{end}}/>
+        <text x="{{$x}}" y="{{$y}}" dy="30" text-anchor="middle">{{nodeLabel .Name}}</text>
       </g>
     {{end}}
   </svg>
-  <figcaption>{{len .Nodes}} из {{.Total}} узлов · крупнее те, у кого больше связей · цвет — область{{if .Legend}}:{{range .Legend}} <span class="area-mark"><span class="dot" style="background:{{.Color}}"></span>{{.Name}}</span>{{end}}{{end}}</figcaption>
+  </div>
+  {{if .Legend}}<figcaption><span class="graph-legend">{{range .Legend}} <span class="area-mark"><span class="dot" style="background:{{.Color}}"></span>{{.Name}}</span>{{end}}</span></figcaption>{{end}}
 </figure>
 {{end}}
 

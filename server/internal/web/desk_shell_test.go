@@ -287,3 +287,61 @@ func deskShellTestAttr(node *html.Node, name string) string {
 	}
 	return ""
 }
+
+func TestRailSharesDeskSymbolsAndCalendarToggle(t *testing.T) {
+	for family, want := range map[string]string{
+		"inbox": "mail", "calendar": "calendar", "tasks:personal": "list-checks", "tasks:personal~wiki": "book-open",
+		"tasks": "clock", "ask": "messages-square", "files": "files", "scripts": "code-xml",
+		"modules": "puzzle", "health": "activity", "settings": "settings", "notifications": "bell",
+		"inbox@work": "inbox", "mail-client:folder~work": "folder", "mail-client:drafts": "file", "mail-client:sent": "send", "unknown": "blocks",
+	} {
+		item := deskNavItem{Family: family}
+		if got := deskRailIcon(item); got != "desk-"+want || !HasIcon(got) {
+			t.Errorf("%s получил значок %q", family, got)
+		}
+	}
+	for id := range deskIconPaths {
+		if !strings.Contains(string(iconSprite), `<symbol id="`+id+`" viewBox="0 0 24 24"`) ||
+			!strings.Contains(string(Icon(id, "desk-rail-icon")), `?v=`+Build()+`#`+id+`"`) {
+			t.Errorf("нет ссылки на значок Desk %q", id)
+		}
+	}
+	if Icon(`desk-calendar" onclick="alert(1)`, "desk-rail-icon") != "" {
+		t.Fatal("неизвестный значок стал разметкой")
+	}
+	for _, tc := range []struct {
+		addr                    string
+		panel, calendar, normal bool
+	}{
+		{"calendar:week", false, true, false}, {"calendar:day", true, false, true}, {"health", false, false, false},
+	} {
+		scr := Screen{Addr: tc.addr, Items: []Item{{Key: "calendar", Addr: "calendar", Name: "Календарь"}}}
+		if tc.panel {
+			scr.PanelTitle = "Вкладки"
+		}
+		doc := renderDeskShellTestScreen(t, scr)
+		calendar, normal := 0, 0
+		visitDeskShellTestNodes(doc, func(n *html.Node) {
+			hidden := false
+			for _, attr := range n.Attr {
+				if attr.Key == "hidden" {
+					hidden = true
+				}
+			}
+			for _, attr := range n.Attr {
+				switch attr.Key {
+				case "data-desk-menu-toggle":
+					normal++
+				case "data-calendar-rail-toggle":
+					calendar++
+					if !hidden || deskShellTestAttr(n, "aria-controls") != "cp-calendar-sources" {
+						t.Error("до загрузки календаря кнопка его панели должна быть скрыта")
+					}
+				}
+			}
+		})
+		if (calendar == 1) != tc.calendar || (normal == 1) != tc.normal || calendar+normal > 1 {
+			t.Errorf("%s: кнопок календаря %d, обычных %d", tc.addr, calendar, normal)
+		}
+	}
+}

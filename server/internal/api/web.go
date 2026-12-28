@@ -1321,7 +1321,7 @@ func layoutGraph(g *Graph) *web.Graph {
 		радиус := float64(кольцо) * шагКольца
 		x, y := цx+радиус*math.Cos(угол), цy+радиус*math.Sin(угол)
 		место[н.ID] = [2]float64{x, y}
-		размер := 9.0 + math.Min(float64(вес[н.ID])*1.6, 13)
+		размер := 6.0 + math.Min(float64(вес[н.ID]), 8)
 		out.Nodes = append(out.Nodes, web.Node{
 			ID: н.ID, Name: н.Label, Area: н.Area, X: x, Y: y, Radius: размер,
 			Color: н.Color, Dim: н.Dim, Selected: н.Selected, Addr: н.Target,

@@ -101,6 +101,10 @@
       return;
     }
     if (menu && keyboardItems(event, Array.from(menu.querySelectorAll('.dropdown button:not(:disabled), .dropdown a[href]')))) return;
+    if (event.key === 'Escape' && closeRolePreferences(event.target)) {
+      event.preventDefault();
+      return;
+    }
     const tabs = event.target.closest('[role="tablist"]');
     if (tabs && event.target.matches('[role="tab"]') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
       keyboardItems(event, Array.from(tabs.querySelectorAll('[role="tab"]:not([aria-disabled="true"])')));
@@ -162,11 +166,12 @@
     }
     if (!sameAddress) return null;
     if (previous.id) return scope.querySelector('#' + CSS.escape(previous.id));
-    const action = previous.getAttribute('data-centre-hx-vals');
+    const attribute = previous.hasAttribute?.('hx-vals') ? 'hx-vals' : 'data-centre-hx-vals';
+    const action = previous.getAttribute(attribute);
     if (action) {
-      return Array.from(scope.querySelectorAll('[data-centre-hx-vals]'))
+      return Array.from(scope.querySelectorAll('[' + attribute + ']'))
         .find((item) => item.tagName === previous.tagName && item.name === previous.name &&
-          item.getAttribute('data-centre-hx-vals') === action);
+          item.getAttribute(attribute) === action);
     }
     if (previous.matches('button[type="submit"][name]')) {
       return Array.from(scope.querySelectorAll('button[type="submit"][name]'))
@@ -178,6 +183,45 @@
   function settingsError(fragment) {
     // /do may return the same screen with a validation error and HTTP 200.
     return fragment.querySelector('.feed > .column > .error:first-child')?.textContent.trim();
+  }
+
+  function rememberRolePreferences(scope) {
+    return new Set(Array.from(scope.querySelectorAll('details[data-role-preferences][open]'),
+      (details) => details.dataset.rolePreferences));
+  }
+
+  function restoreRolePreferences(scope, expanded) {
+    for (const details of scope.querySelectorAll('details[data-role-preferences]')) {
+      details.open = expanded.has(details.dataset.rolePreferences);
+    }
+  }
+
+  const confirmedRoleChoices = new WeakSet();
+  async function confirmRoleChoice(event) {
+    const field = event.target;
+    if (!field.matches('select[data-role-confirm]') || confirmedRoleChoices.has(field)) return;
+    event.stopImmediatePropagation();
+    const previous = Array.from(field.options).find((option) => option.defaultSelected)?.value ?? '';
+    const selected = field.value;
+    if (previous === selected) return;
+    const accepted = await sema.confirm(field.dataset.roleConfirm, 'Продолжить', false);
+    if (!field.isConnected || field.value !== selected) return;
+    field.focus({ preventScroll: true });
+    if (!accepted) {
+      field.value = previous;
+      return;
+    }
+    confirmedRoleChoices.add(field);
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    confirmedRoleChoices.delete(field);
+  }
+
+  function closeRolePreferences(target) {
+    const details = target.closest('details[data-role-preferences][open]');
+    if (!details) return false;
+    details.open = false;
+    details.querySelector('summary').focus({ preventScroll: true });
+    return true;
   }
 
   function setupCentre() {
@@ -502,6 +546,7 @@
         const active = document.activeElement;
         const hadFocus = panel.contains(active);
         const focus = hadFocus ? active : lastFocus;
+        if (!changedAddress) restoreRolePreferences(fragment, rememberRolePreferences(body));
         if (writing && !changedAddress) keepDrafts(fragment);
         body.replaceChildren(fragment);
         body.hidden = false;
@@ -641,7 +686,7 @@
         event.stopPropagation();
         const menu = event.target.closest('.row-menu[open]');
         if (menu) closeMenu(menu);
-        else hide();
+        else if (!closeRolePreferences(event.target)) hide();
       } else if (event.key === 'Tab' && panel.getAttribute('aria-modal') === 'true') {
         const stops = Array.from(panel.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary'))
           .filter((node) => node.getClientRects().length > 0 && node.tabIndex >= 0);
@@ -792,6 +837,26 @@
     document.body.append(panel);
     return { open, hide };
   }
+
+  document.addEventListener('change', confirmRoleChoice, true);
+  let rolesBeforeSwap;
+  document.body.addEventListener('htmx:before:swap', () => {
+    const screen = document.querySelector('#screen[data-content-parity="models"]');
+    if (!screen) { rolesBeforeSwap = null; return; }
+    const focus = document.activeElement;
+    rolesBeforeSwap = {
+      address: screen.dataset.screen, expanded: rememberRolePreferences(screen),
+      focus: screen.contains(focus) && focus.closest('[data-role-preferences], select[data-role-confirm], [data-hl="r:image-model"]') ? focus : null,
+    };
+  });
+  document.body.addEventListener('htmx:after:swap', () => {
+    const screen = document.querySelector('#screen[data-content-parity="models"]');
+    const state = rolesBeforeSwap;
+    rolesBeforeSwap = null;
+    if (!screen || !state || state.address !== screen.dataset.screen) return;
+    restoreRolePreferences(screen, state.expanded);
+    settingsFocus(screen, state.focus, true)?.focus({ preventScroll: true });
+  });
 
   document.addEventListener('click', (event) => {
     const launch = event.target.closest('[data-centre-open], [data-desk-space]');

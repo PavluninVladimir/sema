@@ -263,6 +263,10 @@
   }
   function attach() {
     syncMemoryReturn();
+    for (const viewport of document.querySelectorAll('.graph-viewport:not([data-positioned])')) {
+      viewport.dataset.positioned = 'true';
+      viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+    }
     if (sender && (sender.card.hidden || !senderIsCurrent(sender))) closeSender();
     for (const avatar of document.querySelectorAll('.letter-avatar:not([data-tone])')) {
       const title = avatar.parentElement.querySelector('.letter-name .title, strong');

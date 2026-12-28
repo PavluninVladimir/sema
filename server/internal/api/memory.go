@@ -1200,7 +1200,7 @@ func (s *Server) buildMemoryGraph(doc *Document, focus int64) error {
 	if eyes == "" {
 		eyes = "вы"
 	}
-	doc.HeaderSelects = []Select{{Name: "value", Value: eyes, Options: eyesOptions, Action: Action{Action: "set_graph_eyes"}}}
+	doc.HeaderSelects = []Select{{Name: "value", Label: "Глазами", Value: eyes, Options: eyesOptions, Action: Action{Action: "set_graph_eyes"}}}
 	g, одиночки, прочитано := s.memoryGraphComponent(focus, "")
 	g.Layout = "fill"
 	nodes := 0

@@ -15,7 +15,7 @@ SNAPSHOT = ROOT / "responses.json"
 REFERENCES = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else None
 TOOLS = Path(__file__).resolve().parent
 SCREENS = {"agenda", "calendar-week", "inbox", "tasks-personal", "tasks-personal_wiki",
-           "chat-1", "memory", "files", "settings-models", "settings-agents", "health", "notifications"}
+           "chat-1", "memory", "memory-graph", "memory-node-1", "files", "settings-models", "settings-agents", "health", "notifications"}
 
 
 class FixtureServer(ThreadingHTTPServer):

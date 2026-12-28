@@ -20,6 +20,8 @@ class ComparisonAccess(unittest.TestCase):
         refs.mkdir()
         (root / 'desk-seed.sqlite').write_bytes(b'private')
         (refs / 'inbox.png').write_bytes(b'example-png')
+        for name in ('memory-graph', 'memory-node-1'):
+            (refs / (name+'.png')).write_bytes(b'graph-png')
         (refs / 'files.png').symlink_to(root / 'desk-seed.sqlite')
         (refs / 'unknown.png').write_bytes(b'not-allowed')
         policy = "default-src 'self'; frame-ancestors 'none'"
@@ -55,7 +57,9 @@ class ComparisonAccess(unittest.TestCase):
         self.assertRegex(page, rb'compare\.js\?v=[0-9]+')
         self.request('/compare.js', 200)
         self.assertEqual(self.request('/reference/inbox.png', 200)[1], b'example-png')
-        for path in ['/desk-seed.sqlite', '/responses.json', '/reference/files.png', '/reference/unknown.png',
+        for name in ('memory-graph', 'memory-node-1'):
+            self.assertEqual(self.request('/reference/'+name+'.png?v=1', 200)[1], b'graph-png')
+        for path in ['/reference/memory-node-2.png', '/desk-seed.sqlite', '/responses.json', '/reference/files.png', '/reference/unknown.png',
                      '/reference/%2e%2e/desk-seed.sqlite', '/reference/%2Fetc%2Fhosts', '/server.py']:
             self.request(path, 404)
         self.request('/compare', 403, Host='unknown.test')

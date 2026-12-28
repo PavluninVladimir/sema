@@ -128,7 +128,7 @@ const scope = {
 };
 const routes = [];
 const navigation = {
-  location, URL, URLSearchParams, sema: { closeSettingsPicker() {} },
+  location, URL, URLSearchParams, Event, sema: { closeSettingsPicker() {} },
   panel: {}, writing: false, searchTimer: null, screenSearchTimer: null, clearTimeout() {}, dirty: () => false,
   openDocument: async (url) => routes.push(url.searchParams.get('screen')),
   body: { replaceChildren() {} }, showCatalog: focus => routes.push(focus ? 'catalog-focus' : 'catalog'),
@@ -136,7 +136,7 @@ const navigation = {
 };
 runInNewContext(shellBlock('  const settingsAddress', '  function setupCentre') +
   shellBlock('    async function navigate', '    function open(origin)') +
-  'globalThis.settingsFocus = settingsFocus; globalThis.settingsError = settingsError; globalThis.navigate = navigate;', navigation);
+  'Object.assign(globalThis, { settingsFocus, settingsError, navigate, rememberRolePreferences, restoreRolePreferences, confirmRoleChoice });', navigation);
 assert.equal(navigation.settingsFocus(scope, savedFocus, true), spareModel);
 assert.equal(navigation.settingsFocus(scope, savedFocus, false), null);
 assert.equal(navigation.settingsFocus(scope, previousTab, false), activeTab);
@@ -205,6 +205,32 @@ runInNewContext(shellBlock('  const settingsAddress', '  function connectionAddr
   'globalThis.loadPart = loadPart; globalThis.syncSavedRevisions = syncSavedRevisions;',
   partsMock);
 (async () => {
+  const previous = { dataset: { rolePreferences: 'embed-model' } };
+  const fresh = [{ dataset: { rolePreferences: 'embed-model' } }, { dataset: { rolePreferences: 'image-model' } }];
+  const expanded = navigation.rememberRolePreferences({ querySelectorAll: () => [previous] });
+  navigation.restoreRolePreferences({ querySelectorAll: () => fresh }, expanded);
+  assert.deepEqual(fresh.map(row => row.open), [true, false]);
+  let confirmed = false;
+  let submitted = 0;
+  navigation.sema.confirm = async () => confirmed;
+  const chooser = {
+    matches: selector => selector === 'select[data-role-confirm]', isConnected: true,
+    dataset: { roleConfirm: 'Пересчитать индекс?' },
+    options: [{ defaultSelected: true, value: '' }, { value: 'Vector' }],
+    value: 'Vector', focus() {},
+    dispatchEvent() {
+      submitted++;
+      navigation.confirmRoleChoice({ target: chooser, stopImmediatePropagation() { assert.fail('confirmed change was trapped twice'); } });
+    },
+  };
+  const change = { target: chooser, stopImmediatePropagation() {} };
+  await navigation.confirmRoleChoice(change);
+  assert.equal(chooser.value, '');
+  assert.equal(submitted, 0);
+  chooser.value = 'Vector';
+  confirmed = true;
+  await navigation.confirmRoleChoice(change);
+  assert.equal(submitted, 1);
   await rejectedWrite.openDocument(new URL('/do', location.origin), 'POST');
   assert.deepEqual(errorStates, ['Сохраняю…', 'Имя уже занято']);
   assert.equal(agentDraft.name, 'агент с черновиком', 'HTTP 200 validation error must keep the original form');

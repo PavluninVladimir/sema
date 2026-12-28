@@ -290,7 +290,13 @@ func (s *Server) modelsActions(req actionRequest) (string, error) {
 	case "set_role_model":
 		// в списке модель показана вместе с провайдером — в роль кладём
 		// имя: роль указывает на модель, а не на строку экрана
-		return "", s.eng.SetRoleField(req.Target, "model", modelName(req.Params["value"]))
+		model := modelName(req.Params["value"])
+		clearVision := req.Target == engine.RoleVision && s.eng.Role(engine.RoleVision).Model != model
+		err := s.eng.SetRoleField(req.Target, "model", model)
+		if err == nil && clearVision {
+			s.eng.ResetVisionState()
+		}
+		return "", err
 	case "set_role_spare":
 		return "", s.eng.SetRoleField(req.Target, "spare", modelName(req.Params["value"]))
 	case "set_role_timeout":

@@ -132,6 +132,7 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 		}
 		return
 	}
+	var pwaSettings []Component
 	table := Component{Type: "table", ID: "roles-table",
 		Title:    "Кто отвечает, когда Сёме нужна модель · основная · запасная · сколько секунд ждём",
 		Columns:  []string{"Роль", "Основная", "Запасная", "Ждём", "Последний ответ"},
@@ -149,6 +150,7 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 				}
 			}
 		}
+		table.Children, pwaSettings = s.pwaRoleAssignments(rows, label, cards)
 	}
 	add(table)
 	add(courtNote(s))
@@ -161,7 +163,13 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 		add(Component{Type: "section", ID: "role-fails", Title: "Последние отказы · показываем нарочно", Children: fails})
 	}
 
-	s.serviceRoles(add, label, doc.offline)
+	if doc.pwaLive {
+		for _, block := range pwaSettings {
+			add(block)
+		}
+	} else {
+		s.serviceRoles(add, label, doc.offline)
+	}
 	if doc.offline {
 		doc.partial = true // эмбеддер и распознавание — запомненным, а не спрошенным
 	}
@@ -172,7 +180,9 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 				"Подключённая модель, которую никто не спрашивает, денег не стоит — выключать её не нужно. " +
 				"Не ответила основная — работу доделывает запасная, и в чате видно, кто ответил; три отказа подряд — " +
 				"роль уходит на полчаса отдохнуть, чтобы одна медленная модель не красила «Здоровье» в сплошные отказы."}}})
-	s.speechFine(add)
+	if !doc.pwaLive {
+		s.speechFine(add)
+	}
 }
 
 // lastCheckLine — итог последнего действия с моделью или провайдером («X:

@@ -10,8 +10,14 @@ const deskShellTemplate = `
     </button>{{end}}
     {{if .Toggle}}<button type="button" class="desk-rail-button desk-menu-toggle" data-desk-menu-toggle
       title="Скрыть боковое меню" aria-label="Скрыть боковое меню" aria-expanded="true">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11m-11 3.5h11m-11 3.5h11"/></svg>
-    </button>{{else}}<div class="desk-rail-spacer" aria-hidden="true"></div>{{end}}
+      {{icon "desk-menu" "desk-rail-icon"}}
+    </button>{{else}}
+      {{if .Calendar}}<button type="button" class="desk-rail-button desk-menu-toggle" data-calendar-rail-toggle hidden
+        title="Панель календарей и приглашений" aria-label="Панель календарей и приглашений" aria-controls="cp-calendar-sources">
+        {{icon "desk-menu" "desk-rail-icon"}}
+      </button>{{end}}
+      <div class="desk-rail-spacer" aria-hidden="true"></div>
+    {{end}}
     <div class="desk-rail-scroll">
       {{range .Roots}}{{template "desk-rail-link" .}}{{end}}
     </div>
@@ -26,7 +32,7 @@ const deskShellTemplate = `
     <div class="desk-context-header">
       <span title="{{.Title}}">{{.Title}}</span>
       {{with .Add}}<button type="button" class="desk-rail-button" title="{{.Name}}" aria-label="{{.Name}}" {{attrs .}}>
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+        {{icon "desk-plus" "desk-rail-icon"}}
       </button>{{end}}
     </div>
     <div class="desk-context-scroll">{{range .Context}}{{template "desk-context-item" .}}{{end}}</div>
@@ -69,7 +75,7 @@ const deskShellTemplate = `
 {{define "desk-theme"}}
 <details class="desk-theme" data-desk-theme-menu>
   <summary class="desk-rail-button" title="Тема оформления" aria-label="Тема оформления">
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M14 9.4A5.9 5.9 0 0 1 6.6 2 6 6 0 1 0 14 9.4ZM11 2.5v3m-1.5-1.5h3"/></svg>
+    {{icon "desk-sun-moon" "desk-rail-icon"}}
   </summary>
   <div class="desk-theme-options" role="group" aria-label="Тема оформления">
     <button type="button" data-desk-theme-choice="system" aria-pressed="true">Как в системе</button>

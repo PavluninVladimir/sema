@@ -26,6 +26,50 @@ type deskFixtureResponse struct {
 	Headers map[string]string `json:"headers"`
 }
 
+func seedDeskMemoryGraph(t *testing.T, st *store.Store) []string {
+	t.Helper()
+	const workshop = "Подготовка"
+	const demo = "Показ"
+	for _, name := range []string{workshop, demo} {
+		if err := st.SaveMemoryArea(&store.MemoryArea{Name: name, Title: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := []struct{ label, area string }{
+		{"Редактор", workshop}, {"«Орбита»", demo}, {"Сценарий показа", demo}, {"Заметки команды", workshop},
+	}
+	nodes := make([]int64, len(names))
+	for i, name := range names {
+		id, err := st.EnsureMemoryNode("сущность", name.label, name.area)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nodes[i] = id
+	}
+	record, err := st.SaveMemory(&store.Memory{
+		Kind: store.MemFact, Area: workshop, Agent: "Стенд",
+		Text: "Редактор в вымышленном проекте «Орбита» проверяет сценарий показа и читает заметки команды.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edge := range []struct {
+		from, to int
+		relation string
+	}{
+		{0, 1, "участвует в"}, {0, 2, "проверяет"}, {0, 3, "читает"}, {2, 1, "описывает"},
+	} {
+		if err := st.AddMemoryEdge(nodes[edge.from], nodes[edge.to], edge.relation, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	targets := make([]string, len(nodes))
+	for i, id := range nodes {
+		targets[i] = "memory:node:" + strconv.FormatInt(id, 10)
+	}
+	return targets
+}
+
 func TestDeskVisualFixtureExport(t *testing.T) {
 	out := os.Getenv("SEMA_DESK_FIXTURE_OUT")
 	if out == "" {
@@ -52,6 +96,7 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 	check(st.SavePersonalTask(store.PersonalTask{ID: "demo-task-3", Title: "Утвердить план встречи", Done: true}))
 	check(st.SaveWikiPage(store.WikiPage{ID: "demo-wiki", Title: "План показа «Орбиты»", Body: "# План показа\n\n## Подготовка\n\n- Проверить сценарий\n- Собрать материалы\n- Назначить встречу\n\n> Все имена и записи на стенде вымышлены."}))
 	check(st.SaveWikiPage(store.WikiPage{ID: "demo-wiki-notes", Title: "Заметки команды", Body: "## Решения\n\nСледующая встреча в 11:30.\n\n- Обновить список участников."}))
+	memoryNodes := seedDeskMemoryGraph(t, st)
 	chat, err := st.CreateChat("Подготовка показа")
 	check(err)
 	check(st.AddChatMsg(chat, "user", "Какие материалы взять на встречу?"))
@@ -145,6 +190,7 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 		"calendar:month", "calendar:year", "calendar:agenda", "calendar:new", "calendar:new~" + day,
 		"calendar:hours", "calendar:colors", "calendar:google", "calendar:event~demo-meeting-1", "calendar:event~demo-meeting-2",
 	}
+	extra = append(extra, memoryNodes...)
 	screens := append(append(append([]string{}, coreScreens...), extra...), messageScreens...)
 	for _, screen := range screens {
 		for _, phone := range []bool{false, true} {
@@ -201,6 +247,16 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 			t.Errorf("fixture missing %q", key)
 		}
 	}
+	for _, prefix := range []string{"desk:", "phone:"} {
+		for _, target := range memoryNodes {
+			if !strings.Contains(string(result[prefix+"memory:graph"].Body), `data-goto="`+target+`"`) {
+				t.Errorf("%smemory:graph: отсутствует переход к %s", prefix, target)
+			}
+			if !strings.Contains(string(result[prefix+target].Body), "Узел · ") {
+				t.Errorf("%s%s: отсутствует карточка узла", prefix, target)
+			}
+		}
+	}
 	if t.Failed() {
 		return
 	}
@@ -215,6 +271,46 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 	check(err)
 	check(os.Rename(tmp.Name(), out))
 	t.Logf("exported %d synthetic responses in %s, date %s", len(result), out, day)
+}
+
+func TestDeskVisualFixtureMemoryGraphNavigation(t *testing.T) {
+	s, st := testServer(t)
+	wantNode := seedDeskMemoryGraph(t, st)[0]
+	load := func(screen string) *Document {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8765/api/ui?screen="+url.QueryEscape(screen), nil)
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("X-Sema-Layout", "desk")
+		r := serve(s, req)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", screen, r.Code, r.Body.String())
+		}
+		var doc Document
+		if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
+			t.Fatal(err)
+		}
+		return &doc
+	}
+	graph := findByID(load("memory:graph").Components, "memory-graph")
+	if graph == nil || graph.Graph == nil || len(graph.Graph.Nodes) != 4 || len(graph.Graph.Edges) != 4 {
+		t.Fatal("в GPUI не пришли синтетические узлы и связи")
+	}
+	for _, node := range graph.Graph.Nodes {
+		if node.Label != "Редактор" {
+			continue
+		}
+		if node.Target != wantNode {
+			t.Fatalf("переход ведёт на %q, ожидается %q", node.Target, wantNode)
+		}
+		page := load(node.Target)
+		for _, section := range page.Components {
+			if section.Type == "section" && section.Title == "Узел · Редактор" {
+				return
+			}
+		}
+		t.Fatal("адрес узла не открывает его карточку")
+	}
+	t.Fatal("в графе нет узла «Редактор»")
 }
 
 // Snapshot the same synthetic workspace before issuing any PWA sessions.

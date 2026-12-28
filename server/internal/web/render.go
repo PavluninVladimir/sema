@@ -476,6 +476,7 @@ var tmpl = template.Must(template.New("screen").Funcs(template.FuncMap{
 	"ratio":          func(v float64) string { return fmt.Sprintf("%.0f%%", v*100) },
 	"firstLetter":    firstLetter,
 	"nodeLabel":      nodeLabel,
+	"graphAt":        graphAt,
 	"add":            func(a, b, c float64) float64 { return a + b + c },
 	"inc":            func(n int) int { return n + 1 },
 	"diff":           diffLines,
@@ -751,6 +752,14 @@ func attrs(btn Button) template.HTMLAttr {
 
 func actionValues(btn Button) string {
 	return fmt.Sprintf(`{"action":%q,"target":%q}`, btn.Action, btn.Target)
+}
+
+// В GPUI положение задано долей поля, а подписи и кружки имеют постоянный размер.
+func graphAt(value, span float64) string {
+	if span <= 0 {
+		return "50%"
+	}
+	return fmt.Sprintf("%.4f%%", value*100/span)
 }
 
 // nodeLabel — подпись узла графа. Длинное имя обрезается: подписи не должны

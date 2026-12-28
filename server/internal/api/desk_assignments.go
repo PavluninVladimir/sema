@@ -51,40 +51,7 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 	}
 	for _, row := range settings {
 		if row.ID == "image-model" {
-			choices := []string{}
-			for _, c := range cards {
-				if !c.Gone && engine.CompatibleImage(c.Type, c.BaseURL, c.Model) {
-					choices = append(choices, label(c.Name))
-				}
-			}
-			value := label(s.eng.ImageConnection())
-			fal := s.eng.ImageChoices()
-			action, suffix := "choose_image_connection", " · fal.ai"
-			// Сохраняем контракт Desk для установок с единственным провайдером fal.
-			if len(choices) == 0 && len(fal) > 0 && s.eng.ImageConnection() == "" {
-				action, suffix = "set_image_model", ""
-			}
-			if len(fal) > 0 {
-				for _, id := range fal {
-					choices = append(choices, id+suffix)
-				}
-				if s.eng.ImageConnection() == "" {
-					m, _, pinned := s.eng.RememberedImageModel()
-					value = fal[0] + suffix
-					if pinned {
-						value = m.Endpoint + suffix
-					}
-				}
-			}
-			row.Caption = "Создание изображений по описанию"
-			row.Actions = nil
-			row.Selects = nil
-			primary := Cell{Select: &Select{Name: "value", Options: choices, Value: value, Action: Action{Action: action}}}
-			if len(choices) == 0 {
-				primary = Cell{Action: Action{Action: "$goto", Target: entityAddr(modelsScreen, modelsNew, ""), Label: "Добавить модель"}}
-			}
-			row.Cells = []Cell{primary, {Text: "—"}, {Text: "—"}, {Text: "—"}}
-			extra = append(extra, row)
+			extra = append(extra, s.imageAssignment(row, label, cards))
 			continue
 		}
 		if len(row.Selects) == 0 {
@@ -101,26 +68,7 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 			}
 		case "save_embed_model":
 			row.ID = "embed-model"
-			sel.Action.Confirm = "При смене модели или сервера Сёма пересчитает поисковый индекс. Продолжить?"
-			sel.Action.Action = "choose_vector_connection"
-			var options []string
-			for _, c := range cards {
-				if !c.Gone && engine.LocalVectorModel(c.Type, c.BaseURL, c.Model) {
-					options = append(options, label(c.Name))
-					if s.eng.VectorConnection() == c.Name {
-						sel.Value = label(c.Name)
-					}
-				}
-			}
-			for _, id := range sel.Options {
-				if id != "" && s.eng.VectorConnection() == "" && s.eng.EmbedBaseURL() != "" {
-					options = append(options, id+" · Сервер эмбеддингов")
-					if s.eng.VectorConnection() == "" && id == s.eng.EmbedModel() {
-						sel.Value = id + " · Сервер эмбеддингов"
-					}
-				}
-			}
-			sel.Options = options
+			sel = s.vectorAssignment(sel, label, cards)
 			if trust.Subtitle != "" {
 				row.Children = []Component{trust}
 			}
@@ -159,4 +107,70 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 		}
 	}
 	return append(rows, extra...)
+}
+
+func (s *Server) imageAssignment(row Component, label func(string) string, cards []engine.ModelCard) Component {
+	var choices []string
+	for _, c := range cards {
+		if !c.Gone && engine.CompatibleImage(c.Type, c.BaseURL, c.Model) {
+			choices = append(choices, label(c.Name))
+		}
+	}
+	connection := s.eng.ImageConnection()
+	value := label(connection)
+	fal := s.eng.ImageChoices()
+	action, suffix := "choose_image_connection", " · fal.ai"
+	// Сохраняем контракт Desk для установок с единственным провайдером fal.
+	if len(choices) == 0 && len(fal) > 0 && connection == "" {
+		action, suffix = "set_image_model", ""
+	}
+	if len(fal) > 0 {
+		for _, id := range fal {
+			choices = append(choices, id+suffix)
+		}
+		if connection == "" {
+			m, _, pinned := s.eng.RememberedImageModel()
+			value = fal[0] + suffix
+			if pinned {
+				value = m.Endpoint + suffix
+			}
+		}
+	}
+	row.Caption = "Создание изображений по описанию"
+	row.Actions = nil
+	row.Selects = nil
+	primary := Cell{Select: &Select{Name: "value", Options: choices, Value: value, Action: Action{Action: action}}}
+	if len(choices) == 0 {
+		primary = Cell{Action: Action{Action: "$goto", Target: entityAddr(modelsScreen, modelsNew, ""), Label: "Добавить модель"}}
+	}
+	row.Cells = []Cell{primary, {Text: "—"}, {Text: "—"}, {Text: "—"}}
+	return row
+}
+
+func (s *Server) vectorAssignment(sel Select, label func(string) string, cards []engine.ModelCard) Select {
+	sel.Action.Confirm = "При смене модели или сервера Сёма пересчитает поисковый индекс. Продолжить?"
+	sel.Action.Action = "choose_vector_connection"
+	connection := s.eng.VectorConnection()
+	var options []string
+	for _, c := range cards {
+		if !c.Gone && engine.LocalVectorModel(c.Type, c.BaseURL, c.Model) {
+			options = append(options, label(c.Name))
+			if connection == c.Name {
+				sel.Value = label(c.Name)
+			}
+		}
+	}
+	if connection == "" && s.eng.EmbedBaseURL() != "" {
+		for _, id := range sel.Options {
+			if id == "" {
+				continue
+			}
+			options = append(options, id+" · Сервер эмбеддингов")
+			if id == s.eng.EmbedModel() {
+				sel.Value = id + " · Сервер эмбеддингов"
+			}
+		}
+	}
+	sel.Options = options
+	return sel
 }

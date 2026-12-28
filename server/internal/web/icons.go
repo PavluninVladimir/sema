@@ -1,6 +1,7 @@
 package web
 
-// Значки интерфейса. Сервер называет их именами SF Symbols — так они
+// Значки интерфейса. Для навигации используется набор Sema Desk (desk_icons.go).
+// Остальные значки сервер называет именами SF Symbols — так они
 // приходят в UI-DSL и так же назывались в снятом клиенте на маке. В
 // браузере SF Symbols нарисовать нечем, поэтому здесь лежит свой набор:
 // одна сетка 16×16, обводка 1.5, скруглённые концы, цвет наследуется от
@@ -90,13 +91,17 @@ var iconSprite = func() []byte {
 	for _, name := range slices.Sorted(maps.Keys(iconPaths)) {
 		out.WriteString(`<symbol id="` + name + `" viewBox="0 0 16 16">` + iconPaths[name] + `</symbol>`)
 	}
+	out.WriteString(`<metadata>` + template.HTMLEscapeString(deskIconLicense) + `</metadata>`)
+	for _, name := range slices.Sorted(maps.Keys(deskIconPaths)) {
+		out.WriteString(`<symbol id="` + name + `" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + deskIconPaths[name] + `</symbol>`)
+	}
 	// В нижней навигации у календаря лёгкая рамка без сетки дней.
 	out.WriteString(`<symbol id="calendar-tab" viewBox="0 0 16 16"><g stroke-width="1.2"><rect x="2.667" y="3.333" width="10.666" height="10" rx="1.333"/><path d="M5.333 2v2.667M10.667 2v2.667M2.667 6.667h10.666"/></g></symbol>`)
 	out.WriteString(`</svg>`)
 	return []byte(out.String())
 }()
 
-// Icon — ссылка на общий значок оболочки по имени SF Symbol.
+// Icon — ссылка на общий значок оболочки по имени из набора.
 func Icon(name, class string) template.HTML {
 	if !HasIcon(name) {
 		return ""
@@ -104,8 +109,12 @@ func Icon(name, class string) template.HTML {
 	if name == "calendar" && class == "tab-icon" {
 		name = "calendar-tab"
 	}
+	box := "0 0 16 16"
+	if _, ok := deskIconPaths[name]; ok {
+		box = "0 0 24 24"
+	}
 	return template.HTML(`<svg class="` + template.HTMLEscapeString(class) +
-		` ui-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="/` + iconSpriteName +
+		` ui-icon" viewBox="` + box + `" aria-hidden="true"><use href="/` + iconSpriteName +
 		`?v=` + build + `#` + name + `"/></svg>`)
 }
 
@@ -113,5 +122,6 @@ func Icon(name, class string) template.HTML {
 // значка отступ считается иначе, чтобы подписи стояли в одну линию.
 func HasIcon(name string) bool {
 	_, ok := iconPaths[name]
-	return ok
+	_, desk := deskIconPaths[name]
+	return ok || desk
 }
