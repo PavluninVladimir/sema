@@ -55,15 +55,31 @@ const markupTemplate = `
 </aside>
 
 <main id="middle">
+{{$mailPanel := eq .PanelKind "mail"}}
+{{$mailSearch := and .Search $mailPanel}}
 {{if or .Panel .PanelTitle}}
 {{$sections := eq .PanelKind "sections"}}
-<div id="panel"{{if .PanelKind}} class="{{.PanelKind}}"{{end}}{{if ne .PanelKind "mail"}} data-desk-collapsible{{end}}{{if $sections}} role="navigation" aria-label="Группы настроек"{{end}}>
+<div id="panel"{{if .PanelKind}} class="{{.PanelKind}}"{{end}}{{if $mailPanel}} data-mail-folder="{{.Tab}}"{{else}} data-desk-collapsible{{end}}{{if $sections}} role="navigation" aria-label="Группы настроек"{{end}}>
   {{$sectionTools := and $sections .Search}}
   {{if $sectionTools}}<div class="section-tools">{{end}}
+  {{if $mailPanel}}<div class="letter-tools">{{end}}
   <div class="panel-header">
     <div class="title">{{.PanelTitle}}</div>
     {{with .PanelAdd}}<button class="action" {{attrs .}}>+</button>{{end}}
   </div>
+  {{if $mailSearch}}
+  <div class="letter-search">
+    <input class="search" id="search" type="search" name="search" placeholder="Поиск по почте" aria-label="Поиск по почте" autocomplete="off" value="{{.SearchQuery}}"
+           hx-get="/ui?screen={{if .Tab}}{{.Tab | urlquery}}{{else}}{{.Addr | urlquery}}{{end}}{{if .Filter}}&amp;filter={{.Filter | urlquery}}{{end}}" hx-target="#window" hx-swap="innerHTML" hx-trigger="content-find, search">
+    <button class="action" type="button" data-content-find aria-label="Найти письма" title="Найти письма">{{icon "magnifyingglass" "icon-16"}}</button>
+    {{if .SearchQuery}}<button class="action" type="button" data-content-clear aria-label="Очистить поиск" title="Очистить поиск">×</button>{{end}}
+  </div>
+  {{end}}
+  {{if $mailPanel}}
+  {{$letters := 0}}{{range .Panel}}{{if eq .Kind "letter"}}{{$letters = inc $letters}}{{end}}{{end}}
+  <div class="letter-tools-count" role="group" aria-label="Фильтры писем"><button type="button" class="action" data-mail-filter="all" aria-pressed="true">Все <small>{{$letters}}</small></button></div>
+  </div>
+  {{end}}
   {{if $sectionTools}}
   {{/* Поиск настроек остаётся в панели и на широком экране, и на телефоне. */}}
   <label class="search-box panel-search">
@@ -77,12 +93,15 @@ const markupTemplate = `
   </div>
   {{end}}
   {{$panelGroup := ""}}
+  {{if $mailPanel}}<div class="letter-rows">{{end}}
   {{range .Panel}}
-    {{if .DayLabel}}<div class="letter-day" role="heading" aria-level="2">{{.DayLabel}}</div>{{end}}
+    {{if and .DayLabel (not $mailPanel)}}<div class="letter-day" role="heading" aria-level="2">{{.DayLabel}}</div>{{end}}
     {{if eq .Kind "heading"}}<div class="panel-heading" role="heading" aria-level="2">{{.Name}}</div>{{else}}
     {{if and .Group (ne .Group $panelGroup)}}<button type="button" class="group expanded" data-group="{{if .InGroup}}{{.InGroup}}{{else}}{{.Group}}{{end}}"
       aria-expanded="true" data-act="panel-group"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg>{{.Group}}</button>{{$panelGroup = .Group}}{{end}}
-    <div class="panel-row {{if eq .Depth 2}}nested-2{{else if or .Nested (eq .Depth 1)}}nested-1{{end}} {{if .Kind}}{{.Kind}}{{end}}"{{if .Inside}} data-inside="{{.Inside}}"{{end}}{{if .InGroup}} data-in-group="{{.InGroup}}"{{end}}{{if eq .Kind "container"}} data-container="{{.Addr}}"{{end}}>
+    <div class="panel-row {{if eq .Depth 2}}nested-2{{else if or .Nested (eq .Depth 1)}}nested-1{{end}} {{if .Kind}}{{.Kind}}{{end}}"{{if .Inside}} data-inside="{{.Inside}}"{{end}}{{if .InGroup}} data-in-group="{{.InGroup}}"{{end}}{{if eq .Kind "container"}} data-container="{{.Addr}}"{{end}}
+      {{if and $mailPanel (eq .Kind "letter")}}data-mail-day="{{if .MailDay}}{{.MailDay}}{{else}}{{.DayLabel}}{{end}}"{{if .MailThread}} data-mail-thread="{{.MailThread}}"{{end}}{{if .Unread}} data-mail-unread{{end}}{{if .Starred}} data-mail-starred{{end}}{{end}}>
+      {{if and $mailPanel (eq .Kind "letter")}}<div class="letter-day" role="heading" aria-level="2"{{if not .DayLabel}} hidden{{end}}>{{if .MailDay}}{{.MailDay}}{{else}}{{.DayLabel}}{{end}}</div>{{end}}
       {{/* контейнер сворачивается своей кнопкой, а не переходом: нажатие
            на имя открывает его экран, нажатие на шеврон прячет топики.
            Решает человек, и клиент помнит это сам */}}
@@ -90,14 +109,14 @@ const markupTemplate = `
               aria-expanded="{{if .Open}}true{{else}}false{{end}}" aria-label="Свернуть «{{.Name}}»"
               data-act="container" data-addr="{{.Addr}}"><svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 3l3 3-3 3"></path></svg></button>{{end}}
       <button class="item {{if .Selected}}selected{{end}}"{{if .Selected}} aria-current="page"{{end}}
-              hx-get="/ui?screen={{.Addr}}{{if .Query}}&amp;search={{.Query}}{{end}}" hx-target="#window" hx-swap="innerHTML">
+              hx-get="/ui?screen={{.Addr}}{{if .Query}}&amp;search={{.Query | urlquery}}{{end}}" hx-target="#window" hx-swap="innerHTML">
         {{if eq .Kind "letter"}}<span class="letter-avatar" aria-hidden="true">{{firstLetter .Name}}</span>{{end}}
         {{if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
-        {{if and .Level (not $sections)}}<span class="dot" style="background:var(--{{.Level}})"></span>{{end}}
+        {{if and .Level (not $sections) (ne .Kind "letter")}}<span class="dot" style="background:var(--{{.Level}})"></span>{{end}}
         {{if eq .Kind "thread"}}<svg class="thread-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 3.5h9v6H5l-3 2.5z"></path><path d="M11 6.5h3v6l-2-1.5H7"></path></svg>{{end}}
-        <span class="body"><span class="title">{{.Name}}</span>
+        <span class="body">{{if eq .Kind "letter"}}<span class="letter-name"><span class="letter-unread" role="img" aria-label="Непрочитанное"{{if not .Unread}} hidden{{end}}></span><span class="title">{{.Name}}</span>{{if .Starred}}<span class="letter-star" role="img" aria-label="Со звездой">★</span>{{end}}{{if .Count}}<time class="letter-time">{{.Count}}</time>{{end}}</span>{{else}}<span class="title">{{.Name}}</span>{{end}}
         {{if .Small}}<span class="caption">{{.Small}}</span>{{end}}{{if .Preview}}<span class="letter-preview">{{.Preview}}</span>{{end}}</span>
-        {{if .Count}}<span class="counter{{if and $sections .Level}} {{.Level}}{{end}}">{{.Count}}</span>{{else if and .Level $sections}}<span class="mark {{.Level}}" role="img" aria-label="есть замечания"></span>{{end}}
+        {{if and .Count (ne .Kind "letter")}}<span class="counter{{if and $sections .Level}} {{.Level}}{{end}}">{{.Count}}</span>{{else if and .Level $sections}}<span class="mark {{.Level}}" role="img" aria-label="есть замечания"></span>{{end}}
       </button>
       {{with .Delete}}
       <details class="row-menu"><summary class="more" aria-label="Ещё действия"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></summary>
@@ -107,6 +126,8 @@ const markupTemplate = `
     </div>
     {{end}}
   {{end}}
+  {{if $mailPanel}}</div>{{end}}
+  {{if $mailPanel}}<p class="letter-filter-empty" role="status" hidden>Писем не найдено</p>{{end}}
 </div>
 {{end}}
 
@@ -141,7 +162,7 @@ const markupTemplate = `
     {{/* Список слева — содержимое экрана (скрипты), а на телефоне места
          для него нет: он приезжает шторкой слева, и открывает её эта
          кнопка. В настройках список групп стоит слева или сверху на телефоне */}}
-    {{if and .Panel (ne .PanelKind "sections")}}<button class="action panel-picker" data-panel="panel" type="button"
+    {{if and (or .Panel $mailSearch) (ne .PanelKind "sections")}}<button class="action panel-picker" data-panel="panel" type="button"
       aria-label="{{.PanelTitle}} — открыть список" aria-haspopup="dialog" aria-controls="panel" aria-expanded="false"
       data-act="panel">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
     <div class="heading">
@@ -206,12 +227,12 @@ const markupTemplate = `
   </div>
   {{end}}
 
-  {{if or .Filters (and .Search (ne .PanelKind "sections"))}}
+  {{if or .Filters (and .Search (ne .PanelKind "sections") (not $mailSearch))}}
   <div class="filters-bar">
-    {{if and .Search (ne .PanelKind "sections")}}
+    {{if and .Search (ne .PanelKind "sections") (not $mailSearch)}}
     <label class="search-box">
-      {{icon "magnifyingglass" "search-icon"}}
-      <input class="search" id="search" type="search" name="search" placeholder="{{if eq $contentKind "files"}}Поиск по файлам{{else if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}" aria-label="{{if eq $contentKind "files"}}Поиск по файлам{{else if .SearchHint}}{{.SearchHint}}{{else}}Поиск по экрану{{end}}" value="{{.SearchQuery}}"
+      {{if ne $contentKind "wiki"}}{{icon "magnifyingglass" "search-icon"}}{{end}}
+      <input class="search" id="search" type="search" name="search" placeholder="{{if eq $contentKind "files"}}Поиск по файлам{{else if eq $contentKind "wiki"}}Поиск по названию и тексту{{else if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}" aria-label="{{if eq $contentKind "files"}}Поиск по файлам{{else if eq $contentKind "wiki"}}Поиск по названию и тексту{{else if .SearchHint}}{{.SearchHint}}{{else}}Поиск по экрану{{end}}" value="{{.SearchQuery}}"
              hx-get="/ui?screen={{.Addr}}{{if .Filter}}&filter={{.Filter}}{{end}}" hx-target="#window" hx-swap="innerHTML"
              hx-trigger="{{if or (eq $contentKind "wiki") (eq $contentKind "files")}}content-find{{else}}input changed delay:350ms, search{{end}}">
     </label>
@@ -292,7 +313,22 @@ const markupTemplate = `
     </div>
     {{else}}
     <div class="column {{if eq .Width "read"}}read{{end}}">
-      {{range .Blocks}}{{template "block" .}}{{end}}
+      {{$letterHeading := false}}
+      {{if and (eq .PanelKind "mail") (ge (len .Blocks) 2)}}
+        {{$subject := index .Blocks 0}}{{$sender := index .Blocks 1}}
+        {{if and (eq $subject.Kind "заголовок") (eq $sender.Kind "строка") $sender.Name
+                 (not (or $sender.GoTo $sender.FileID $sender.Buttons $sender.Menu $sender.Selects $sender.Toggle $sender.Selectable
+                          $sender.Pills $sender.Children $sender.Facts $sender.Props $sender.Commands $sender.Output $sender.FrameURL $sender.Files))}}
+          {{$letterHeading = true}}
+          <header class="letter-heading">
+            <h2>{{$subject.Text}}</h2>
+            <div class="letter-sender"><span class="letter-avatar" aria-hidden="true">{{firstLetter $sender.Name}}</span>
+              <div><strong>{{$sender.Name}}</strong>{{if $sender.Caption}}<p>{{$sender.Caption}}</p>{{end}}</div>
+            </div>
+          </header>
+        {{end}}
+      {{end}}
+      {{range $i, $block := .Blocks}}{{if or (not $letterHeading) (ge $i 2)}}{{template "block" $block}}{{end}}{{end}}
       {{if and (not .Blocks) (not .Wizard) (not .Composer) (ne $contentKind "calendar") (ne $contentKind "agenda")}}
         <p class="desk-empty">Здесь пока пусто.</p>
       {{end}}

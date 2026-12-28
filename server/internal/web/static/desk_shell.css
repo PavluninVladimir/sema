@@ -226,6 +226,30 @@
 
 @media (max-width: 720px) {
   #menu .phone-theme { display: flex; justify-content: flex-end; }
+  /* Внутри прокручиваемой ленты выступающий за границы кнопки псевдоэлемент
+     обрезается. Вся область нажатия должна помещаться в самой вкладке. */
+  #screen .segment, #panel .segment, .desk-settings .segment {
+    min-width: 44px; min-height: 44px; height: auto; justify-content: center;
+  }
+  #screen .segment::after, #panel .segment::after, .desk-settings .segment::after { content: none; }
+  .row a.row-link, .shelf a.row-link {
+    display: inline-flex; align-items: center; min-height: 44px;
+    min-width: min(44px, 100%); max-width: 100%; overflow-wrap: anywhere;
+  }
+  .composer { gap: 6px; padding-inline: 12px; }
+  .composer .clip, .composer .send {
+    width: 44px; height: 44px; flex-basis: 44px; border-radius: 50%;
+  }
+  .composer textarea { min-width: 0; min-height: 44px; }
+  .crumbs .crumb { min-width: 44px; }
+  .row .right-side .select select {
+    min-width: 52px; min-height: 44px; padding-inline-end: 24px;
+  }
+  /* Дорожка 51 × 31 остаётся по центру кнопки даже в обрезанном списке. */
+  button.switch, button.switch.on { height: 45px; background: transparent; padding: 0; }
+  button.switch::before { inset: 7px 0; background: var(--switch-off); border-radius: 16px; }
+  button.switch.on::before { background: var(--accent); }
+  button.switch::after { top: 9px; }
   .phone-theme .desk-theme-options { inset: calc(100% + 4px) 0 auto auto; }
   .phone-theme .desk-rail-button, .phone-theme .desk-theme-options button { min-width: 44px; min-height: 44px; }
   #screen > .header h1 { font-size: var(--fs-title); font-weight: 600; }

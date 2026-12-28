@@ -118,6 +118,14 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 		s.deskFolderRows(doc, account, validity, entries)
 		return nil
 	}
+	if doc.pwaLive {
+		crumb := doc.Components
+		menu := doc.ToolbarMenu
+		s.deskFolderRows(doc, account, validity, entries)
+		doc.Components = append(crumb, doc.Components...)
+		doc.ToolbarMenu = append(menu, mailClientLink("folder~"+clientPosition(account), "Обновить папку"))
+		return nil
+	}
 	if len(entries) == 0 {
 		doc.Components = append(doc.Components, emptyState("В папке нет писем",
 			"Сёма показывает папку так, как она лежит на почтовом сервере, и ничего в ней не меняет, пока вы не нажмёте.", "envelope"))

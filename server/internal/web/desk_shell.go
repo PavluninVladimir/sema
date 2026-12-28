@@ -172,6 +172,9 @@ func deskAddressIn(addr, section string) bool {
 }
 
 func deskContentKind(scr Screen) string {
+	if scr.FirstRun {
+		return "setup"
+	}
 	if scr.PanelKind == "mail" {
 		return "mail"
 	}

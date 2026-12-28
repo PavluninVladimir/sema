@@ -61,6 +61,7 @@ type Screen struct {
 	SearchHint   string // что написано в пустом поле поиска; пусто — «Поиск»
 	SearchQuery  string // что набрано: возвращаем в поле, иначе оно стирается при подмене
 	Wizard       *Wizard
+	FirstRun     bool // Мастер первого входа может открыться по пустому адресу.
 	Buttons      []Button
 	MenuButtons  []Button
 	Selects      []Select
@@ -116,24 +117,28 @@ type Screen struct {
 }
 
 type Item struct {
-	Preview   string
-	DayLabel  string
-	Query     string
-	Pinned    bool // блок «ждут вас» над меню, а не строка в списке
-	Addr      string
-	Name      string
-	Icon      string // имя SF Symbol; рисуется своим набором (icons.go)
-	Small     string
-	Level     string
-	Count     string
-	Nested    bool
-	Depth     int
-	Kind      string // container | thread
-	Open      bool
-	Group     string
-	Selected  bool
-	Delete    *Button
-	Separated bool
+	MailThread string
+	MailDay    string
+	Unread     bool
+	Starred    bool
+	Preview    string
+	DayLabel   string
+	Query      string
+	Pinned     bool // блок «ждут вас» над меню, а не строка в списке
+	Addr       string
+	Name       string
+	Icon       string // имя SF Symbol; рисуется своим набором (icons.go)
+	Small      string
+	Level      string
+	Count      string
+	Nested     bool
+	Depth      int
+	Kind       string // container | thread
+	Open       bool
+	Group      string
+	Selected   bool
+	Delete     *Button
+	Separated  bool
 	// Дети — подпункты меню: ящики у почты, группы у настроек, пункты
 	// внутри группы. Раскрыт тот узел, в котором человек сейчас стоит;
 	// остальные свёрнуты, и меню не растёт до сорока строк

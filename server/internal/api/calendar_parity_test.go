@@ -2,15 +2,126 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
+	"github.com/PavluninVladimir/sema/server/internal/engine"
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
+
+func TestPWACalendarDayPlanIsExplicitAndLocal(t *testing.T) {
+	s, st := testServer(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const date = "2026-12-27"
+	const week = "calendar:seven~" + date
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.Local)
+	s.calendarNow = func() time.Time { return now }
+	for id, title := range map[string]string{"chosen": "Показ проекта", "filtered": "Скрытая рядом встреча"} {
+		check(st.SaveCalendarEvent(calendar.Event{Calendar: "local", ID: id, Title: title,
+			Notes: "Записка не входит в план", Place: "Место не входит в план",
+			Start: now, End: now.Add(time.Hour)}))
+	}
+	owner, err := s.auth.OpenSession(1, "браузер", "203.0.113.5", "проверка")
+	check(err)
+	var called atomic.Int32
+	var redirect atomic.Bool
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/other" {
+			t.Error("Локальная модель перенаправила запрос")
+			http.Error(w, "unexpected redirect", http.StatusBadRequest)
+			return
+		}
+		called.Add(1)
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		body := string(raw)
+		if r.Header.Get(llm.LocalModelOnlyHeader) != "1" || !strings.Contains(body, "Показ проекта") ||
+			strings.Contains(body, "Скрытая рядом") || strings.Contains(body, "не входит в план") ||
+			strings.Contains(body, "\"tools\"") {
+			t.Error("План получил лишние данные либо вышел из локального режима")
+		}
+		if redirect.Load() {
+			w.Header().Set("Location", "/other")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"План [1]"}}]}`)
+	}))
+	defer model.Close()
+	check(s.eng.AddModel(engine.ModelConf{Type: "openai", BaseURL: model.URL + "/v1", Name: "local-plan", Model: "local-plan", Trusted: true}))
+	check(s.eng.SetRoleField(engine.RoleChat, "model", "local-plan"))
+	for _, mode := range []string{"day", "work", "seven", "month", "year"} {
+		screen := "calendar:" + mode + "~" + date
+		r := serve(s, asBrowser("GET", "/api/pwa/calendar?screen="+url.QueryEscape(screen), "", owner))
+		var doc Document
+		check(json.Unmarshal(r.Body.Bytes(), &doc))
+		if r.Code != 200 || len(doc.ToolbarActions) < 2 || doc.ToolbarActions[len(doc.ToolbarActions)-1].Action != pwaCalendarPlanAction {
+			t.Fatalf("Команда отсутствует на %s: %d", screen, r.Code)
+		}
+	}
+	post := func(screen, events, token string, headers func(*http.Request)) *httptest.ResponseRecorder {
+		raw, err := json.Marshal(actionRequest{Action: pwaCalendarPlanAction, Screen: screen, Target: date,
+			Params: map[string]string{"events": events}})
+		check(err)
+		req := asBrowser("POST", "/api/pwa/calendar", string(raw), token)
+		req.Header.Set("Content-Type", "application/json")
+		if headers != nil {
+			headers(req)
+		}
+		return serve(s, req)
+	}
+	const events = `["calendar:event~chosen","calendar:event~chosen","calendar:event~missing"]`
+	for i, r := range []*httptest.ResponseRecorder{
+		post(week, events, "", nil),
+		post(week, events, owner, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }),
+		post(week, events, owner, func(r *http.Request) { r.Header.Del("HX-Request") }),
+	} {
+		if want := []int{401, 403, 403}[i]; r.Code != want {
+			t.Fatalf("Запрос без полномочий получил %d вместо %d", r.Code, want)
+		}
+	}
+	if r := post("calendar:event~chosen", events, owner, nil); r.Code != 400 {
+		t.Fatalf("План открыт на карточке: %d", r.Code)
+	}
+	if r := post(week, `["calendar:event~missing"]`, owner, nil); r.Code != 200 ||
+		!strings.Contains(r.Body.String(), "нет загруженных встреч") || called.Load() != 0 {
+		t.Fatalf("Пустой план запустил модель: %d %d", r.Code, called.Load())
+	}
+	r := post(week, events, owner, nil)
+	var answer deskAnswer
+	check(json.Unmarshal(r.Body.Bytes(), &answer))
+	if r.Code != 200 || r.Header().Get("Cache-Control") != "no-store" || answer.Text != "План [1]" ||
+		len(answer.Sources) != 1 || answer.Sources[0].Target != "calendar:event~chosen" ||
+		answer.Sources[0].Detail != "10:00–11:00" || called.Load() != 1 {
+		t.Fatalf("Неверный план: %d %+v, вызовов модели %d", r.Code, answer, called.Load())
+	}
+	redirect.Store(true)
+	r = post(week, events, owner, nil)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), "Локальная модель не ответила") || called.Load() != 2 {
+		t.Fatalf("Редирект модели не прекратил вызов: %d %d", r.Code, called.Load())
+	}
+	check(s.eng.SetModelTrust("local-plan", false))
+	r = post(week, events, owner, nil)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), "назначьте роли") || called.Load() != 2 {
+		t.Fatalf("Недоверенная модель получила запрос: %d %d", r.Code, called.Load())
+	}
+}
 
 func TestPWACalendarUsesOwnerSessionAndCalendarActions(t *testing.T) {
 	s, st := testServer(t)

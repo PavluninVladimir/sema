@@ -28,6 +28,7 @@
 .cp-planner { display: grid; grid-template-columns: auto minmax(0,1fr); min-height: min(80vh, 960px); }
 .cp-side { width: var(--cp-side-width, 288px); position: relative; border-inline-end: 1px solid var(--cp-line); background: color-mix(in srgb, var(--cp-panel) 80%, var(--cp-card)); display: flex; flex-direction: column; gap: 16px; padding: 12px 14px; align-self: stretch; }
 .cp-side[hidden] { display: none; }
+.cp-side .cp-close-side { display: none; }
 .cp-main { min-width: 0; grid-column: 2; container: cp-main / inline-size; }
 .cp-planner-head { padding: 12px 14px; background: var(--cp-heading); border-block-end: 1px solid var(--cp-line); }
 .cp-planner-body { display: grid; grid-template-columns: minmax(0,1fr); }
@@ -58,11 +59,24 @@
 .cp-menu > summary { list-style: none; }
 .cp-menu-items { display: grid; position: absolute; z-index: 4; inset-inline-end: 0; min-width: max-content; padding: 4px; background: var(--cp-card); border: 1px solid var(--cp-line); border-radius: 8px; box-shadow: 0 4px 16px #0002; }
 .cp-menu-items .cp-button { justify-content: start; }
-.cp-quick { display: flex; gap: 7px; margin-block-start: 8px; }
+.cp-quick-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; margin-block-start: 8px; }
+.cp-quick { display: flex; flex: 1 1 260px; gap: 7px; min-width: 0; }
 .cp-quick input { flex: 1; min-width: 0; }
 .cp-quick input, .cp-form input, .cp-form textarea, .cp-form select, .cp-dialog select { color: inherit; background: var(--cp-card); border: 1px solid var(--cp-line); border-radius: 6px; padding: 6px 8px; }
 .cp-quick input, .cp-quick-submit { background: var(--surface); }
 .cp-quick-submit { border-color: var(--cp-line); }
+.cp-plan-toggle[aria-expanded="true"] { color: var(--cp-accent); background: var(--cp-accent-bg); }
+.cp-plan[hidden] { display: none; }
+.cp-plan { padding: 8px 14px; background: var(--cp-accent-bg); border-block-end: 1px solid var(--cp-line); }
+.cp-plan h2 { margin: 0 0 4px; font-size: 15px; }
+.cp-plan-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.cp-plan-status { margin: 4px 0; font-size: 12px; color: var(--cp-muted); }
+.cp-plan-status:empty { margin: 0; }
+.cp-plan-result { max-height: 185px; overflow: auto; overscroll-behavior: contain; }
+.cp-plan-text { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 20px; }
+.cp-plan-sources { margin: 4px 0; padding: 0; list-style: none; }
+.cp-plan-source { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-block: 4px; overflow-wrap: anywhere; }
+.cp-plan-source > div { min-width: 0; }
 .cp-create { justify-content: start; padding-inline: 11px; font-size: 13px; font-weight: 600; min-height: 34px; }
 .cp-mini-heading strong { margin-inline-end: auto; }
 .cp-mini-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; text-align: center; }
@@ -142,10 +156,22 @@
   .cp-planner-head { padding: 8px; }
   .cp-side { width: auto; border-inline-end: 0; border-block-end: 1px solid var(--cp-line); }
   .cp-side > .cp-resize { display: none; }
+  .cp-side .cp-close-side { display: inline-flex; margin-inline-start: auto; }
+  .cp-side-tabs, .cp-tools { flex-wrap: wrap; }
   .cp-button { min-height: 44px; min-width: 44px; }
+  .cp-source { min-height: 44px; min-width: 44px; }
+  .cp-mini-grid { grid-template-columns: repeat(7,minmax(44px,1fr)); overflow-x: auto; }
+  .cp-quick input { min-height: 44px; }
+  .cp-form label, :is(.cp-form,.cp-dialog) :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+    min-width: 0; min-height: 44px; max-width: 100%; align-content: center;
+  }
+  .cp-form label:has(input[type=checkbox],input[type=radio]) {
+    display: flex; align-items: center; gap: 8px;
+  }
   .cp-quick input, .cp-form input, .cp-form textarea, .cp-form select { font-size: 16px; }
   .cp-period, .cp-toolbar { flex-wrap: wrap; }
   .cp-event-menu { min-height: 36px; min-width: 36px; }
+  :is(.cp-agenda-list, .cp-month, .cp-side) .cp-event-menu { min-height: 44px; min-width: 44px; }
   .cp-scroll { max-height: 69vh; }
 }
 .cp-dock { background: var(--cp-panel); }

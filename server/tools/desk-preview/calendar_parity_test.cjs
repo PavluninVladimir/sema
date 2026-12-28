@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { runInNewContext } = require('node:vm');
-const { scheduleRows, scheduleDate, quickEntry } = require('../../internal/web/static/calendar_parity.js');
+const { scheduleRows, scheduleDate, quickEntry, planTargets } = require('../../internal/web/static/calendar_parity.js');
 
 const day = '2026-12-27';
 const earlier = '2026-12-21';
@@ -21,6 +21,9 @@ assert.deepEqual(scheduleRows(items, new Set(['ews:work'])).map(item => item.tit
   ['День проекта', 'Подготовка', 'Позднее событие']);
 assert.equal(scheduleDate(agenda, earlier, day), day);
 assert.equal(scheduleDate(agenda, earlier, '2026-12-29'), earlier);
+assert.deepEqual(planTargets(agenda, day, new Set(['ews:work'])),
+  ['calendar:event~Позднее событие', 'calendar:event~День проекта', 'calendar:event~Подготовка']);
+assert.deepEqual(planTargets(agenda, earlier, new Set()), []);
 assert.equal(quickEntry('Обед в субботу в 13', day, day).target, 'calendar:new~2027-01-02T13:00');
 
 class Element {
@@ -38,6 +41,15 @@ class Element {
   addEventListener(name, callback) { this.handlers.set(name, callback); }
   setAttribute(name, value) { this.attributes.set(name, value); }
   getAttribute(name) { return this.attributes.get(name); }
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (selector.startsWith('.') && child.className?.split(' ').includes(selector.slice(1))) return child;
+      const nested = child.querySelector(selector);
+      if (nested) return nested;
+    }
+    return null;
+  }
+  focus() { this.focused = true; }
 }
 
 let source = fs.readFileSync('internal/web/static/calendar_parity.js', 'utf8');
@@ -45,6 +57,8 @@ source = source.replace('  function mount() {', '  globalThis.Calendar = Calenda
 const scope = {
   document: { createElement: tag => new Element(tag), addEventListener() {} },
   location: { hash: '' },
+  AbortController,
+  navigator: {},
 };
 runInNewContext(source, scope);
 const planner = Object.assign(Object.create(scope.Calendar.prototype), {
@@ -81,4 +95,36 @@ assert.equal(quick.children[1].textContent, 'Подробнее');
 quick.handlers.get('submit')({ preventDefault() {} });
 assert.equal(scope.location.hash, '#screen=calendar%3Anew~2027-01-02T13%3A00');
 assert.equal(planner.quickText, '');
-console.log('Weekly calendar date, filtered schedule, shared preview slot and quick entry passed');
+
+(async () => {
+  const calls = [];
+  scope.fetch = async (url, init) => {
+    calls.push({url, init});
+    return {ok: true, json: async () => ({text: 'План [1]', sources: [{
+      title: 'Подготовка', detail: '10:00–10:45', target: items[4].actions[0].target,
+    }]})};
+  };
+  planner.screen = 'calendar:seven~' + day;
+  planner.planCommand = {label: '✦ План дня', target: day};
+  planner.node = new Element('div');
+  const toggle = new Element('button');
+  toggle.className = 'cp-plan-toggle';
+  planner.node.append(toggle, planner.planPanel());
+  assert.equal(calls.length, 0, 'mounting the planning panel must never call the model');
+  assert.equal(planner.node.querySelector('.cp-plan').hidden, true);
+  planner.planOpen = true;
+  await planner.runPlan();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/pwa/calendar?screen=calendar%3Aseven~' + day);
+  assert.equal(calls[0].init.credentials, 'same-origin');
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    screen: planner.screen, action: 'calendar_day_plan', target: day,
+    params: { events: JSON.stringify(planTargets(agenda, day, planner.hidden)) },
+  });
+  assert.equal(planner.node.querySelector('.cp-plan-text').textContent, 'План [1]');
+  assert.equal(planner.node.querySelector('.cp-plan-source').children[1].getAttribute('aria-label'), 'Открыть «Подготовка»');
+  planner.closePlan();
+  assert.equal(toggle.focused, true);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  console.log('Weekly calendar, explicit local plan request, selected sources and focus passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -7,7 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/engine"
+	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
+	"github.com/PavluninVladimir/sema/server/internal/web"
 )
 
 func TestPWAOwnerWikiJourney(t *testing.T) {
@@ -31,7 +34,7 @@ func TestPWAOwnerWikiJourney(t *testing.T) {
 		}
 	}
 	body := get(wikiScreen)
-	for _, want := range []string{"Новая страница", "Пока нет страниц", "Поиск по страницам", "Найти", `data-storable="0"`, `data-content-parity="wiki"`} {
+	for _, want := range []string{"Новая страница", "Пока нет страниц", "Поиск по названию и тексту", "Найти", `data-storable="0"`, `data-content-parity="wiki"`} {
 		if !strings.Contains(body, want) {
 			t.Error("нужен элемент", want)
 		}
@@ -81,6 +84,34 @@ func TestPWAOwnerWikiJourney(t *testing.T) {
 		t.Fatal("права HTML попали в общий JSON")
 	}
 }
+
+func TestPWAMailStateUsesActualFolderFlagsAndReplyIdentifiers(t *testing.T) {
+	s, _ := testServer(t)
+	now := time.Now()
+	entries := []mail.FolderEntry{
+		{Fetched: mail.Fetched{UID: 3, Subject: "Сверка", FromName: "Первый отправитель", MessageID: "<reply@example.test>", InReplyTo: []string{"<root@example.test>"}, Date: now}, Starred: true},
+		{Fetched: mail.Fetched{UID: 2, Subject: "Сверка", FromName: "Второй отправитель", MessageID: "<unrelated@example.test>", Date: now.Add(-time.Hour)}, Seen: true},
+		{Fetched: mail.Fetched{UID: 1, Subject: "Исходное", FromName: "Третий отправитель", MessageID: "<root@example.test>", Date: now.Add(-2 * time.Hour)}, Seen: true},
+	}
+	doc := &Document{pwaLive: true}
+	s.deskFolderRows(doc, engine.MailPosition{Account: "проба", Folder: "INBOX"}, 7, entries)
+	screen := toScreen(doc)
+	a, b, c := screen.Panel[0], screen.Panel[1], screen.Panel[2]
+	if !a.Unread || !a.Starred || b.Unread || b.Starred || c.Unread || c.Starred ||
+		a.MailThread == "" || a.MailThread != c.MailThread || b.MailThread != "" {
+		t.Fatal("статусы и связь должны происходить из заголовков и флагов папки")
+	}
+	html, err := web.Render(screen)
+	if err != nil || strings.Count(string(html), "data-mail-thread=") != 2 || !strings.Contains(string(html), "data-mail-unread data-mail-starred") || strings.Contains(string(html), "root@example.test") {
+		t.Fatal("неверная разметка флагов или наружу вышли заголовки цепочки", err)
+	}
+	doc.pwaLive = false
+	for _, row := range toScreen(doc).Panel {
+		if row.Unread || row.Starred || row.MailThread != "" {
+			t.Fatal("неинтерактивная разметка получила свойства писем")
+		}
+	}
+}
 func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 	s, st := testServer(t)
 	session, err := s.auth.OpenSession(1, "браузер", "203.0.113.5", "тест")
@@ -99,6 +130,7 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 	if err = st.SaveBody(m.ID, store.Body{HTML: `<img src="https://blocked.example/pixel"><script>steal()</script>`, Text: "Пример"}); err != nil {
 		t.Fatal(err)
 	}
+	st.IndexMessage(m.ID, m.Subject, m.FromAddr, "fixture")
 	id := deskLetterAddress(0, m.ID, "")
 	desk, err := s.buildScreenForPhone(id, "", "", 50, false, false, deskLayout)
 	if err != nil || desk.ActivePanel != id {
@@ -109,13 +141,29 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 		t.Fatal(r.Code)
 	}
 	html := r.Body.String()
-	for _, want := range []string{`data-content-parity="mail"`, `class="letter-preview"`, `aria-current="page"`, "Ответить всем", "Переслать", "В календарь", "sandbox", "Сверка"} {
+	for _, want := range []string{`data-content-parity="mail"`, `class="letter-preview"`, `class="letter-time"`, `class="letter-heading"`, `class="letter-sender"`, `aria-current="page"`, "Ответить всем", "Переслать", "В календарь", `sandbox="allow-popups allow-popups-to-escape-sandbox"`, `referrerpolicy="no-referrer"`, "Сверка"} {
 		if !strings.Contains(html, want) {
 			t.Error("нет элемента", want)
 		}
 	}
 	if strings.Contains(html, "blocked.example") || strings.Contains(html, "steal()") {
 		t.Fatal("HTML попал в оболочку")
+	}
+	query := url.QueryEscape("Сверка&fixture")
+	r = serve(s, asBrowser("GET", "/ui?screen=inbox&search="+query, "", session))
+	body := r.Body.String()
+	panel, heading, ok := strings.Cut(body, `<section id="screen"`)
+	if r.Code != 200 || !ok || !strings.Contains(panel, `class="letter-search"`) || strings.Count(body, `id="search"`) != 1 ||
+		!strings.Contains(panel, `hx-get="/ui?screen=`+id+`&amp;search=`+query+`"`) || strings.Contains(heading, `id="search"`) {
+		t.Fatalf("поиск в списке и переход с запросом: HTTP %d, экран %t, поле %t, полей %d, ссылки %q", r.Code, ok,
+			strings.Contains(panel, `class="letter-search"`), strings.Count(body, `id="search"`),
+			regexp.MustCompile(`hx-get="[^"]*received[^"]*"`).FindAllString(panel, -1))
+	}
+	mobile := asBrowser("GET", "/ui?screen=inbox&search=nonexistent-fixture", "", session)
+	mobile.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile")
+	r = serve(s, mobile)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `class="action panel-picker"`) || !strings.Contains(r.Body.String(), `data-content-clear`) {
+		t.Fatal("на телефоне должна открываться очистка поиска даже без писем", r.Code)
 	}
 }
 

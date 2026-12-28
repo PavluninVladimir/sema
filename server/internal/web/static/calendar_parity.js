@@ -94,11 +94,19 @@
   function scheduleDate(agenda, selected, today) {
     return agenda?.id <= today && today < agenda?.meta ? today : selected;
   }
-  if (typeof module !== 'undefined') module.exports = {minute, range, layout, gaps, quickEntry, scheduleRows, scheduleDate};
+  function planTargets(agenda, day, hidden) {
+    const rows = agenda?.children?.find(item => item.id === day)?.children || [];
+    return [...new Set(rows.filter(row => !hidden.has(row.role))
+      .map(row => row.actions?.[0])
+      .filter(action => action?.action === '$goto' && action.target?.startsWith('calendar:event~'))
+      .map(action => action.target))].slice(0,40);
+  }
+  if (typeof module !== 'undefined') module.exports = {minute, range, layout, gaps, quickEntry, scheduleRows, scheduleDate, planTargets};
   if (typeof document === 'undefined') return;
 
   const modes = new Set(['calendar', 'calendar:day', 'calendar:three', 'calendar:week', 'calendar:work', 'calendar:seven', 'calendar:month', 'calendar:year', 'calendar:agenda']);
   const preference = 'sema.calendar.presentation';
+  const planAction = 'calendar_day_plan';
   const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const id = (action) => (action?.target || '').replace(/^calendar:event~/, '');
   const locationFor = (screen) => '#screen=' + encodeURIComponent(screen);
@@ -175,9 +183,13 @@
       this.quickText = quickText;
       this.hidden = new Set(memoryHidden);
       this.sourceKeys = new Map();
-      this.sidebar = prefs.sidebar !== false;
+      this.compact = matchMedia('(max-width: 800px)');
+      this.sidebar = !this.compact.matches && prefs.sidebar !== false;
       this.showList = this.screen.startsWith('calendar:agenda') || !!prefs.list;
       this.aborter = new AbortController();
+      this.compact.addEventListener('change', () => {
+        this.setSidebar(!this.compact.matches && prefs.sidebar !== false);
+      }, {signal:this.aborter.signal});
       this.live = dom('div', 'cp-status', 'Загружаю календарь…');
       this.live.setAttribute('role', 'status');
       this.node.replaceChildren(this.live);
@@ -191,6 +203,7 @@
       clearTimeout(this.timer);
       clearInterval(this.auto);
       this.selection?.abort();
+      this.planRequest?.abort();
     }
     async update(refresh = false) {
       if (!this.node.isConnected) return;
@@ -293,12 +306,33 @@
       const content = dom('div','cp-planner-body');
       const dock = dom('div','cp-dock');
       const newEvent = this.doc.toolbarActions?.find(a => a.action === '$goto' && a.target?.startsWith('calendar:new'));
+      this.planCommand = this.doc.toolbarActions?.find(a => a.action === planAction && a.target === this.nav.id);
+      if (!this.planCommand && this.planOpen) this.closePlan(false);
       const panel = this.side(mini, sources, newEvent);
       panel.hidden = !this.sidebar;
       const head = dom('header','cp-planner-head');
       head.append(this.toolbar(this.nav, newEvent));
-      if (newEvent) head.append(this.quickForm(newEvent));
+      if (newEvent || this.planCommand) {
+        const quick = dom('div','cp-quick-row');
+        if (newEvent) quick.append(this.quickForm(newEvent));
+        if (this.planCommand) {
+          const toggle = button(this.planCommand.label, () => {
+            if (this.planOpen) this.closePlan();
+            else {
+              this.planOpen = true;
+              this.runPlan();
+              this.node.querySelector('.cp-plan h2')?.focus({preventScroll:true});
+            }
+          }, 'cp-plan-toggle');
+          toggle.title = 'План по выбранным календарям';
+          toggle.setAttribute('aria-controls','cp-plan');
+          toggle.setAttribute('aria-expanded',String(!!this.planOpen));
+          quick.append(toggle);
+        }
+        head.append(quick);
+      }
       main.append(head);
+      if (this.planCommand) main.append(this.planPanel());
       if (this.showList) pane.append(this.agendaList(agenda));
       else if (this.grid?.style === 'calendar-hours') pane.append(this.hours(this.grid, agenda));
       else if (this.grid) pane.append(this.dateGrid(this.grid));
@@ -338,15 +372,28 @@
       form.addEventListener('submit', event => { event.preventDefault(); this.openNewEvent(newEvent); });
       return form;
     }
+    setSidebar(visible, focus = false) {
+      this.sidebar = visible;
+      const side = this.node.querySelector('.cp-side');
+      const toggle = this.node.querySelector('.cp-side-toggle');
+      if (!side || !toggle) return;
+      side.hidden = !visible;
+      toggle.setAttribute('aria-expanded', String(visible));
+      if (!this.compact.matches) {
+        prefs.sidebar = visible;
+        persist();
+      } else if (focus) {
+        const target = visible ? side.querySelector('.cp-close-side') : toggle;
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:'nearest'});
+      }
+    }
     toolbar(nav, newEvent) {
       const toolbar = dom('nav', 'cp-toolbar');
       toolbar.setAttribute('aria-label', 'Период календаря');
       const first = dom('div','cp-period');
-      const toggle = button('☰', () => {
-        this.sidebar = !this.sidebar; prefs.sidebar = this.sidebar; persist();
-        this.node.querySelector('.cp-side').hidden = !this.sidebar;
-        toggle.setAttribute('aria-expanded',String(this.sidebar));
-      });
+      const toggle = button('☰', () => this.setSidebar(!this.sidebar, true), 'cp-side-toggle');
+      toggle.setAttribute('aria-controls','cp-calendar-sources');
       toggle.setAttribute('aria-label','Панель календарей и приглашений');
       toggle.setAttribute('aria-expanded',String(this.sidebar));
       first.append(toggle, dom('strong','cp-month-title', nav.title || this.doc.heading));
@@ -393,7 +440,7 @@
           const refresh = this.action(action,'⟳');
           refresh.setAttribute('aria-label', action.label);
           extras.append(refresh);
-        } else if (action !== newEvent) options.append(this.action(action));
+        } else if (action !== newEvent && action.action !== planAction) options.append(this.action(action));
       }
       settings.append(options);
       extras.append(settings);
@@ -402,11 +449,19 @@
     }
     side(mini, sources, newEvent) {
       const side = dom('aside','cp-side');
+      side.id = 'cp-calendar-sources';
+      side.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && this.compact.matches && !e.defaultPrevented) {
+          e.preventDefault();
+          this.setSidebar(false, true);
+        }
+      });
       side.style.setProperty('--cp-side-width', Math.max(272, Math.min(Number(prefs.width) || 288, 480)) + 'px');
       const tabs = dom('nav','cp-side-tabs');
       const change = (invitations) => { prefs.invites = invitations; persist(); this.render(this.doc); };
       tabs.append(button('Календарь', () => change(false), !prefs.invites ? 'cp-selected' : ''),
         button('Приглашения', () => change(true), prefs.invites ? 'cp-selected' : ''));
+      tabs.append(button('Скрыть', () => this.setSidebar(false, true), 'cp-close-side'));
       side.append(tabs);
       if (newEvent) {
         const create = this.action(newEvent, 'Новое событие', 'cp-primary cp-create');
@@ -450,6 +505,11 @@
           input.checked = !this.hidden.has(source.id);
           input.addEventListener('change', () => {
             if (input.checked) this.hidden.delete(source.id); else this.hidden.add(source.id);
+            if (this.planOpen) {
+              this.planRequest?.abort();
+              this.planRequest = null;
+              this.planResult = {status:'Календари изменились. Обновите план.'};
+            }
             memoryHidden = new Set(this.hidden);
             prefs.hidden = [...this.hidden].flatMap(id => this.sourceKeys.get(id) || []);
             persist(); this.render(this.doc);
@@ -482,6 +542,99 @@
       });
       side.append(handle);
       return side;
+    }
+    planPanel() {
+      const panel = dom('section','cp-plan');
+      panel.id = 'cp-plan';
+      panel.hidden = !this.planOpen;
+      panel.setAttribute('aria-labelledby','cp-plan-title');
+      const title = dom('h2','','План дня');
+      title.id = 'cp-plan-title';
+      title.tabIndex = -1;
+      const actions = dom('div','cp-plan-actions');
+      const refresh = button('Обновить план', () => this.runPlan(), 'cp-plan-refresh');
+      refresh.disabled = !!this.planRequest;
+      actions.append(refresh, button('Закрыть', () => this.closePlan()));
+      const status = dom('p','cp-plan-status');
+      status.setAttribute('role','status');
+      panel.append(title, actions, status, dom('div','cp-plan-result'));
+      panel.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
+          event.preventDefault();
+          event.stopPropagation();
+          this.closePlan();
+        }
+      });
+      this.paintPlan(panel);
+      return panel;
+    }
+    paintPlan(panel = this.node.querySelector('.cp-plan')) {
+      if (!panel) return;
+      panel.hidden = !this.planOpen;
+      panel.querySelector('.cp-plan-refresh').disabled = !!this.planRequest;
+      const status = panel.querySelector('.cp-plan-status');
+      const answer = this.planResult;
+      status.textContent = this.planRequest ? 'Проверяю…' : answer?.status || '';
+      const result = panel.querySelector('.cp-plan-result');
+      result.replaceChildren();
+      if (!this.planOpen || !answer) return;
+      if (answer.text) {
+        result.append(dom('p','cp-plan-text',answer.text));
+        if (navigator.clipboard?.writeText) result.append(button('Скопировать', async () => {
+          try { await navigator.clipboard.writeText(answer.text); status.textContent = 'План скопирован.'; }
+          catch { status.textContent = 'Не удалось скопировать план.'; }
+        }));
+      }
+      if (answer.sources?.length) {
+        const list = dom('ul','cp-plan-sources');
+        for (const [index, source] of answer.sources.entries()) {
+          const row = dom('li','cp-plan-source');
+          const detail = dom('div');
+          detail.append(dom('strong','','['+(index+1)+'] '+source.title));
+          if (source.detail) detail.append(dom('div','cp-muted',source.detail));
+          row.append(detail);
+          if (source.target?.startsWith('calendar:event~')) {
+            const open = link('Открыть', source.target);
+            open.setAttribute('aria-label','Открыть «'+source.title+'»');
+            row.append(open);
+          }
+          list.append(row);
+        }
+        result.append(list);
+      }
+    }
+    closePlan(focus = true) {
+      this.planRequest?.abort();
+      this.planRequest = null;
+      this.planOpen = false;
+      this.planResult = null;
+      this.paintPlan();
+      const toggle = this.node.querySelector('.cp-plan-toggle');
+      toggle?.setAttribute('aria-expanded','false');
+      if (focus) toggle?.focus({preventScroll:true});
+    }
+    async runPlan() {
+      if (!this.planOpen || !this.planCommand || this.planRequest) return;
+      const controller = new AbortController();
+      const day = this.planCommand.target;
+      this.planRequest = controller;
+      this.planResult = null;
+      this.node.querySelector('.cp-plan-toggle')?.setAttribute('aria-expanded','true');
+      this.paintPlan();
+      try {
+        const response = await request(this.screen,controller.signal,{
+          action: planAction, target: day,
+          params: {events: JSON.stringify(planTargets(this.agenda,day,this.hidden))},
+        });
+        if (this.planRequest === controller) this.planResult = response;
+      } catch {
+        if (this.planRequest === controller) this.planResult = {status:'Сёма не ответил. Повторите запрос.'};
+      } finally {
+        if (this.planRequest === controller) {
+          this.planRequest = null;
+          this.paintPlan();
+        }
+      }
     }
     mini(mini, year = false) {
       const box = dom('section','cp-mini');

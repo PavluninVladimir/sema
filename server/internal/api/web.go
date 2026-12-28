@@ -426,6 +426,7 @@ func toScreen(d *Document) web.Screen {
 		Search:     d.Searchable,
 		SearchHint: d.SearchHint,
 		Wizard:     toWizard(d.Wizard),
+		FirstRun:   d.Active == "setup",
 		Footer:     footerLines(d.Footer),
 		// признаки снимка доезжают до браузера только отсюда: разметку
 		// рисует пакет web, и до этой строки ни один из трёх в неё не
@@ -480,6 +481,10 @@ func toScreen(d *Document) web.Screen {
 		if п.Kind == "letter" {
 			пункт.Preview = п.Preview
 			пункт.Group = ""
+			if d.pwaLive && d.PanelKind == "mail" {
+				пункт.MailThread, пункт.MailDay = п.Group, п.DayLabel
+				пункт.Unread, пункт.Starred = п.Unread, п.Starred
+			}
 			if п.DayLabel != lastDay {
 				пункт.DayLabel, lastDay = п.DayLabel, п.DayLabel
 			}

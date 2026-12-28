@@ -61,7 +61,7 @@ func allowPWACalendarAction(action string) bool {
 	case "calendar_save", "calendar_delete", "calendar_google_sync", "calendar_google_refresh",
 		"desk_save_hours", "desk_save_colors", "desk_calendar_move", "desk_calendar_color", "desk_calendar_delete",
 		"desk_invitation_reply", "desk_dismiss_cancellation", "desk_refresh_exchange", "calendar_availability",
-		"calendar_exchange_sources", "calendar_people", "calendar_attendees":
+		"calendar_exchange_sources", "calendar_people", "calendar_attendees", pwaCalendarPlanAction:
 		return true
 	}
 	return false
@@ -91,6 +91,14 @@ func (s *Server) handlePWACalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pwaCalendarLinks(doc.Components)
+	if pwaCalendarPlanScreen(screen) {
+		for _, part := range doc.Components {
+			if part.Style == "calendar-nav" && part.ID != "" {
+				doc.ToolbarActions = append(doc.ToolbarActions, Action{Action: pwaCalendarPlanAction, Target: part.ID, Label: "✦ План дня"})
+				break
+			}
+		}
+	}
 	zone := time.Local.String()
 	if zone == "Local" || zone == "" {
 		zone = r.Header.Get("X-Sema-TZ")
@@ -122,6 +130,9 @@ func (s *Server) savePWACalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case pwaCalendarPlanAction:
+		s.pwaCalendarPlan(w, r, req)
+		return
 	case "calendar_exchange_sources", "calendar_people", "calendar_attendees":
 		s.pwaCalendarEditorLookup(w, r, req)
 		return

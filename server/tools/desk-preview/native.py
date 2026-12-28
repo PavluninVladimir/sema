@@ -58,7 +58,7 @@ def main():
         env = {
             "HOME": home, "TMPDIR": home, "PATH": "/usr/bin:/bin",
             "SEMA_DESK_DATA": str(data), "SEMA_DESK_KEY": "ключ-для-тестов",
-            "SEMA_DESK_SERVER": str(server), "SEMA_DESK_SCREEN": args.screen,
+            "SEMA_DESK_SERVER": str(server), "SEMA_DESK_SCREEN": "calendar:week" if args.screen == "agenda" else args.screen,
             "SEMA_DESK_LINK": "socket", "SEMA_DESK_AUTO_UPDATE": "0",
             "SEMA_DESK_UPDATE_URL": "http://127.0.0.1:1/",
         }
@@ -67,14 +67,22 @@ def main():
             return subprocess.run(command, cwd=home, env=env).returncode
         env.update(GPUI_KIT_DRIVER="stdin", GPUI_KIT_DRIVER_SIZE="1680x914")
         png = Path(home) / "reference.png"
+        # Общая повестка открывается переключателем пространств поверх документа.
+        commands = ["wait 2350", "windows"]
+        if args.screen == "agenda":
+            commands.extend(["click id:space-switcher", "wait 320", "click id:space-overview", "wait 1400"])
+        commands.extend([f"screenshot {png}", "quit"])
         result = subprocess.run(command, cwd=home, env=env, text=True, timeout=40, check=True,
-                                input=f"wait 2350\nwindows\nscreenshot {png}\nquit\n", stdout=subprocess.PIPE)
+                                input="\n".join(commands) + "\n", stdout=subprocess.PIPE)
         replies = [json.loads(line) for line in result.stdout.splitlines()]
-        if len(replies) != 4 or not all(item.get("ok") for item in replies) or not png.is_file():
-            raise RuntimeError("GPUI не подтвердил снимок")
+        if len(replies) != len(commands) or not all(item.get("ok") for item in replies) or not png.is_file():
+            raise RuntimeError("GPUI не подтвердил снимок " + str([r for r in replies if not r.get("ok")]))
+        shot = replies[-2]
+        if (shot["width"], shot["height"]) != (1680 * shot["scale"], 914 * shot["scale"]):
+            raise RuntimeError("Размер окна Desk изменился")
         with args.screenshot.open("xb") as target, png.open("rb") as source:
             shutil.copyfileobj(source, target)
-        print(args.screenshot, replies[2]["width"], replies[2]["height"], replies[2]["scale"])
+        print(args.screenshot, shot["width"], shot["height"], shot["scale"])
     return 0
 
 

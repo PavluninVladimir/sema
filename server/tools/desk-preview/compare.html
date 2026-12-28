@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сёма · Сравнение Desk и PWA</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#e3e6ee;background:#14161a;font:14px/1.45 system-ui,sans-serif}
+header,footer,.tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+header{padding:16px 3vw;border-bottom:1px solid #343943;background:#1b1e24}
+h1{font-size:18px;margin:0 auto 0 0;font-weight:600;letter-spacing:-.3px}
+h1 b{display:inline-grid;place-items:center;background:#405ead;border-radius:8px;width:30px;height:30px;margin-right:9px}
+label{display:flex;align-items:center;gap:8px}
+label,footer{color:#babfcc}
+button,select{border:1px solid #434853;background:#252931;color:inherit;padding:9px 13px;border-radius:8px;font:inherit;min-height:44px}
+button,select,input{cursor:pointer;accent-color:#91adff}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #98b3ff}
+button:hover,select:hover{background:#353b47}
+button[aria-pressed=true],#run{background:#304472;color:#ecf0ff;border-color:#536fa9}
+button:disabled,input:disabled{opacity:.5;cursor:default}
+main,footer{margin:18px 3vw}
+.tools{margin-bottom:14px}
+#display{position:relative;margin:0 auto;overflow:hidden;border-radius:10px;box-shadow:0 0 0 1px #414651}
+#stage{position:relative;transform-origin:top left;background:#202229}
+iframe,img{border:0;display:block}
+#desk{position:absolute;inset:0;pointer-events:none}
+#screen-link{margin-left:auto;color:#adc3ff}
+#status{font-variant-numeric:tabular-nums;color:#c3d2ee;margin:8px 0}
+#report{overflow:auto;max-height:55vh}
+#report:empty{display:none}
+table{width:100%;border-spacing:0;font:13px/1.55 ui-monospace,monospace}
+td,th{padding:6px 12px;border-bottom:1px solid #363b45;vertical-align:top;text-align:left}
+th{background:#242933;position:sticky;top:0}
+.fail{color:#f3be8c}
+#samples{position:absolute;left:0;top:0;overflow:hidden;width:1px;height:1px;pointer-events:none;opacity:0}
+#samples iframe{position:absolute;inset:0}
+small{font-size:13px;color:#a6afbf}
+</style>
+<script src="/compare.js?v=preview4" defer></script>
+</head>
+<body>
+<header>
+<h1><b aria-hidden="true">С</b>Сравнение Desk и PWA</h1>
+<label>Раздел <select id="section"></select></label>
+<label>Размер PWA <select id="size"></select></label>
+<button id="run">Проверить размеры</button>
+</header>
+<main>
+<div class="tools">
+<button id="web" aria-pressed="true">PWA</button>
+<label>Наложение Desk <input id="blend" type="range" min="0" max="100" step="5" value="0"></label>
+<button id="native" aria-pressed="false">Desk</button>
+<small id="hint">В PWA можно открывать карточки. Изменения отключены.</small>
+<a id="screen-link" href="/">Открыть PWA отдельно ↗</a>
+</div>
+<p role="status" id="status"></p>
+<div id="report"></div>
+<div id="display"><div id="stage">
+<iframe id="preview" title="Проверяемая PWA"></iframe>
+<img id="desk" width="1680" height="914" alt="Эталон из тестового окна Desk">
+</div></div>
+</main>
+<footer>Все записи вымышлены. При сравнении учитывайте тему и выбранную дату. Внутренние списки и таблицы могут прокручиваться отдельно.</footer>
+<div id="samples" aria-hidden="true" inert></div>
+</body></html>

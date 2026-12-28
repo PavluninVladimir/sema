@@ -63,6 +63,9 @@ func TestDeskShellUsesActiveContextAndOneNotificationLink(t *testing.T) {
 }
 
 func TestDeskShellSharesTheContentContractAcrossSections(t *testing.T) {
+	if got := deskContentKind(Screen{FirstRun: true}); got != "setup" {
+		t.Errorf("первый запуск без адреса распознан как %s", got)
+	}
 	for _, tt := range []struct {
 		address, kind, extension string
 	}{
