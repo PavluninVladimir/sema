@@ -39,7 +39,9 @@ func TestPWASenderRequiresOpenedLetterAndOwnerSession(t *testing.T) {
 	)
 	office := ewstest.New(login, pass)
 	t.Cleanup(office.Close)
-	office.AddMessage("inbox", ewstest.Message("letter@example.test", from, login, "Сверка", "Вымышленное письмо"), false, time.Now())
+	mime := ewstest.Message("letter@example.test", from, login, "Сверка",
+		`<strong>Вымышленное письмо</strong><script>alert(1)</script><img src="https://external.invalid/pixel">`)
+	office.AddMessage("inbox", strings.Replace(mime, "text/plain", "text/html", 1), false, time.Now())
 	var picture bytes.Buffer
 	check(png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 12, 12))))
 	var directoryCalls atomic.Int32
@@ -92,6 +94,10 @@ func TestPWASenderRequiresOpenedLetterAndOwnerSession(t *testing.T) {
 		t.Fatal("Ключ доступен до открытия письма")
 	}
 	screen := pwaSenderTestLetterLink(t, folderPage.Body)
+	frame := folderMessagePath + strings.TrimPrefix(screen, mailClientScreen+"letter~")
+	if r := serve(s, asBrowser("GET", frame, "", owner)); r.Code != 404 {
+		t.Fatal("тело доступно до открытия письма", r.Code)
+	}
 	body := func(op, address, sender string) string {
 		raw, err := json.Marshal(map[string]string{"op": op, "screen": address, "query": sender})
 		check(err)
@@ -109,8 +115,25 @@ func TestPWASenderRequiresOpenedLetterAndOwnerSession(t *testing.T) {
 	if before := post(contact, owner, nil); before.Code != 200 || strings.TrimSpace(before.Body.String()) != "{}" || directoryCalls.Load() != 0 {
 		t.Fatal("Справочник открылся до письма", before.Code)
 	}
-	if letter := read(screen); letter.Code != 200 || !hasSender(letter) || !strings.Contains(letter.Body.String(), "Сверка") {
+	if letter := read(screen); letter.Code != 200 || !hasSender(letter) || !strings.Contains(letter.Body.String(), "Сверка") ||
+		!strings.Contains(letter.Body.String(), "iframe class=\"mail-frame\"") || strings.Contains(letter.Body.String(), "<strong>Вымышленное") {
 		t.Fatal("Письмо не открылось через веб-сессию", letter.Code)
+	}
+	if r := serve(s, asBrowser("GET", frame, "", "")); r.Code == 200 {
+		t.Fatal("тело стало доступно без сессии")
+	}
+	cross := asBrowser("GET", frame, "", owner)
+	cross.Header.Set("Sec-Fetch-Site", "cross-site")
+	if r := serve(s, cross); r.Code == 200 {
+		t.Fatal("сторонний сайт получил тело письма")
+	}
+	htmlFrame := serve(s, asBrowser("GET", frame, "", owner))
+	policy := htmlFrame.Header().Get("Content-Security-Policy")
+	if htmlFrame.Code != 200 || !strings.Contains(htmlFrame.Body.String(), "<strong>Вымышленное письмо</strong>") ||
+		strings.Contains(htmlFrame.Body.String(), "<script") || strings.Contains(htmlFrame.Body.String(), "external.invalid") ||
+		!strings.Contains(policy, "sandbox ") || !strings.Contains(policy, "script-src 'none'") || !strings.Contains(policy, "img-src data:") ||
+		htmlFrame.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("нарушена изоляция HTML письма: HTTP %d, CSP %s", htmlFrame.Code, policy)
 	}
 	token, err := st.AddToken("Токен", []string{"all"})
 	check(err)

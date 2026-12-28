@@ -239,7 +239,8 @@ func TestBrowserKarkasDesktop(t *testing.T) {
 	if err := chromedp.Run(ctx, chromedp.Poll(`(() => {
 	  const panel = document.querySelector('#panel.sections'), screen = document.querySelector('#screen');
 	  return panel && screen && panel.getBoundingClientRect().right <= screen.getBoundingClientRect().left + 1
-	    && panel.querySelectorAll('.panel-row').length === 5 && !!panel.querySelector('#search');
+	    && panel.querySelectorAll('.panel-row .item').length === 6 && !!panel.querySelector('#search')
+	    && !!panel.querySelector('.item[hx-get="/ui?screen=settings:memory"]');
 	})()`, &panelOK, chromedp.WithPollingTimeout(10*time.Second))); err != nil || !panelOK {
 		t.Fatalf("навигация не появилась слева: %v", err)
 	}

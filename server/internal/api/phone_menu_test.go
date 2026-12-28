@@ -100,6 +100,15 @@ func TestPhoneTabSelectedForDetail(t *testing.T) {
 	}
 }
 
+func TestPhoneTasksShortLabelKeepsDeskRoute(t *testing.T) {
+	menu := []Screen{{ID: "tasks", Title: "Задачи Сёмы", Badge: "2"}}
+	tabs := barTabs(menu, []string{"tasks"}, "inbox")
+	if len(tabs) != 1 || tabs[0].ID != "tasks" || tabs[0].Title != "Задачи" ||
+		tabs[0].Badge != "2" || menu[0].Title != "Задачи Сёмы" {
+		t.Fatalf("подпись, адрес и счётчик задач: %v / %v", menu, tabs)
+	}
+}
+
 func TestPhoneTabsPreserveOwnerChoice(t *testing.T) {
 	s, st := testServer(t)
 	if err := st.SetSetting("menu.tabs", "tasks,inbox"); err != nil {

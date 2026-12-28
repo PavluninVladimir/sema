@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/engine"
+	"github.com/PavluninVladimir/sema/server/internal/htmlsafe"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
 )
 
@@ -81,8 +82,11 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 		return fmt.Errorf("выберите папку")
 	}
 	doc.Heading = pos.Folder
-	doc.Components = append(doc.Components, backCrumb(
-		mailClientScreen+"folders~"+clientPosition(engine.MailPosition{Account: pos.Account}), "Папки", pos.Folder))
+	back := mailClientScreen + "folders~" + clientPosition(engine.MailPosition{Account: pos.Account})
+	if doc.pwaLive {
+		back = deskFoldersPage
+	}
+	doc.Components = append(doc.Components, backCrumb(back, "Папки", pos.Folder))
 	var validity uint32
 	var entries []mail.FolderEntry
 	if doc.deskLive {
@@ -107,7 +111,7 @@ func (s *Server) buildClientFolders(doc *Document, part, code string, limit int)
 		validity, entries, err = s.eng.ClientFolder(account, limit)
 	}
 	if err != nil {
-		if doc.deskLive {
+		if doc.deskLive || doc.pwaLive {
 			deskFolderFailure(doc, "folder~"+code, "Не удалось открыть папку", err)
 			return nil
 		}
@@ -171,7 +175,7 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 		entry, err = s.eng.ClientFolderMessage(pos, true, false)
 	}
 	if err != nil {
-		if doc.deskLive {
+		if doc.deskLive || doc.pwaLive {
 			doc.ActiveTab, doc.Heading = mailClientScreen+"folder~"+parent, "Письмо"
 			doc.Components = append(doc.Components, backCrumb(doc.ActiveTab, pos.Folder, doc.Heading))
 			deskFolderFailure(doc, "letter~"+code, "Не удалось открыть письмо", err)
@@ -184,7 +188,7 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	} else if doc.pwaLive && source.name != "" && entry.UID == pos.UID {
 		if cfg := s.eng.DeskMailConfig(pos.Account); cfg != nil && !cfg.Skipped(pos.Folder) && deskMailboxKey(pos.Account, cfg) == source {
 			doc.MailSender = newDeskSender(source, entry.FromName, entry.FromAddr)
-			if doc.MailSender != nil && doc.MailSender.Exchange {
+			if doc.MailSender != nil && (doc.MailSender.Exchange || entry.Body.HTML != "") {
 				s.deskData.mail.rememberPWASender(pwaLetterKey(source, pos), entry.FromAddr, s.now())
 			}
 		}
@@ -204,8 +208,13 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 		}
 		s.deskLetterContent(doc, mailClientScreen+"letter~"+code, entry, "", "В письме нет текста.", loading)
 	} else {
-		doc.Components = append(doc.Components, Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
-			Detail: entry.Body.Text, Expanded: true, Expandable: true})
+		row := Component{Type: "row", Layout: "wide", Subtitle: entry.FromName,
+			Detail: entry.Body.Text, Expanded: true, Expandable: true}
+		if doc.pwaLive && doc.MailSender != nil && entry.FromAddr != "" && strings.TrimSpace(entry.Body.HTML) != "" {
+			row.Frame = folderMessagePath + code
+			row.FrameImages = htmlsafe.Clean(entry.Body.HTML, false).Images
+		}
+		doc.Components = append(doc.Components, row)
 	}
 	var rows []Component
 	for i, name := range entry.FileNames {

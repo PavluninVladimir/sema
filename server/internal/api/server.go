@@ -188,6 +188,7 @@ func (s *Server) Handler() http.Handler {
 	// тело письма отдельным документом: в песочнице, чужой HTML не живёт
 	// в адресе Сёмы (см. mailbody.go)
 	mux.HandleFunc("GET "+messagePath+"/{id}", s.handleMessageBody)
+	mux.HandleFunc("GET "+folderMessagePath+"{ref}", s.handleFolderMessageBody)
 	mux.HandleFunc(pprofPath, s.handlePprof)
 	mux.HandleFunc("GET /ui", s.handleWebUI)
 	mux.HandleFunc("POST /do", s.handleWebDo)
@@ -520,7 +521,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		switch {
 		case initial:
 			screen = "inbox"
-		case screen == notifyScreen+"@servers":
+		case viewer.desk && screen == notifyScreen+"@servers":
 			screen = notifyScreen
 		}
 	}
@@ -1629,8 +1630,13 @@ func barTabs(меню []Screen, names []string, screen string) []Screen {
 			continue
 		}
 		// Число решений уже есть на значке, подпись остаётся постоянной.
-		if э.ID == notifyScreen {
+		switch э.ID {
+		case notifyScreen:
 			э.Title = "Уведомления"
+		case "tasks":
+			// В узкой полосе 320 px на подпись отведено всего 64 px.
+			// Полное «Задачи Сёмы» остаётся в меню и заголовке.
+			э.Title = "Задачи"
 		}
 		out = append(out, э)
 	}

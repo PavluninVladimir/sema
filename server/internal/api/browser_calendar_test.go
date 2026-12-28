@@ -2,10 +2,12 @@ package api
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 )
 
 func TestBrowserCalendarLocalEvent(t *testing.T) {
@@ -39,16 +41,31 @@ func TestBrowserCalendarLocalEvent(t *testing.T) {
 	}
 	waitScreen(t, ctx, "calendar:event~"+events[0].ID)
 	mailPoll(t, ctx, "открыто сохранённое событие", `document.querySelector(`+jsString(title)+`)?.value === 'Планёрка'`)
+	const updatedTitle = "Встреча команды"
+	keys := kb.End + strings.Repeat(kb.Backspace, len([]rune(events[0].Title))) + updatedTitle
 	if err := chromedp.Run(ctx,
-		chromedp.Clear(title, chromedp.ByQuery),
-		chromedp.SendKeys(title, "Встреча команды", chromedp.ByQuery),
+		chromedp.Click(title, chromedp.ByQuery),
+		chromedp.SendKeys(title, keys, chromedp.ByQuery),
 	); err != nil {
 		t.Fatal(err)
 	}
+	var typed string
+	if err := chromedp.Run(ctx, chromedp.Value(title, &typed, chromedp.ByQuery)); err != nil || typed != updatedTitle {
+		t.Fatalf("в редакторе название %q вместо %q: %v", typed, updatedTitle, err)
+	}
 	mailClick(t, ctx, save)
-	mailPoll(t, ctx, "изменённое событие", `document.querySelector('[data-calendar-parity] .cp-detail h1')?.textContent === 'Встреча команды'`)
+	const heading = `document.querySelector('[data-calendar-parity] .cp-detail h1')?.textContent`
+	var refreshed bool
+	refreshErr := chromedp.Run(ctx, chromedp.Poll(heading+` === `+jsString(updatedTitle), &refreshed,
+		chromedp.WithPollingTimeout(10*time.Second)))
 	event, err := st.CalendarEvent(events[0].ID)
-	if err != nil || event.Title != "Встреча команды" || event.Place != "Кабинет" || event.Revision != 2 {
+	if refreshErr != nil || !refreshed {
+		var editor []string
+		_ = chromedp.Run(ctx, chromedp.Evaluate(`[`+heading+` || '', document.querySelector('[data-calendar-parity] [role=status]')?.textContent || '']`, &editor))
+		t.Fatalf("редактор не обновился: заголовок и статус %q, в базе %q (версия %d, ошибка %v): %v",
+			editor, event.Title, event.Revision, err, refreshErr)
+	}
+	if err != nil || event.Title != updatedTitle || event.Place != "Кабинет" || event.Revision != 2 {
 		t.Fatalf("обновлённое событие: %+v, %v", event, err)
 	}
 	month := "calendar:month~" + day

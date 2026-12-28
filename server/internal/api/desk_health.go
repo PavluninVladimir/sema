@@ -164,6 +164,9 @@ func (s *Server) deskHealth(doc *Document, settings bool) {
 				}
 				add(block)
 			}
+		case c.ID == slowRequestsPart && doc.pwaLive:
+			// Браузер загружает историю по раскрытию и выполняет действия над замерами.
+			add(c)
 		case c.ID == slowRequestsPart:
 			if settings {
 				continue
@@ -196,13 +199,22 @@ func (s *Server) deskHealth(doc *Document, settings bool) {
 			}
 		case !settings:
 			c.Title = strings.Replace(c.Title, "Кто сколько съел", "Расход по сервисам", 1)
-			deskReadings(&c)
+			deskReadings(&c, doc.pwaLive)
 			add(c)
 		}
 	}
 }
-func deskReadings(c *Component) {
-	c.Actions = nil
+func deskReadings(c *Component, showQueueLink bool) {
+	var links []Action
+	if showQueueLink {
+		for _, action := range c.Actions {
+			if action.Action == "$goto" && action.Target == queueScreen {
+				action.Style = "plain"
+				links = append(links, action)
+			}
+		}
+	}
+	c.Actions = links
 	c.Menu = nil
 	c.Submit = nil
 	c.Selects = nil
@@ -221,7 +233,7 @@ func deskReadings(c *Component) {
 		case "button", "form", "picker", "actions":
 			continue
 		}
-		deskReadings(child)
+		deskReadings(child, showQueueLink)
 		out = append(out, *child)
 	}
 	c.Children = out

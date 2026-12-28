@@ -88,7 +88,12 @@ test('обход пишет фактический переход, задерж�
     path.join(__dirname, 'audit.cjs'), '--base', baseURL, '--start', 'settings:models,settings:models~classifier',
     '--out', report, '--max', '2',
   ], {timeout: 38_000});
+  await testInfo.attach('карта кликов', {path: report, contentType: 'application/x-ndjson'});
   const data = (await fs.readFile(report, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  expect(data.find(e => e.type === 'click' && e.from === 'settings:models' &&
+    e.label === 'Пространства и профили' && e.status === 'passed')).toMatchObject({
+    modal: true, dialogClosed: true, focusRestored: true,
+  });
   expect(data.find(e => e.type === 'click' && e.from === 'settings:models' &&
     e.to === 'settings:models~classifier' && e.status === 'passed')).toMatchObject({
     kind: 'link', msToPaint: expect.any(Number), errors: expect.any(Array),
@@ -96,7 +101,6 @@ test('обход пишет фактический переход, задерж�
   expect(data.some(e => e.type === 'click' && e.form === 'jev-mail-policy' &&
     e.kind === 'field' && e.status === 'passed')).toBe(true);
   expect(data.at(-1)).toMatchObject({type: 'end', screens: 2});
-  await testInfo.attach('карта кликов', {path: report, contentType: 'application/x-ndjson'});
 });
 
 test('на узком экране обе модели доступны из таблицы ролей', async ({page}) => {
@@ -111,12 +115,13 @@ test('на узком экране обе модели доступны из т�
 
 test('из предупреждения о застрявшей работе можно открыть её причину', async ({page}) => {
   await open(page, 'health');
-  const queueLink = page.locator('#feed a[href="#screen=queue"],#feed [hx-get="/ui?screen=queue"]').first();
-  await queueLink.click();
+  const warning = screen(page).locator('#feed .row').filter({hasText: /Ждут \d+ · застряли [1-9]\d*/});
+  await expect(warning).toBeVisible();
+  await warning.getByRole('button', {name: 'Открыть', exact: true}).click();
   await expect(screen(page)).toHaveAttribute('data-screen', 'queue');
-  const failure = page.locator('#exp-queue-session_fold');
-  await failure.locator('summary').click();
-  await expect(failure).toContainText('Тестовая ошибка свёртки');
+  const failure = screen(page).locator('#exp-queue-session_fold');
+  await failure.locator(':scope > summary').click();
+  await expect(failure.getByText('Тестовая ошибка свёртки', {exact: false})).toBeVisible();
 });
 
 test('удаление OpenRouter закрывает ценовое уведомление', async ({page}) => {
@@ -215,14 +220,19 @@ test('предложение включить пуши не сдвигает к�
 
 test('долгий запрос можно обновить, перепроверить и закрыть с сохранением истории', async ({page}) => {
   await open(page, 'health');
-  const section = page.locator('details[data-fragment="slow-requests"]');
-  await section.locator('summary').first().click();
-  const original = section.locator('.row-wrap').filter({hasText: '4797 мс · Критическая задержка'});
+  const section = screen(page).locator('#fold-slow-requests');
+  await section.locator(':scope > summary').click();
+  const body = section.locator('#body-slow-requests');
+  const original = body.locator('.row-wrap').filter({hasText: '4797 мс · Критическая задержка'});
   await expect(original).toBeVisible();
 
   await Promise.all([
-    page.waitForResponse(response => new URL(response.url()).searchParams.get('part') === 'slow-requests' && response.ok()),
-    section.getByRole('button', {name: 'Обновить список'}).click(),
+    page.waitForResponse(response => {
+      const {pathname, searchParams} = new URL(response.url());
+      return pathname === '/ui' && searchParams.get('part') === 'slow-requests' &&
+        response.request().method() === 'GET' && response.ok();
+    }),
+    body.getByRole('button', {name: 'Обновить список', exact: true}).click(),
   ]);
   await expect(original).toBeVisible();
   await original.getByRole('button', {name: 'Перепроверить'}).click();
@@ -233,8 +243,10 @@ test('долгий запрос можно обновить, перепрове�
   if (!await close.isVisible()) await original.getByLabel('Ещё действия').click();
   await close.click();
   await expect(original).toBeHidden();
-  await section.getByText('Закрытые', {exact: true}).click();
+  await body.getByText('Закрытые', {exact: true}).click();
   await expect(original).toBeVisible();
+  await expect(original).toContainText('Контрольный замер');
+  await expect(original).toContainText(/Повторно · \d+ мс/);
   await expect(original.getByRole('button', {name: 'Перепроверить'})).toHaveCount(0);
   await expect(original.getByRole('button', {name: 'Закрыть'})).toHaveCount(0);
 });

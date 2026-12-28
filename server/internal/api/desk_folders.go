@@ -256,7 +256,10 @@ func deskFolderFailure(doc *Document, page, title string, err error) {
 		detail = "Нет доступа к этой папке. Проверьте права в почтовом ящике."
 	}
 	retry := mailClientLink(page, "Повторить")
-	retry.Action, retry.Style = "desk_refresh_mail", "primary"
+	retry.Style = "primary"
+	if doc.deskLive {
+		retry.Action = "desk_refresh_mail"
+	}
 	doc.Components = append(doc.Components, Component{Type: "row", Level: LevelWarn, Title: title, Caption: detail, Actions: []Action{retry}})
 }
 

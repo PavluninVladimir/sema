@@ -3,9 +3,10 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/PavluninVladimir/sema/server/internal/store"
 	"strings"
 	"testing"
+
+	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 func TestDeskAlertsExcludeHiddenSources(t *testing.T) {
@@ -105,5 +106,9 @@ func TestPWAAndDeskNotificationOrderAndScope(t *testing.T) {
 	st.CloseNotificationByKey("server:demo", store.NotifyDone, "owner")
 	if web, _ := read(false); len(web.Tabs) != 5 || web.Tabs[1].ID != "notifications@servers" {
 		t.Fatal("закрытый отчёт сервера должен оставаться доступен с вкладки «Серверы»")
+	}
+	d, err := s.buildScreenForPhone("notifications@servers", "", "", 50, false, false, func(o *screenOptions) { o.pwa = true })
+	if err != nil || d.ActiveTab != "notifications@servers" || d.Screen != d.ActiveTab {
+		t.Fatal("PWA не открыла выбранную вкладку серверов", err)
 	}
 }
