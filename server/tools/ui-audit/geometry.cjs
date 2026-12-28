@@ -386,14 +386,20 @@ test('028–032 · названия почтовых вкладок и кома�
     if (address.startsWith('mail-client:folder~')) {
       await expect(page.locator('#panel.mail')).toHaveAttribute('data-mail-folder',address);
     }
-    await page.evaluate(() => document.fonts.ready);
+    // При смене хеша новый #screen уже существует, но ещё сдвигается
+    // на 28 px. Проверяем координаты после завершения перехода.
+    await screen.evaluate(async el => {
+      await document.fonts.ready;
+      await Promise.all(el.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity)
+        .map(a => a.finished.catch(() => {})));
+    });
     for (const width of [390,320,430]) {
       await page.setViewportSize({width,height:844});
       const strip = await tabs.locator('.segments').boundingBox();
       const actions = await screen.locator(':scope > .header > .controls').boundingBox();
       expect(strip.y + strip.height, id+' · '+width).toBeLessThanOrEqual(actions.y + 0.5);
-      expect(strip.x).toBeGreaterThanOrEqual(0);
-      expect(strip.x + strip.width).toBeLessThanOrEqual(width);
+      expect(strip.x, id+' · '+width).toBeGreaterThanOrEqual(0);
+      expect(strip.x + strip.width, id+' · '+width).toBeLessThanOrEqual(width);
       const labels = await tabs.getByRole('tab').evaluateAll(nodes => nodes.map(n => ({
         text:n.textContent.trim(), clipped:n.scrollWidth > n.clientWidth + 1
       })));
@@ -437,12 +443,26 @@ test('091–095 и 107 · подписи вкладок почты и режим
     await page.goto('/#screen='+encodeURIComponent(address));
     const screen = page.locator('#screen');
     await expect(screen).toHaveAttribute('data-screen',address);
+    // У ролей четыре вкладки. Пять вариантов расшифровки видны
+    // только после раскрытия параметров распознавания речи.
+    const speech = screen.locator('details[data-role-preferences]').filter({
+      has: page.locator('[role="radiogroup"][aria-label="Аудиофайлы"]')
+    });
+    if (id === '107') {
+      await expect(speech).toHaveCount(1);
+      if (!await speech.evaluate(el => el.open)) await speech.locator('summary').first().click();
+      await expect(speech).toHaveJSProperty('open',true);
+    }
     await page.evaluate(() => document.fonts.ready);
     for (const width of [390,320]) {
       await page.setViewportSize({width,height:844});
+      if (id === '107') {
+        await expect(speech.locator('.field-segments > .segment:visible')).toHaveCount(5);
+        await expect(screen.locator('.subtabs-bar [role="tab"]:visible')).toHaveCount(4);
+      }
       const tabs = screen.locator('.segments > .segment:visible');
       const sizes = await tabs.evaluateAll(items => items.map(el => [el.clientWidth, el.scrollWidth]));
-      expect(sizes.length).toBeGreaterThanOrEqual(5);
+      expect(sizes.length,id+' · '+width).toBeGreaterThanOrEqual(id === '107' ? 9 : 7);
       expect(sizes.filter(([width,required]) => required > width + 1),id+' · '+width).toEqual([]);
     }
   }
