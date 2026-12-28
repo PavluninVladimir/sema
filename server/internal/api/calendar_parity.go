@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/store"
+	"github.com/PavluninVladimir/sema/server/internal/web"
 )
 
 type pwaCalendarContext struct{}
@@ -106,10 +108,21 @@ func (s *Server) handlePWACalendar(w http.ResponseWriter, r *http.Request) {
 			zone = "UTC"
 		}
 	}
-	writeJSON(w, struct {
+	response := struct {
 		*Document
 		Zone string `json:"calendarZone"`
-	}{doc, zone})
+	}{doc, zone}
+	if r.Method != http.MethodGet {
+		writeJSON(w, response)
+		return
+	}
+	body, err := json.Marshal(response)
+	if err != nil {
+		http.Error(w, "Не удалось подготовить календарь", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	web.WriteMaybeGzip(w, r, append(body, '\n'))
 }
 
 func (s *Server) savePWACalendar(w http.ResponseWriter, r *http.Request) {

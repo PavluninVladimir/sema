@@ -467,6 +467,12 @@ func toScreen(d *Document) web.Screen {
 	// счётчик и уровень собираем с детей той же меркой, что и меню: у
 	// «Почты» в меню стоит 3 по всем ящикам, и полоса не должна
 	// говорить другое число про то же самое
+	// Архивный ящик может уже не входить в дерево подключённых аккаунтов.
+	// Для нижней панели он всё равно находится в разделе «Почта».
+	activeTab := d.Active
+	if strings.HasPrefix(activeTab, "inbox@") {
+		activeTab = "inbox"
+	}
 	for _, в := range d.PhoneTabs {
 		// Владелец мог закрепить уведомления вручную.
 		if в.ID == notifyScreen {
@@ -481,7 +487,7 @@ func toScreen(d *Document) web.Screen {
 			icon = "checklist"
 		}
 		э.TabBar = append(э.TabBar, web.Item{Addr: в.ID, Name: в.Title, Icon: icon,
-			Count: счёт, Level: level, Selected: в.ID == d.Active || insidePath(в, d.Screen)})
+			Count: счёт, Level: level, Selected: в.ID == activeTab || insidePath(в, d.Screen)})
 	}
 	lastDay := ""
 	for _, п := range d.Panel {

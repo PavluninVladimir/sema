@@ -90,12 +90,13 @@ test('039 и 040 · на телефоне вкладки календаря и �
       await control.click({trial:true});
     }
     if (month) {
+      await expect(changeMode).toHaveAttribute('href', '#screen=calendar%3Aseven~2026-12-17');
       await create.click();
-      await expect(page.locator('#screen')).toHaveAttribute('data-screen', /^calendar:new~/);
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen', 'calendar:new~2026-12-17');
       await expect(page.locator('.cp-detail form input[name=title]')).toBeVisible();
     } else {
       await changeMode.click();
-      await expect(page.locator('#screen')).toHaveAttribute('data-screen', /^calendar:month~/);
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen', 'calendar:month');
       await expect(page.locator('.calendar-parity .cp-month')).toBeVisible();
     }
   }
@@ -390,7 +391,7 @@ test('021 и 022 · вкладка отправителей не сдвигае�
       });
       const after = await tab.boundingBox();
       expect(Math.round(after.x)).toBe(Math.round(before.x));
-      expect(Math.round(after.x)).toBe(39);
+      expect(Math.round(after.x)).toBe(66);
     } finally {
       release();
       await page.close();

@@ -12,7 +12,10 @@ import (
 
 func TestShellBrotli(t *testing.T) {
 	h := Handler()
-	for _, target := range []string{"/style.css", "/shell.css", "/app.js", "/htmx.js"} {
+	for _, target := range []string{
+		"/style.css", "/shell.css", "/app.js", "/htmx.js", "/desk_shell.js",
+		"/content_parity.js", "/calendar_parity.js", "/agenda_parity.js", "/sw.js", "/workspace.js",
+	} {
 		t.Run(target, func(t *testing.T) {
 			get := func(encoding string) *httptest.ResponseRecorder {
 				res := httptest.NewRecorder()

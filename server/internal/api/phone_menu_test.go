@@ -100,6 +100,23 @@ func TestPhoneTabSelectedForDetail(t *testing.T) {
 	}
 }
 
+func TestPhoneTabForArchivedMailbox(t *testing.T) {
+	const archive = "inbox@archive@example.org"
+	for _, screen := range []string{archive, "msg:42"} {
+		doc := &Document{Screen: screen, Active: archive, PhoneTabs: []Screen{
+			{ID: "tasks"}, {ID: "inbox", Children: []Screen{{ID: "inbox@other"}}},
+		}}
+		tabs := toScreen(doc).TabBar
+		if len(tabs) != 2 || tabs[0].Selected || !tabs[1].Selected || tabs[1].Addr != "inbox" {
+			t.Errorf("%s: вкладки архивного ящика %v", screen, tabs)
+		}
+		doc.PhoneTabs = doc.PhoneTabs[:1]
+		if tabs := toScreen(doc).TabBar; len(tabs) != 1 || tabs[0].Selected {
+			t.Errorf("%s: изменён выбор закреплённых вкладок %v", screen, tabs)
+		}
+	}
+}
+
 func TestPhoneTasksShortLabelKeepsDeskRoute(t *testing.T) {
 	menu := []Screen{{ID: "tasks", Title: "Задачи Сёмы", Badge: "2"}}
 	tabs := barTabs(menu, []string{"tasks"}, "inbox")

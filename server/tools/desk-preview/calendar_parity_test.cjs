@@ -219,9 +219,14 @@ assert.equal(side.hidden, true);
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
 
   const css = fs.readFileSync('internal/web/static/calendar_parity.css', 'utf8');
-  const earlyRules = css.match(/@media \(max-width: 800px\) and \(scripting: enabled\) \{([^@]+?)\n\}/)?.[1];
+  const earlyRules = css.match(/@media \(scripting: enabled\) \{([^@]+?)\n\}/)?.[1];
   assert.match(earlyRules, /\.calendar-parity:not\(\.cp-fallback\)\) > #feed \{ display: none; \}/);
   assert.match(earlyRules, /\.calendar-parity:not\(\.cp-fallback\) \{ flex: 1; min-height: 0; overflow: auto; \}/);
+  const desktopRules = css.match(/@media \(width > 800px\) and \(scripting: enabled\) \{([^@]+?)\n\}/)?.[1];
+  assert.match(desktopRules, /\.calendar-parity:not\(\.cp-fallback\)\) > \.header \{ display: none; \}/);
+  const mobileRules = css.match(/@media \(max-width: 800px\) and \(scripting: enabled\) \{([^@]+?)\n\}/)?.[1];
+  assert.match(mobileRules, /\.heading > :not\(\.phone-bell,h1\) \{ display: none; \}/);
+  assert.doesNotMatch(mobileRules, /> \.header \{ display: none; \}/);
 
   const screen = 'calendar:event~demo';
   const loader = Object.assign(Object.create(scope.Calendar.prototype), {

@@ -339,7 +339,7 @@ func prepare(name string, b []byte) *shellFile {
 		f.gz = buf.Bytes()
 		// Крупные файлы первого экрана. Уровень 6 ограничивает затраты при
 		// первом обращении, повторные запросы читают уже готовые байты.
-		if name == shellStyleName || name == "style.css" || name == "app.js" || name == "htmx.js" {
+		if name == shellStyleName || name == "style.css" || strings.HasSuffix(name, ".js") {
 			var out bytes.Buffer
 			writer := brotli.NewWriterLevel(&out, 6)
 			_, _ = writer.Write(b)

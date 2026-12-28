@@ -392,6 +392,11 @@
   [data-desk-api] .table th { background: var(--bg); white-space: normal; }
   [data-desk-api] .table :is(td.who, td.table-cell) { width: auto; overflow-wrap: anywhere; }
 }
+/* Скрытая подпись должна прокручиваться вместе с ячейкой, иначе последний
+   столбец растягивает страницу за пределы области прокрутки таблицы. */
+:is(#screen, [data-desk-settings-document])[data-content-parity="models"] tr[data-hl^="r:role-"] .select {
+  position: relative;
+}
 :is(#screen, [data-desk-settings-document])[data-content-parity="models"] tr[data-hl^="r:role-"] .select-label {
   position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%);
 }
