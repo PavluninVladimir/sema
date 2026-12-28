@@ -322,12 +322,18 @@ const markupTemplate = `
           {{$letterHeading = true}}
           <header class="letter-heading">
             <h2>{{$subject.Text}}</h2>
+            {{if $.Sender}}
+            {{template "mail-sender" $.Sender}}
+            {{if $sender.Caption}}<p class="letter-sender-meta">{{$sender.Caption}}</p>{{end}}
+            {{else}}
             <div class="letter-sender"><span class="letter-avatar" aria-hidden="true">{{firstLetter $sender.Name}}</span>
               <div><strong>{{$sender.Name}}</strong>{{if $sender.Caption}}<p>{{$sender.Caption}}</p>{{end}}</div>
             </div>
+            {{end}}
           </header>
         {{end}}
       {{end}}
+      {{if and .Sender (not $letterHeading)}}{{template "mail-sender" .Sender}}{{end}}
       {{range $i, $block := .Blocks}}{{if or (not $letterHeading) (ge $i 2)}}{{template "block" $block}}{{end}}{{end}}
       {{if and (not .Blocks) (not .Wizard) (not .Composer) (ne $contentKind "calendar") (ne $contentKind "agenda")}}
         <p class="desk-empty">Здесь пока пусто.</p>
@@ -458,6 +464,25 @@ const markupTemplate = `
   </button>
   {{with .Add}}<button type="button" class="item-plus standalone" aria-label="{{.Name}}" title="{{.Name}}" {{attrs .}}>+</button>{{end}}
   {{end}}
+{{end}}
+
+{{define "mail-sender"}}
+  <div class="letter-sender-disclosure" data-sender-key="{{.Key}}"{{if .Exchange}} data-sender-exchange{{end}}>
+    <button id="mail-sender-toggle" class="letter-sender letter-sender-toggle" type="button" data-sender-toggle title="Контакт отправителя" aria-controls="mail-sender-card" aria-expanded="false">
+      <span class="letter-avatar" aria-hidden="true"><span data-sender-initials>{{if .Name}}{{firstLetter .Name}}{{else}}{{firstLetter .Email}}{{end}}</span><img alt="" data-sender-photo hidden></span>
+      <span class="letter-sender-label"><strong>{{if .Name}}{{.Name}}{{else}}{{.Email}}{{end}}</strong>{{if and .Name .Email (ne .Name .Email)}}<span>{{.Email}}</span>{{end}}</span>
+      <span class="letter-sender-chevron" aria-hidden="true">⌄</span>
+    </button>
+    <section id="mail-sender-card" class="letter-sender-card" role="region" aria-labelledby="mail-sender-toggle" hidden>
+      <div class="letter-sender-info">
+        <strong data-sender-name{{if or (not .Name) (eq .Name .Email)}} hidden{{end}}>{{.Name}}</strong>
+        {{if .Email}}<span data-sender-email>{{.Email}}</span>{{end}}
+        <ul data-sender-details hidden></ul>
+        <p data-sender-status role="status" hidden></p>
+      </div>
+      <button class="action letter-sender-close" type="button" data-sender-close aria-label="Закрыть карточку отправителя" title="Закрыть карточку отправителя">×</button>
+    </section>
+  </div>
 {{end}}
 
 {{define "block"}}

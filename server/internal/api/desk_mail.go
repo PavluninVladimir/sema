@@ -128,7 +128,12 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		return nil
 	}
 	m := current
-	if cfg := accounts[m.Account]; cfg != nil {
+	cfg := accounts[m.Account]
+	if doc.pwaLive {
+		// Только открытое письмо. Список и фоновые снимки не получают ключи.
+		cfg = s.eng.DeskMailConfig(m.Account)
+	}
+	if cfg != nil {
 		doc.MailSender = newDeskSender(deskMailboxKey(m.Account, cfg), m.FromName, m.FromAddr)
 	}
 	id := strconv.FormatInt(m.ID, 10)

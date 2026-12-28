@@ -156,6 +156,12 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	var entry mail.FolderMessage
 	var err error
 	var loading bool
+	var source deskSourceKey
+	if doc.pwaLive {
+		if cfg := s.eng.DeskMailConfig(pos.Account); cfg != nil && !cfg.Skipped(pos.Folder) {
+			source = deskMailboxKey(pos.Account, cfg)
+		}
+	}
 	if doc.deskLive {
 		var page deskMailValue
 		page, err = s.deskPage(doc, pos, 0)
@@ -175,6 +181,13 @@ func (s *Server) buildClientFolderLetter(doc *Document, pos engine.MailPosition,
 	}
 	if doc.deskLive {
 		doc.MailSender = newDeskSender(doc.deskSource, entry.FromName, entry.FromAddr)
+	} else if doc.pwaLive && source.name != "" && entry.UID == pos.UID {
+		if cfg := s.eng.DeskMailConfig(pos.Account); cfg != nil && !cfg.Skipped(pos.Folder) && deskMailboxKey(pos.Account, cfg) == source {
+			doc.MailSender = newDeskSender(source, entry.FromName, entry.FromAddr)
+			if doc.MailSender != nil && doc.MailSender.Exchange {
+				s.deskData.mail.rememberPWASender(pwaLetterKey(source, pos), entry.FromAddr, s.now())
+			}
+		}
 	}
 	doc.Heading = subjectOr(entry.Subject)
 	doc.Subheading = entry.FromAddr + " · " + clientMailState(entry.FolderEntry, s.now())

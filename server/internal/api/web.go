@@ -435,6 +435,10 @@ func toScreen(d *Document) web.Screen {
 		SnapshotDiffers: d.SnapshotDiffers,
 		OwnDevice:       d.OwnDevice,
 	}
+	if sender := d.MailSender; d.pwaLive && sender != nil &&
+		(strings.HasPrefix(d.Screen, deskLetters) || strings.HasPrefix(d.Screen, mailClientScreen+"letter~")) {
+		э.Sender = &web.MailSender{Key: sender.Key, Name: sender.Name, Email: sender.Email, Exchange: sender.Exchange}
+	}
 	if d.Notice != nil {
 		э.Banner = d.Notice.Text
 	}

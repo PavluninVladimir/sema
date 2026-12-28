@@ -33,6 +33,7 @@ type Screen struct {
 	Items      []Item
 	Panel      []Item
 	PanelTitle string
+	Sender     *MailSender
 	// Вид панели: пусто — список чатов или скриптов; sections — колонка
 	// разделов настроек: поле поиска первой строкой (когда на экране есть
 	// поиск), заголовки групп (Kind == "heading"), счётчик или точка
@@ -114,6 +115,11 @@ type Screen struct {
 	Dictionary int
 	// СнимокДней — срок жизни снимка, `ui.snapshot_days`.
 	SnapshotDays int
+}
+
+type MailSender struct {
+	Key, Name, Email string
+	Exchange         bool
 }
 
 type Item struct {

@@ -118,6 +118,9 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SaveAccounts([]*store.Account{{Name: "проба", Email: "reader@example.test", Host: "127.0.0.1", Port: 1}}); err != nil {
+		t.Fatal(err)
+	}
 	const mid = "<letter@example.test>"
 	err = st.InsertMessage(&store.Message{Account: "проба", MessageID: mid, UID: 11, FromAddr: "sender@example.test", FromName: "Тест", Subject: "Сверка", Snippet: "Проверка превью", Date: time.Now(), Status: store.StatusInboxOK, Direction: "in"})
 	if err != nil {
@@ -141,10 +144,13 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 		t.Fatal(r.Code)
 	}
 	html := r.Body.String()
-	for _, want := range []string{`data-content-parity="mail"`, `class="letter-preview"`, `class="letter-time"`, `class="letter-heading"`, `class="letter-sender"`, `aria-current="page"`, "Ответить всем", "Переслать", "В календарь", `sandbox="allow-popups allow-popups-to-escape-sandbox"`, `referrerpolicy="no-referrer"`, "Сверка"} {
+	for _, want := range []string{`data-content-parity="mail"`, `class="letter-preview"`, `class="letter-time"`, `class="letter-heading"`, `data-sender-toggle`, `data-sender-key="`, `data-sender-email`, `aria-current="page"`, "Ответить всем", "Переслать", "В календарь", `sandbox="allow-popups allow-popups-to-escape-sandbox"`, `referrerpolicy="no-referrer"`, "Сверка"} {
 		if !strings.Contains(html, want) {
 			t.Error("нет элемента", want)
 		}
+	}
+	if strings.Contains(html, "data-sender-exchange") || strings.Count(html, "data-sender-key=") != 1 {
+		t.Error("Для IMAP нужна одна локальная карточка без обращения к справочнику")
 	}
 	if strings.Contains(html, "blocked.example") || strings.Contains(html, "steal()") {
 		t.Fatal("HTML попал в оболочку")

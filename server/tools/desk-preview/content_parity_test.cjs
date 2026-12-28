@@ -5,17 +5,22 @@ const { runInNewContext } = require('node:vm');
 
 const script = require.resolve('../../internal/web/static/content_parity.js');
 
-function loadMailList() {
+function loadMailList(fetch) {
   const handlers = new Map();
+  const bodyHandlers = new Map();
+  let screen = null;
   const scope = {
     document: {
-      body: { addEventListener() {} },
+      body: { addEventListener(name, callback) { bodyHandlers.set(name, callback); } },
       addEventListener(name, callback) { handlers.set(name, callback); },
       createElement: button,
+      getElementById: () => screen,
       querySelector: () => null,
       querySelectorAll: () => [],
     },
+    AbortController,
     Event,
+    fetch,
     localStorage: {},
     matchMedia: () => ({ addEventListener() {} }),
     ResizeObserver: class { disconnect() {} },
@@ -25,7 +30,7 @@ function loadMailList() {
   );
   runInNewContext(source, scope, { filename: script });
   assert.equal(typeof scope.testBind, 'function');
-  return { bind: scope.testBind, handlers };
+  return { bind: scope.testBind, handlers, bodyHandlers, setScreen(value) { screen = value; } };
 }
 
 function button() {
@@ -134,4 +139,158 @@ test('Enter отправляет поиск, Escape очищает поле и �
     assert.equal(event.defaultPrevented, true);
   }
   assert.deepEqual(requests, [['content-find', 'Сверка & отчёт'], ['content-find', '']]);
+});
+
+function senderCard(address, { exchange = true } = {}) {
+  const screen = { dataset: { screen: address } };
+  const name = { textContent: 'Анна Образцова', hidden: false };
+  const email = { textContent: 'anna@example.test' };
+  const status = { textContent: '', hidden: true };
+  const details = { hidden: true, children: [], replaceChildren(...rows) { this.children = rows; } };
+  const photo = { hidden: true, removeAttribute(attr) { delete this[attr]; } };
+  const initials = { hidden: false };
+  const toggle = button();
+  const close = button();
+  const box = {
+    hidden: true,
+    querySelector(selector) {
+      return {'[data-sender-name]': name, '[data-sender-email]': email,
+        '[data-sender-details]': details, '[data-sender-status]': status}[selector];
+    },
+  };
+  const disclosure = {
+    isConnected: true,
+    dataset: { senderKey: 'fixture-sender' },
+    closest: selector => selector === '#screen' ? screen : null,
+    contains: node => [toggle, close].includes(node),
+    hasAttribute: attr => attr === 'data-sender-exchange' && exchange,
+    querySelector(selector) {
+      return {'#mail-sender-card': box, '[data-sender-toggle]': toggle,
+        '[data-sender-photo]': photo, '[data-sender-initials]': initials}[selector];
+    },
+  };
+  box.parentElement = disclosure;
+  for (const control of [toggle, close]) {
+    control.closest = selector => selector === '.letter-sender-disclosure' ? disclosure
+      : selector === '[data-sender-toggle], [data-sender-close]' ? control : null;
+    control.hasAttribute = attr => control === toggle && attr === 'data-sender-toggle';
+  }
+  return {screen, box, disclosure, toggle, close, name, email, status, details, photo, initials};
+}
+
+function senderHarness() {
+  const requests = [];
+  const ui = loadMailList((url, options) => new Promise(resolve => {
+    requests.push({url, options, payload: JSON.parse(options.body), answer(body) {
+      resolve({ok: true, json: async () => body});
+    }});
+  }));
+  return {
+    ...ui,
+    requests,
+    click(target, isTrusted = true) { ui.handlers.get('click')({target, isTrusted}); },
+    escape(target) {
+      const event = { key: 'Escape', target, preventDefault() { this.defaultPrevented = true; } };
+      ui.handlers.get('keydown')(event);
+      assert.equal(event.defaultPrevented, true);
+    },
+  };
+}
+
+const settled = () => new Promise(resolve => setImmediate(resolve));
+
+test('Открытие обычного отправителя показывает имя и адрес без обращений к справочнику', () => {
+  const ui = senderHarness();
+  const card = senderCard('mail-client:received~0~21~', {exchange: false});
+  ui.setScreen(card.screen);
+  ui.click(card.toggle, false);
+  assert.equal(card.box.hidden, false);
+  assert.equal(card.name.textContent, 'Анна Образцова');
+  assert.equal(card.email.textContent, 'anna@example.test');
+  assert.equal(card.toggle.attributes.get('aria-expanded'), 'true');
+  assert.equal(ui.requests.length, 0);
+  ui.click(card.close, false);
+  assert.equal(card.box.hidden, true);
+  ui.click(card.toggle, false);
+  ui.escape(card.toggle);
+  assert.equal(card.box.hidden, true);
+  assert.equal(card.toggle.attributes.get('aria-expanded'), 'false');
+  assert.equal(card.toggle.focused, true);
+});
+
+test('Запросы Exchange начинаются по нажатию, а ответ рисуется текстом и локальным JPEG', async () => {
+  const ui = senderHarness();
+  const address = 'mail-client:letter~fixture';
+  const card = senderCard(address);
+  ui.setScreen(card.screen);
+  ui.bodyHandlers.get('htmx:after:swap')();
+  assert.equal(ui.requests.length, 0);
+  ui.click(card.toggle, false);
+  assert.equal(card.box.hidden, false);
+  assert.equal(ui.requests.length, 0);
+  ui.click(card.close, false);
+  assert.equal(card.box.hidden, true);
+  ui.click(card.toggle);
+  assert.equal(card.status.textContent, 'Поиск в Exchange…');
+  assert.deepEqual(ui.requests.map(request => request.payload), [
+    {op: 'sender_contact', screen: address, query: 'fixture-sender'},
+    {op: 'sender_photo', screen: address, query: 'fixture-sender'},
+  ]);
+  for (const {url, options} of ui.requests) {
+    assert.equal(url, '/api/pwa/sender');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers['HX-Request'], 'true');
+    assert.equal(options.headers['Content-Type'], 'application/json');
+    assert.ok(options.headers['X-Sema-TZ']);
+  }
+  ui.requests[0].answer({contact: {name: 'Имя из справочника', job: '<img src=x>', company: 'Орбита'}});
+  ui.requests[1].answer({photo: 'https://example.test/photo'});
+  await settled();
+  assert.equal(card.name.textContent, 'Имя из справочника');
+  assert.deepEqual(Array.from(card.details.children, row => row.textContent), ['<img src=x>', 'Орбита']);
+  assert.equal(card.photo.src, undefined);
+  assert.equal(card.photo.hidden, true);
+
+  ui.click(card.close, false);
+  ui.click(card.toggle);
+  ui.requests[2].answer({});
+  ui.requests[3].answer({photo: '/9j/2Q=='});
+  await settled();
+  assert.equal(card.photo.src, 'data:image/jpeg;base64,/9j/2Q==');
+  ui.click(card.close);
+  assert.equal(card.photo.src, undefined);
+  assert.equal(card.initials.hidden, false);
+  assert.equal(card.details.hidden, true);
+});
+
+test('Закрытие и переход отменяют запросы и отбрасывают старые ответы для того же отправителя', async () => {
+  const ui = senderHarness();
+  const first = senderCard('mail-client:received~0~21~');
+  ui.setScreen(first.screen);
+  ui.click(first.toggle);
+  ui.escape(first.close);
+  assert.ok(ui.requests.slice(0, 2).every(request => request.options.signal.aborted));
+  ui.click(first.toggle);
+  ui.requests[0].answer({contact: {name: 'Старый ответ'}});
+  ui.requests[1].answer({photo: '/9j/2Q=='});
+  await settled();
+  assert.equal(first.name.textContent, 'Анна Образцова');
+  assert.equal(first.photo.src, undefined);
+
+  const next = senderCard('mail-client:received~0~22~');
+  first.disclosure.isConnected = false;
+  ui.setScreen(next.screen);
+  ui.bodyHandlers.get('htmx:after:swap')();
+  assert.ok(ui.requests.slice(2, 4).every(request => request.options.signal.aborted));
+  ui.click(next.toggle);
+  ui.requests[2].answer({contact: {name: 'Ответ для предыдущего письма'}});
+  ui.requests[3].answer({photo: '/9j/2Q=='});
+  ui.requests[4].answer({contact: {name: 'Ответ для открытого письма'}});
+  ui.requests[5].answer({});
+  await settled();
+  assert.equal(next.name.textContent, 'Ответ для открытого письма');
+  assert.equal(next.photo.src, undefined);
 });

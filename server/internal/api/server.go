@@ -138,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerTransfer(mux)
 	mux.HandleFunc("GET /api/pwa/calendar", s.handlePWACalendar)
 	mux.HandleFunc("POST /api/pwa/calendar", s.handlePWACalendar)
+	mux.HandleFunc("POST /api/pwa/sender", s.handlePWASender)
 	mux.HandleFunc("GET /api/pwa/calendar/file/{id}/{file}", s.handlePWACalendarFile)
 	mux.HandleFunc("GET /api/pwa/agenda", s.handlePWAAgenda)
 	mux.HandleFunc("PUT /api/pwa/agenda", s.handlePWAAgenda)

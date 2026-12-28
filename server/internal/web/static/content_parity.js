@@ -7,6 +7,7 @@
   let mailSearch = false, reopenSearchPanel = false;
   let folder = '', mailFilter = 'all';
   const expanded = new Set();
+  let sender = null;
   try {
     const saved = Number(localStorage.getItem(key));
     if (saved >= 248 && saved <= 620) chosen = saved;
@@ -131,7 +132,110 @@
     }
     refresh();
   }
+  function senderIsCurrent(state) {
+    return sender === state && state.disclosure.isConnected && state.card.parentElement === state.disclosure &&
+      document.getElementById('screen') === state.screen && state.screen.dataset.screen === state.address &&
+      state.disclosure.dataset.senderKey === state.key;
+  }
+  function closeSender(focus = false) {
+    if (!sender) return;
+    const state = sender;
+    const current = senderIsCurrent(state);
+    sender = null;
+    state.controller.abort();
+    if (!current) return;
+    state.card.hidden = true;
+    state.toggle.setAttribute('aria-expanded', 'false');
+    state.name.textContent = state.originalName;
+    state.name.hidden = state.originalNameHidden;
+    state.details.replaceChildren();
+    state.details.hidden = true;
+    state.status.textContent = '';
+    state.status.hidden = true;
+    state.photo.onerror = null;
+    state.photo.hidden = true;
+    state.photo.removeAttribute('src');
+    state.initials.hidden = false;
+    if (focus) state.toggle.focus({preventScroll: true});
+  }
+  const senderText = value => typeof value === 'string' ? value.trim().slice(0, 512) : '';
+  function senderStatus(state, status) {
+    state.status.textContent = status;
+    state.status.hidden = !status;
+  }
+  function showSenderAnswer(state, answer) {
+    const {name, details, email} = state;
+    const contact = answer?.contact;
+    name.textContent = senderText(contact?.name) || state.originalName;
+    name.hidden = !name.textContent || name.textContent === email;
+    const fields = [contact?.job, contact?.department, contact?.company, contact?.phone]
+      .map(senderText).filter(Boolean).map(value => {
+        const row = document.createElement('li');
+        row.textContent = value;
+        return row;
+      });
+    details.replaceChildren(...fields);
+    details.hidden = !fields.length;
+    senderStatus(state, senderText(answer?.status));
+  }
+  function showSenderPhoto(state, photo) {
+    if (typeof photo !== 'string' || photo.length > 1024 * 1024 || photo.length % 4 ||
+        !photo.startsWith('/9j/') || !/^[A-Za-z0-9+/]+={0,2}$/.test(photo)) return;
+    state.photo.onerror = () => {
+      if (!senderIsCurrent(state) || state.card.hidden) return;
+      state.photo.hidden = true;
+      state.photo.removeAttribute('src');
+      state.initials.hidden = false;
+    };
+    state.photo.src = 'data:image/jpeg;base64,' + photo;
+    state.photo.hidden = false;
+    state.initials.hidden = true;
+  }
+  async function fetchSender(state, op) {
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const response = await fetch('/api/pwa/sender', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        headers: {'HX-Request': 'true', 'Content-Type': 'application/json', 'X-Sema-TZ': zone},
+        body: JSON.stringify({op, screen: state.address, query: state.key}), signal: state.controller.signal,
+      });
+      if (!response.ok) throw Error();
+      const answer = await response.json();
+      if (!senderIsCurrent(state) || state.card.hidden) return;
+      if (op === 'sender_photo') showSenderPhoto(state, answer?.photo);
+      else showSenderAnswer(state, answer);
+    } catch {
+      if (op === 'sender_contact' && senderIsCurrent(state) && !state.card.hidden) senderStatus(state, 'Справочник Exchange недоступен');
+    }
+  }
+  function openSender(disclosure, trusted) {
+    const screen = disclosure.closest('#screen');
+    const address = screen?.dataset.screen;
+    if (!address || document.getElementById('screen') !== screen) return;
+    closeSender();
+    const card = disclosure.querySelector('#mail-sender-card');
+    const name = card.querySelector('[data-sender-name]');
+    sender = {
+      disclosure, screen, address, card, name, key: disclosure.dataset.senderKey,
+      originalName: name.textContent, originalNameHidden: name.hidden,
+      email: card.querySelector('[data-sender-email]')?.textContent || '',
+      toggle: disclosure.querySelector('[data-sender-toggle]'),
+      photo: disclosure.querySelector('[data-sender-photo]'),
+      initials: disclosure.querySelector('[data-sender-initials]'),
+      details: card.querySelector('[data-sender-details]'),
+      status: card.querySelector('[data-sender-status]'),
+      controller: new AbortController(),
+    };
+    card.hidden = false;
+    sender.toggle.setAttribute('aria-expanded', 'true');
+    if (trusted && sender.key && disclosure.hasAttribute('data-sender-exchange')) {
+      senderStatus(sender, 'Поиск в Exchange…');
+      void fetchSender(sender, 'sender_contact');
+      void fetchSender(sender, 'sender_photo');
+    }
+  }
   function attach() {
+    if (sender && (sender.card.hidden || !senderIsCurrent(sender))) closeSender();
     for (const avatar of document.querySelectorAll('.letter-avatar:not([data-tone])')) {
       const title = avatar.parentElement.querySelector('.letter-name .title, strong');
       if (!title) continue;
@@ -140,7 +244,8 @@
       const initials = name.trim().split(/\s+/u).slice(0, 2)
         .map(word => word.match(/[\p{L}\p{N}]/u)?.[0] || '').join('').toUpperCase();
       if (!initials) continue;
-      avatar.textContent = initials;
+      const label = avatar.querySelector('[data-sender-initials]') || avatar;
+      label.textContent = initials;
       avatar.dataset.tone = reader ? 'accent' : ['accent', 'ok', 'warn'][initials.codePointAt(0) % 3];
     }
     const list = document.querySelector('#middle > #panel.mail');
@@ -218,6 +323,14 @@
   });
   document.body.addEventListener('htmx:after:swap', attach);
   document.addEventListener('click', event => {
+    const senderButton = event.target.closest('[data-sender-toggle], [data-sender-close]');
+    if (senderButton) {
+      const disclosure = senderButton.closest('.letter-sender-disclosure');
+      if (!disclosure) return;
+      if (sender?.disclosure === disclosure) closeSender(true);
+      else if (senderButton.hasAttribute('data-sender-toggle')) openSender(disclosure, event.isTrusted);
+      return;
+    }
     const button = event.target.closest('[data-content-find], [data-content-clear]');
     if (!button) return;
     const input = button.closest('.filters-bar, .letter-search')?.querySelector('#search');
@@ -227,6 +340,11 @@
   });
   document.addEventListener('keydown', event => {
     if (event.isComposing || event.defaultPrevented || !['Enter', 'Escape'].includes(event.key)) return;
+    if (event.key === 'Escape' && sender && sender.disclosure.contains(event.target)) {
+      event.preventDefault();
+      closeSender(true);
+      return;
+    }
     if (!event.target.matches('.letter-search #search, #screen:is([data-content-parity="files"],[data-content-parity="wiki"]) #search')) return;
     event.preventDefault();
     if (event.key === 'Escape') event.target.value = '';
