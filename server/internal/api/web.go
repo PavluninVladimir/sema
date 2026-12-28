@@ -29,6 +29,15 @@ import (
 // заголовком: экран, а не стиль, решает, что показать в «Чатах».
 func phoneUA(r *http.Request) bool { return r.Header.Get("X-Sema-Phone") == "1" }
 
+func (s *Server) webViewerOpts(r *http.Request) []screenOpt {
+	opts := s.viewerOpts(r)
+	kind := s.auth.Identify(r).Kind
+	if (kind == "session" || kind == "local") && !crossSite(r) {
+		opts = append(opts, func(o *screenOptions) { o.pwa = true })
+	}
+	return opts
+}
+
 func (s *Server) handleWebUI(w http.ResponseWriter, r *http.Request) {
 	if !s.allowScreen(w, r, r.URL.Query().Get("screen")) {
 		return
@@ -52,7 +61,7 @@ func (s *Server) handleWebUI(w http.ResponseWriter, r *http.Request) {
 	// параметром: клиент просит её вторым заходом, когда прошлый ответ
 	// сказал Document.SnapshotDiffers (группа 2а offline-snapshot)
 	снимок := r.URL.Query().Get("snapshot") == "1"
-	opts := s.viewerOpts(r)
+	opts := s.webViewerOpts(r)
 	// подогрев при наведении (perf-pass 7): только разрешённые экраны и
 	// без всего, что ходит наружу, — наведение не намерение человека.
 	// Экрану без сети показать нечего — 204, и нажатие откроет его как
@@ -179,6 +188,19 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	if !s.allowAction(w, r, req) {
 		return
 	}
+	if req.Action == "desk_mail_signature" && (r.Header.Get("X-Sema-Prefetch") == "1" || r.URL.Query().Get("snapshot") == "1") {
+		http.Error(w, "Откройте настройки подписей", http.StatusForbidden)
+		return
+	}
+	composeEdit := req.Action == "mail_draft_save" || req.Action == "mail_draft_send"
+	if req.Action == "desk_wiki_save" || req.Action == "personal_project" || req.Action == "desk_mail_signature" ||
+		req.Action == "refresh" && req.Screen == deskFoldersPage ||
+		composeEdit && (composeForm || r.Form.Has("format") || r.Form.Has("signature")) {
+		if !s.pwaOwner(w, r) {
+			return
+		}
+		req.pwa = true
+	}
 
 	// Контрольный замер хранится в проверяемой записи, а не как новая задержка «Здоровья».
 	if req.Action != "slow_request_recheck" {
@@ -234,8 +256,8 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	if !s.allowScreen(w, r, redirect) {
 		return
 	}
-	filter, search, limit := keepListContext(r, redirect, req.Screen, req.Filter, search)
-	doc, err := s.buildScreenForPhone(redirect, filter, search, limit, phoneUA(r), false, s.viewerOpts(r)...)
+	filter, search, limit := keepListContext(r, redirect, req, search)
+	doc, err := s.buildScreenForPhone(redirect, filter, search, limit, phoneUA(r), false, s.webViewerOpts(r)...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -253,14 +275,13 @@ const (
 	limitHeader  = "X-Sema-Limit"
 )
 
-// keepListContext — после действия на том же экране настроек список остаётся
-// таким, каким человек его видел: тот же отбор, тот же поиск, та же порция.
-// Иначе нашёл чат поиском, нажал клетку в матрице прав — и поиск пропал, а
-// список вернулся к первой порции: нужной строки на экране уже нет. Только для
-// настроек: на остальных экранах действие по-прежнему перечитывает экран с нуля.
+// keepListContext сохраняет отбор, поиск и порцию после действия в настройках
+// и после обновления входящих.
 // Если действие увело на другой экран, чужой отбор ему не годится.
-func keepListContext(r *http.Request, redirect, current, filter, search string) (string, string, int) {
-	if redirect != current || !strings.HasPrefix(redirect, "settings:") {
+func keepListContext(r *http.Request, redirect string, req actionRequest, search string) (string, string, int) {
+	filter := req.Filter
+	refreshInbox := req.Action == "refresh" && (redirect == "inbox" || strings.HasPrefix(redirect, "inbox@") || strings.HasPrefix(redirect, deskLetters))
+	if redirect != req.Screen || !(strings.HasPrefix(redirect, "settings:") || refreshInbox) {
 		return filter, search, 0
 	}
 	decode := func(name string) string {
@@ -308,8 +329,8 @@ func replyJSON(w http.ResponseWriter, err error) {
 // webError — отказ показывается на том же экране плашкой, а не белой
 // страницей с текстом ошибки.
 func (s *Server) webError(w http.ResponseWriter, r *http.Request, req actionRequest, err error) {
-	filter, search, limit := keepListContext(r, req.Screen, req.Screen, req.Filter, "")
-	doc, berr := s.buildScreenForPhone(req.Screen, filter, search, limit, phoneUA(r), false, s.viewerOpts(r)...)
+	filter, search, limit := keepListContext(r, req.Screen, req, "")
+	doc, berr := s.buildScreenForPhone(req.Screen, filter, search, limit, phoneUA(r), false, s.webViewerOpts(r)...)
 	if berr != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -317,6 +338,7 @@ func (s *Server) webError(w http.ResponseWriter, r *http.Request, req actionRequ
 	if (req.Action == "assign_managed" || req.Action == "assign_managed_resume" || req.Action == "assign_reply") && !errors.Is(err, engine.ErrManagedSecret) {
 		restoreManagedForm(doc.Components, req)
 	}
+	restorePersonalPWAForm(doc, req)
 	doc.Components = append([]Component{{Type: "text", Style: "error", Text: err.Error()}}, doc.Components...)
 	doc.OwnDevice = s.ownDevice(r)
 	s.writeWeb(w, r, doc, search, limit)
@@ -331,12 +353,20 @@ func (s *Server) writeWeb(w http.ResponseWriter, r *http.Request, doc *Document,
 	if limit <= 0 {
 		limit = defaultRows
 	}
+	s.pwaPersonalView(doc)
 	э := toScreen(doc)
 	э.Limit = limit
 	if doc.rows > 0 {
 		э.Limit = doc.rows // показанная порция — её и удвоит «Показать ещё»
 	}
 	э.SearchQuery = search
+	if doc.PanelKind == "mail" && search != "" {
+		for i := range э.Panel {
+			if э.Panel[i].Kind == "letter" || э.Panel[i].Kind == "page" {
+				э.Panel[i].Query = search
+			}
+		}
+	}
 	ls := s.eng.LiveSettings()
 	э.PollSec, э.PollSecWired = ls.PollS, ls.PollLiveS
 	э.Prefetch, э.PrefetchMs = strings.Join(prefetchPrefixes, " "), s.eng.PrefetchMs()
@@ -402,6 +432,7 @@ func toScreen(d *Document) web.Screen {
 		Search:     d.Searchable,
 		SearchHint: d.SearchHint,
 		Wizard:     toWizard(d.Wizard),
+		FirstRun:   d.Active == "setup",
 		Footer:     footerLines(d.Footer),
 		// признаки снимка доезжают до браузера только отсюда: разметку
 		// рисует пакет web, и до этой строки ни один из трёх в неё не
@@ -409,6 +440,10 @@ func toScreen(d *Document) web.Screen {
 		Storable:        d.Storable,
 		SnapshotDiffers: d.SnapshotDiffers,
 		OwnDevice:       d.OwnDevice,
+	}
+	if sender := d.MailSender; d.pwaLive && sender != nil &&
+		(strings.HasPrefix(d.Screen, deskLetters) || strings.HasPrefix(d.Screen, mailClientScreen+"letter~")) {
+		э.Sender = &web.MailSender{Key: sender.Key, Name: sender.Name, Email: sender.Email, Exchange: sender.Exchange}
 	}
 	if d.Notice != nil {
 		э.Banner = d.Notice.Text
@@ -432,6 +467,12 @@ func toScreen(d *Document) web.Screen {
 	// счётчик и уровень собираем с детей той же меркой, что и меню: у
 	// «Почты» в меню стоит 3 по всем ящикам, и полоса не должна
 	// говорить другое число про то же самое
+	// Архивный ящик и открытая папка могут отсутствовать в дереве меню.
+	// В нижней панели оба относятся к разделу «Почта».
+	activeTab := d.Active
+	if strings.HasPrefix(activeTab, "inbox@") || strings.HasPrefix(activeTab, mailClientScreen+"folder~") {
+		activeTab = "inbox"
+	}
 	for _, в := range d.PhoneTabs {
 		// Владелец мог закрепить уведомления вручную.
 		if в.ID == notifyScreen {
@@ -446,12 +487,24 @@ func toScreen(d *Document) web.Screen {
 			icon = "checklist"
 		}
 		э.TabBar = append(э.TabBar, web.Item{Addr: в.ID, Name: в.Title, Icon: icon,
-			Count: счёт, Level: level, Selected: в.ID == d.Active || insidePath(в, d.Screen)})
+			Count: счёт, Level: level, Selected: в.ID == activeTab || insidePath(в, d.Screen)})
 	}
+	lastDay := ""
 	for _, п := range d.Panel {
 		пункт := web.Item{Addr: п.ID, Name: п.Title, Icon: п.Icon, Small: п.Subtitle, Level: п.Level,
 			Count: п.Meta, Group: п.Group, Selected: п.ID == d.ActivePanel, Nested: п.Nested,
 			Depth: п.Depth, Kind: п.Kind, Open: п.Open, Inside: п.Under, InGroup: п.InGroup}
+		if п.Kind == "letter" {
+			пункт.Preview = п.Preview
+			пункт.Group = ""
+			if d.pwaLive && d.PanelKind == "mail" {
+				пункт.MailThread, пункт.MailDay = п.Group, п.DayLabel
+				пункт.Unread, пункт.Starred = п.Unread, п.Starred
+			}
+			if п.DayLabel != lastDay {
+				пункт.DayLabel, lastDay = п.DayLabel, п.DayLabel
+			}
+		}
 		if п.Delete != nil {
 			к := toButton(*п.Delete)
 			пункт.Delete = &к
@@ -968,7 +1021,7 @@ func toBlock(к Component) web.Block {
 			// в карточке дела и в цепочке кликается не весь блок, а
 			// кнопка: без этого «Открыть скрипт» и «Ещё N писем»
 			// пропадали молча — действие было, а нажать нечего
-			if б.Kind == "карточка-дела" || б.Kind == "цепочка" {
+			if б.Kind == "кнопки" || б.Kind == "карточка-дела" || б.Kind == "цепочка" {
 				б.Buttons = append(б.Buttons, toButton(д))
 				continue
 			}
@@ -1152,7 +1205,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	doc, err := s.buildScreenForPhone(screen, "", "", 0, phoneUA(r), false, s.viewerOpts(r)...)
+	doc, err := s.buildScreenForPhone(screen, "", "", 0, phoneUA(r), false, s.webViewerOpts(r)...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -1280,7 +1333,7 @@ func layoutGraph(g *Graph) *web.Graph {
 		радиус := float64(кольцо) * шагКольца
 		x, y := цx+радиус*math.Cos(угол), цy+радиус*math.Sin(угол)
 		место[н.ID] = [2]float64{x, y}
-		размер := 9.0 + math.Min(float64(вес[н.ID])*1.6, 13)
+		размер := 6.0 + math.Min(float64(вес[н.ID]), 8)
 		out.Nodes = append(out.Nodes, web.Node{
 			ID: н.ID, Name: н.Label, Area: н.Area, X: x, Y: y, Radius: размер,
 			Color: н.Color, Dim: н.Dim, Selected: н.Selected, Addr: н.Target,
@@ -1343,7 +1396,8 @@ func toField(поле Field) web.Field {
 	п := web.Field{Revision: поле.Revision,
 		Kind: поле.Type, Name: поле.Name, Label: поле.Label, Hint: поле.Hint,
 		Value: поле.Value, Options: поле.Options, OptionLabels: поле.OptionLabels, ShowSelection: поле.ShowSelection, Unit: поле.Unit,
-		Immediate: поле.Instant, Min: поле.Min, Max: поле.Max, Step: поле.Step,
+		Signatures: поле.Signatures,
+		Immediate:  поле.Instant, Min: поле.Min, Max: поле.Max, Step: поле.Step,
 		Tones: поле.Tones, Disabled: поле.Disabled, More: поле.More, Group: поле.Group,
 	}
 	if поле.Default != nil {

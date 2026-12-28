@@ -336,7 +336,7 @@ func (s *Store) Notifications(open bool, limit int) ([]*Notification, error) {
 		limit = 200
 	}
 	rows, err := s.db.Query(`SELECT `+notifCols+` FROM notifications WHERE `+cond+`
-		ORDER BY CASE level WHEN 'alert' THEN 3 WHEN 'warn' THEN 2 WHEN 'info' THEN 1 ELSE 0 END DESC, updated DESC LIMIT ?`, limit)
+		ORDER BY CASE level WHEN 'alert' THEN 3 WHEN 'warn' THEN 2 WHEN 'info' THEN 1 ELSE 0 END DESC, updated DESC, id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -708,6 +708,14 @@ var sqlClosedNotifications = `SELECT ` + notifCols + ` FROM notifications INDEXE
 func (s *Store) RecentlyClosedBy(by, since string) []*Notification {
 	out, _ := s.notificationsWhere(`state IN ('done', 'dismissed') AND decided_by = ? AND decided_at >= ? ORDER BY updated DESC LIMIT 5`, by, since)
 	return out
+}
+
+// HasServerNotifications проверяет и закрытые отчёты по индексу ключей,
+// не загружая историю для построения полосы вкладок.
+func (s *Store) HasServerNotifications() (bool, error) {
+	var found bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM notifications WHERE key >= 'server:' AND key < 'server;')`).Scan(&found)
+	return found, err
 }
 
 // ServerNotifications — записи серверов (ключ «server:…») от новых к старым,

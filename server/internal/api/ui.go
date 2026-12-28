@@ -154,6 +154,7 @@ type Document struct {
 	deskSource  deskSourceKey
 	deskTargets []string
 	deskLive    bool // Только интерактивный экран владельца Desk. Не сериализуется.
+	pwaLive     bool // Интерактивный HTML владельца. Не даёт доступа к действиям Desk.
 }
 
 type Filter struct {

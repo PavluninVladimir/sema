@@ -86,7 +86,7 @@ func moveKind(e calendar.Event, readOnly func(string) bool) string {
 }
 
 func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
-	if !req.desk {
+	if !req.desk && !browserCalendarAction(req) {
 		return "", errUnhandled
 	}
 	s.calendarMu.Lock()
@@ -168,6 +168,9 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 		col, err := s.googleCalendarCollection(e.Calendar)
 		if err != nil {
 			return "", err
+		}
+		if browserCalendarAction(req) && (!col.Writable || s.eng.MailboxReadOnly(col.Account)) {
+			return "", fmt.Errorf("календарь доступен только для чтения")
 		}
 		provider, err := s.googleCalendar(col.Account)
 		if err != nil {

@@ -138,6 +138,9 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 	if overview {
 		doc.Active, doc.ActiveTab, doc.Heading, doc.Layout = "inbox", deskFoldersPage, "Папки", "read"
 		doc.ToolbarActions = []Action{{Action: "desk_refresh_folders", Label: "Обновить папки"}}
+		if doc.pwaLive {
+			doc.ToolbarActions[0].Action = "refresh"
+		}
 	}
 	var current string
 	if kind, code, ok := strings.Cut(screen, "~"); ok && (kind == mailClientScreen+"folder" || kind == mailClientScreen+"letter") {
@@ -185,6 +188,9 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 			status := result.problem
 			if result.loading {
 				status = "Обновляем папки…"
+				if doc.pwaLive {
+					section.Style = "folders-loading"
+				}
 			}
 			if status != "" && len(names) > 0 {
 				status += " Показан предыдущий список."
@@ -250,7 +256,10 @@ func deskFolderFailure(doc *Document, page, title string, err error) {
 		detail = "Нет доступа к этой папке. Проверьте права в почтовом ящике."
 	}
 	retry := mailClientLink(page, "Повторить")
-	retry.Action, retry.Style = "desk_refresh_mail", "primary"
+	retry.Style = "primary"
+	if doc.deskLive {
+		retry.Action = "desk_refresh_mail"
+	}
 	doc.Components = append(doc.Components, Component{Type: "row", Level: LevelWarn, Title: title, Caption: detail, Actions: []Action{retry}})
 }
 

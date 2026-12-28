@@ -26,6 +26,7 @@ if (!Number.isInteger(max) || max <= 0) throw new Error('Неверный пре
 if (options.seconds && !Number.isFinite(deadline)) throw new Error('Неверный предел времени');
 const phone = options.device === 'phone';
 const engines = {firefox, chromium};
+const modalSelector = 'dialog:modal, #desk-settings[aria-modal="true"]:not([hidden])';
 if (!Object.hasOwn(engines, options.engine)) throw new Error('Поддерживаются Firefox и Chromium');
 const output = fs.openSync(options.out, 'w', 0o600);
 const write = (type, fields) => {
@@ -196,11 +197,11 @@ async function run() {
         return false;
       }
     };
-    const screenState = () => page.evaluate(() => ({
+    const screenState = () => page.evaluate(selector => ({
       screen: document.querySelector('#screen')?.dataset.screen,
-      modal: !!document.querySelector('dialog:modal'),
+      modal: !!document.querySelector(selector),
       seq: window.__uiAudit.seq, filter: document.querySelector('#screen')?.dataset.filter || '',
-    }));
+    }), modalSelector);
     const address = target => new URL('/#screen=' + encodeURIComponent(target), base).href;
     const open = async target => {
       const before = await screenState();
@@ -335,7 +336,7 @@ async function run() {
             ready = await screenWait(before.screen === current.to ? '' : current.to, before.seq);
           }
         }
-        const after = await page.evaluate(async (start) => {
+        const after = await page.evaluate(async ({start, modalSelector}) => {
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const state = window.__uiAudit;
           const root = document.querySelector('#screen');
@@ -345,21 +346,21 @@ async function run() {
           const ui = performance.getEntriesByType('resource').filter(e =>
             e.startTime >= startAt - 5 && new URL(e.name, location.href).pathname === '/ui').at(-1);
           return {to: root?.dataset.screen || '', msToPaint: Math.round(performance.now() - startAt),
-            modal: !!document.querySelector('dialog:modal'),
+            modal: !!document.querySelector(modalSelector),
             msToDOM: state.render >= startAt ? Math.round(state.render - startAt) : null,
             eventMs: events.length ? Math.max(...events.map(e => e.duration)) : null,
             layoutShift: Number(layouts.filter(e => !e.input).reduce((sum, e) => sum + e.value, 0).toFixed(4)),
             requestMs: ui ? Math.round(ui.duration) : null,
             ttfbMs: ui ? Math.round(ui.responseStart - ui.requestStart) : null,
             serverTiming: ui ? ui.serverTiming.map(e => [e.name, Math.round(e.duration)]) : []};
-        }, begin).catch(() => ({to: '', msToPaint: null}));
+        }, {start: begin, modalSelector}).catch(() => ({to: '', msToPaint: null}));
         const destination = await page.evaluate(inspect).catch(() => ({errors: [], controls: []}));
         // Each control starts on the source screen. A modal can cover it
         // without changing the route, so test dismissal before the next click.
         if (!before.modal && after.modal) {
           await page.keyboard.press('Escape');
           after.dialogClosed = await page.waitForFunction(
-            () => !document.querySelector('dialog:modal'), null, {timeout: 2600},
+            selector => !document.querySelector(selector), modalSelector, {timeout: 2600},
           ).then(() => true, () => false);
           after.focusRestored = await page.evaluate(sel => document.activeElement === document.querySelector(sel), selector);
           if (!after.dialogClosed) ready = false;

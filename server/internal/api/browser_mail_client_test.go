@@ -17,7 +17,7 @@ func TestBrowserMailClientDraft(t *testing.T) {
 	defer server.Close()
 	ctx := serversDesktop(t, server.URL, "inbox")
 	waitScreen(t, ctx, "inbox")
-	mailClick(t, ctx, `//a[normalize-space(.)='Написать'] | //button[normalize-space(.)='Написать']`)
+	mailClick(t, ctx, `#desk-context [data-mail-compose-launch]`)
 	waitScreen(t, ctx, mailClientScreen+"new")
 	const editor = "form[data-mail-compose]"
 	const writeSubject = editor + " input[name=subject]"
@@ -59,7 +59,7 @@ func TestBrowserMailClientDraft(t *testing.T) {
 		!strings.Contains(draft.Content.Text, "Текст для проверки") {
 		t.Fatalf("черновик сохранён частично: %+v", draft)
 	}
-	mailClick(t, ctx, `//a[@role='tab' and normalize-space(.)='Черновики']`)
+	mailClick(t, ctx, `#desk-context a[hx-get="/ui?screen=mail-client%3Adrafts"]`)
 	waitScreen(t, ctx, mailClientScreen+"drafts")
 	mailClick(t, ctx, `//a[normalize-space(.)='Проверка черновика'] | //a[normalize-space(.)='Открыть']`)
 	waitScreen(t, ctx, mailClientScreen+"draft~"+d[0].ID)

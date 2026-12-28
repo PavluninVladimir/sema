@@ -46,10 +46,11 @@ type deskCachedMail struct {
 	neighborsChecked time.Time
 }
 type deskMailCache struct {
-	mu      sync.Mutex
-	items   map[deskMailKey]*deskCachedMail
-	bytes   int
-	warming int
+	mu         sync.Mutex
+	items      map[deskMailKey]*deskCachedMail
+	pwaSenders map[deskMailKey]pwaOpenedSender
+	bytes      int
+	warming    int
 }
 
 const (
@@ -106,6 +107,11 @@ func (c *deskMailCache) evict(keep deskMailKey) bool {
 func (c *deskMailCache) forget(name, folder string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	for k := range c.pwaSenders {
+		if k.source.name == name && (folder == "" || k.folder == folder) {
+			delete(c.pwaSenders, k)
+		}
+	}
 	for k := range c.items {
 		if k.source.name == name && (folder == "" || k.folder == folder) {
 			c.remove(k)

@@ -60,6 +60,8 @@ var build = func() string {
 		h.Write([]byte(n))
 		h.Write(b)
 	}
+	h.Write([]byte(iconSpriteName))
+	h.Write(iconSprite)
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }()
 
@@ -73,6 +75,22 @@ const BuildHeader = "X-Sema-Build"
 
 // метка в файлах оболочки, на место которой подставляется версия сборки
 const buildMark = "__СБОРКА__"
+
+const shellStyleName = "shell.css"
+
+// Сохраняет порядок каскада первого экрана, объединяя сетевые запросы.
+var shellStyles = sync.OnceValue(func() []byte {
+	var out bytes.Buffer
+	for _, name := range []string{"fonts.css", "style.css", "desk_shell.css", "calendar_parity.css", "agenda_parity.css", "content_parity.css"} {
+		data, err := files.ReadFile("static/" + name)
+		if err != nil {
+			panic(err)
+		}
+		out.Write(data)
+		out.WriteByte('\n')
+	}
+	return out.Bytes()
+})
 
 // stamped — файлы, в которых есть метка версии: они отдаются с подстановкой
 var stamped = map[string]string{"workspace.html": "text/html; charset=utf-8", "sw.js": "text/javascript; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
@@ -88,6 +106,17 @@ func isIcon(name string) bool {
 	return strings.HasPrefix(name, "icon") && (strings.HasSuffix(name, ".png") || strings.HasSuffix(name, ".svg"))
 }
 
+// Два самых больших ресурса первого экрана сжимаем заранее. Запуск
+// обработчика не ждёт сжатия, а первый запрос разделяет с ним одну работу.
+var warmShell = sync.OnceFunc(func() {
+	go func() {
+		prepare(shellStyleName, shellStyles())
+		if app, err := files.ReadFile("static/app.js"); err == nil {
+			prepare("app.js", app)
+		}
+	}()
+})
+
 // Handler — отдача оболочки. Всё, кроме известных файлов, отвечает
 // index.html: адреса экранов живут в самом клиенте (`/#screen=inbox`), и
 // перезагрузка страницы не должна давать «404».
@@ -97,6 +126,7 @@ func Handler() http.Handler {
 		panic(err) // собранный бинарник без интерфейса — это поломка сборки
 	}
 	fileServer := http.FileServer(http.FS(sub))
+	warmShell()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if name == "" {
@@ -106,7 +136,7 @@ func Handler() http.Handler {
 		if real, ok := iconAliases[r.URL.Path]; ok {
 			name = real
 		}
-		if _, err := fs.Stat(sub, name); err != nil {
+		if _, err := fs.Stat(sub, name); err != nil && name != iconSpriteName && name != shellStyleName {
 			// не файл, а экран клиента — отдаём оболочку
 			r = r.Clone(r.Context())
 			r.URL.Path = "/"
@@ -144,10 +174,19 @@ func Handler() http.Handler {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		b, err := sub.(fs.ReadFileFS).ReadFile(name)
-		if err != nil {
-			fileServer.ServeHTTP(w, r)
-			return
+		var b []byte
+		switch name {
+		case iconSpriteName:
+			b = iconSprite
+		case shellStyleName:
+			b = shellStyles()
+		default:
+			var readErr error
+			b, readErr = sub.(fs.ReadFileFS).ReadFile(name)
+			if readErr != nil {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
 		}
 		if ct, ok := stamped[name]; ok {
 			w.Header().Set("Content-Type", ct)
@@ -233,7 +272,9 @@ var iconAliases = map[string]string{
 // данных, а страница входа всё равно нужна раньше сессии. Считаются один
 // раз: список просматривается на каждом запросе к Сёме.
 var shellPaths = func() []string {
-	out := []string{"/", "/index.html", "/workspace.html", "/workspace.js", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/sw.js", "/manifest.webmanifest"}
+	out := []string{"/", "/index.html", "/workspace.html", "/workspace.js", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/" + shellStyleName, "/sw.js", "/manifest.webmanifest",
+		"/desk_shell.js", "/desk_shell.css", "/calendar_parity.js", "/calendar_parity.css",
+		"/agenda_parity.js", "/agenda_parity.css", "/content_parity.js", "/content_parity.css", "/" + iconSpriteName}
 	// значки приложения — тоже оболочка, и все разом: iPhone просит
 	// значок без cookie (до входа, из шторки «На экран “Домой”»), а в
 	// файле ничего, кроме картинки, нет. Из встроенных файлов isIcon
@@ -280,12 +321,19 @@ func IsShell(path string) bool { return shellSet[path] }
 // заход вместо 58 (perf-pass 6.1).
 type shellFile struct{ raw, gz, br []byte }
 
-var shellFiles sync.Map // имя → *shellFile
+var shellFiles sync.Map // имя → func() *shellFile, вычисляется один раз
 
 func prepare(name string, b []byte) *shellFile {
 	if v, ok := shellFiles.Load(name); ok {
-		return v.(*shellFile)
+		return v.(func() *shellFile)()
 	}
+	get, _ := shellFiles.LoadOrStore(name, sync.OnceValue(func() *shellFile {
+		return encodeShellFile(name, b)
+	}))
+	return get.(func() *shellFile)()
+}
+
+func encodeShellFile(name string, b []byte) *shellFile {
 	if _, ok := stamped[name]; ok {
 		b = bytes.ReplaceAll(b, []byte(buildMark), []byte(build))
 	}
@@ -308,17 +356,20 @@ func prepare(name string, b []byte) *shellFile {
 		_, _ = zw.Write(b)
 		_ = zw.Close()
 		f.gz = buf.Bytes()
-		// Крупные файлы первого экрана. Уровень 6 ограничивает затраты при
-		// первом обращении, повторные запросы читают уже готовые байты.
-		if name == "style.css" || name == "app.js" || name == "htmx.js" {
+		// Плотное сжатие окупается на двух заранее подготовленных файлах.
+		// Остальные ресурсы готовятся по запросу, без долгого ожидания.
+		if name == shellStyleName || name == "style.css" || strings.HasSuffix(name, ".js") {
 			var out bytes.Buffer
-			writer := brotli.NewWriterLevel(&out, 6)
+			level := 6
+			if name == shellStyleName || name == "app.js" {
+				level = 10
+			}
+			writer := brotli.NewWriterLevel(&out, level)
 			_, _ = writer.Write(b)
 			if writer.Close() == nil && out.Len() < len(f.gz) {
 				f.br = out.Bytes()
 			}
 		}
 	}
-	v, _ := shellFiles.LoadOrStore(name, f)
-	return v.(*shellFile)
+	return f
 }

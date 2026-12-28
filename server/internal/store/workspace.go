@@ -77,6 +77,9 @@ func (s *Store) migrateWorkspace() error {
 	if err = migrateWorkspaceSettings(tx); err != nil {
 		return err
 	}
+	if err = migrateTransfer(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec("INSERT INTO workspace(singleton,id) VALUES(1,?) ON CONFLICT(singleton) DO NOTHING", "ws_"+rand.Text()); err != nil {
 		return err
 	}

@@ -30,6 +30,7 @@ func TestBrowserUIAuditStand(t *testing.T) {
 	case "capture":
 		s, _ = phoneFixtures(t)
 		seedCapture(t, s)
+		seedCaptureDeskHealth(s)
 	case "populated":
 		s, _ = phoneFixtures(t)
 	default:

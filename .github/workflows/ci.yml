@@ -97,9 +97,14 @@ jobs:
         run: |
           docker run --rm --init --network none \
             --mount "type=bind,source=$RUNNER_TEMP/sema-e2e,target=/reports" sema-e2e lighthouse
-      - name: Проверить координаты и снять 172 пары в Firefox
+      # Снимки нужны и при ошибке геометрии, чтобы можно было сверить
+      # расхождения с макетом. Каждый этап остаётся обязательным для слияния.
+      - name: Проверить координаты в Firefox
+        if: ${{ !cancelled() }}
+        run: docker run --rm --init --network none sema-e2e geometry
+      - name: Снять 172 пары в Firefox
+        if: ${{ !cancelled() }}
         run: |
-          docker run --rm --init --network none sema-e2e geometry
           docker run --rm --init --network none \
             -e SEMA_RESIZE=1 --mount "type=bind,source=$RUNNER_TEMP/sema-e2e,target=/reports" sema-e2e capture
       - name: Измерить загрузку и реакцию на клавишу в Chromium

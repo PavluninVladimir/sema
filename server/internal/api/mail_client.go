@@ -198,19 +198,21 @@ func (s *Server) buildClientCompose(doc *Document, draft store.MailDraft, part s
 		// письмо пишут люди: обычный шрифт, а не моноширинный редактор кода
 		{Type: "textarea", Name: "body", Label: "Текст", Value: content.Text},
 	}
-	if doc.deskLive && part != "draft" && draft.Revision == 0 {
+	newDraft := part != "draft" && draft.Revision == 0
+	if doc.deskLive || doc.pwaLive {
+		isNew := newMailSignature(part, draft)
 		for _, name := range accounts {
-			raw, sig := s.signatureBook(name).pick(part == "new")
+			raw, sig := s.signatureBook(name).pick(isNew)
 			fields[0].Signatures = append(fields[0].Signatures, raw)
-			if name == account && sig != "" {
+			if newDraft && name == account && sig != "" {
 				content.Signature = raw
 				fields[5].Value = "\n\n" + sig + content.Text
 			}
 		}
 	}
-	if doc.desk {
+	if doc.desk || doc.pwaLive {
 		fields = append(fields, Field{Type: "mail-format", Name: "format", Value: content.Format})
-		if content.Signature != "" && doc.deskLive {
+		if doc.pwaLive || content.Signature != "" && doc.deskLive {
 			fields = append(fields, Field{Type: "mail-format", Name: "signature", Value: content.Signature})
 		}
 	}
@@ -252,6 +254,14 @@ func addMailDraftPreview(doc *Document, draft store.MailDraft) {
 
 func (s *Server) clientMailActions(req actionRequest) (string, error) {
 	switch req.Action {
+	case "desk_mail_signature":
+		if !req.pwa {
+			return "", errUnhandled
+		}
+		if req.Screen != entityAddr(mailScreen, req.Target, "signatures") {
+			return "", fmt.Errorf("Откройте настройки подписей выбранного ящика")
+		}
+		return s.saveDeskMailPreferences(req)
 	case "mail_sent_verify", "mail_sent_copy":
 		if !validMailDraftID(req.Target) {
 			return "", fmt.Errorf("некорректный адрес письма")
@@ -287,18 +297,37 @@ func (s *Server) clientMailActions(req actionRequest) (string, error) {
 		}
 		return "", store.ErrMailDraftChanged
 	}
-	draft.ID, draft.Account, draft.Subject = id, req.Params["account"], req.Params["subject"]
-	draft.Content.To, draft.Content.Cc, draft.Content.Bcc = req.Params["to"], req.Params["cc"], req.Params["bcc"]
-	if format, ok := req.Params["format"]; req.desk && ok {
-		if _, _, err := outmail.DraftHTML(req.Params["body"], format); err != nil {
+	account, body := req.Params["account"], req.Params["body"]
+	if req.pwa {
+		// HTML forms can encode the same textarea value with CRLF. Offsets
+		// belong to the value in the editor, where line breaks are LF.
+		body = strings.ReplaceAll(body, "\r\n", "\n")
+	}
+	if format, ok := req.Params["format"]; (req.desk || req.pwa) && ok {
+		if _, _, err := outmail.DraftHTML(body, format); err != nil {
 			return "", err
 		}
 		draft.Content.Format = format
-	} else if draft.Content.Text != req.Params["body"] {
+	} else if draft.Content.Text != body {
+		if req.pwa && draft.Content.Format != "" {
+			rich, priority, err := outmail.DraftHTML(draft.Content.Text, draft.Content.Format)
+			if err != nil || rich != "" || priority != 0 {
+				return "", fmt.Errorf("Откройте свежий редактор письма, чтобы сохранить оформление")
+			}
+		}
 		draft.Content.Format = ""
 	}
-	draft.Content.Text = req.Params["body"]
-	if raw, ok := req.Params["signature"]; req.desk && ok {
+	checkSignatureOwner := req.pwa || req.desk && draft.Revision > 0 && draft.Account != account
+	if checkSignatureOwner {
+		draft.Content.Signature, err = s.resolveDraftSignature(draft, req, account, body)
+		if err != nil {
+			return "", err
+		}
+	}
+	draft.ID, draft.Account, draft.Subject = id, account, req.Params["subject"]
+	draft.Content.To, draft.Content.Cc, draft.Content.Bcc = req.Params["to"], req.Params["cc"], req.Params["bcc"]
+	draft.Content.Text = body
+	if raw, ok := req.Params["signature"]; req.desk && !checkSignatureOwner && ok {
 		draft.Content.Signature = ""
 		if raw != "" {
 			sig, err := outmail.ParseSignature(raw)

@@ -103,9 +103,7 @@ func TestBrowserChatsMenuDoesNotJump(t *testing.T) {
 	}
 }
 
-// «Плюс» в строке «Чатов» заводит новый чат и открывает его. Кнопка жила над
-// панелью со списком чатов и пропала вместе с ней (17 сентября 2026). Плюс
-// стоит в заголовке узла, и нажатие по нему не должно сворачивать «Чаты».
+// «Плюс» в панели «Чаты» заводит и открывает чат, сохраняя раскрытый список.
 func TestBrowserPlusCreatesNewChat(t *testing.T) {
 	if os.Getenv("SEMA_BROWSER") == "" {
 		t.Skip("нужен Chrome: запуск SEMA_BROWSER=1 go test ./internal/api -run Браузер")
@@ -134,37 +132,27 @@ func TestBrowserPlusCreatesNewChat(t *testing.T) {
 		t.Fatalf("открыть: %v", err)
 	}
 	waitScreen(t, ctx, addr)
-	_ = chromedp.Run(ctx, chromedp.Sleep(400*time.Millisecond))
-
-	if err := chromedp.Run(ctx,
-		chromedp.Click(`//details[@id='menu-ask']/summary//button[contains(@class,'item-plus')]`, chromedp.BySearch),
-		chromedp.Sleep(900*time.Millisecond),
-	); err != nil {
-		t.Fatalf("нажать плюс у «Чатов»: %v", err)
+	const group = `#desk-context details[data-desk-context-key="чаты:Мои чаты"]`
+	const add = `#desk-context .desk-context-header button[aria-label="Новый чат"]`
+	mailPoll(t, ctx, "панель чатов доступна", `document.querySelector(`+jsString(add)+`)?.getClientRects().length > 0`)
+	var open bool
+	if err := chromedp.Run(ctx, chromedp.Evaluate(`!!document.querySelector(`+jsString(group)+`)?.open`, &open)); err != nil {
+		t.Fatal(err)
 	}
+	if !open {
+		mailClick(t, ctx, group+" > summary")
+	}
+	mailClick(t, ctx, add)
+	mailPoll(t, ctx, "открыт новый чат", `screenNow().startsWith('chat:') && screenNow() !== `+jsString(addr))
 
 	after, _ := st.Chats()
 	if len(after) != len(before)+1 {
 		t.Fatalf("плюс не завёл чат: было %d, стало %d", len(before), len(after))
 	}
-	var screen string
-	var раскрыт bool
-	_ = chromedp.Run(ctx,
-		chromedp.Evaluate(`document.getElementById('screen').getAttribute('data-screen')`, &screen),
-		chromedp.Evaluate(`!!(document.getElementById('menu-ask') && document.getElementById('menu-ask').open)`, &раскрыт))
-	if screen == addr || !strings.HasPrefix(screen, "chat:") {
-		t.Errorf("после плюса открыт %q, а ждали новый чат", screen)
-	}
-	if !раскрыт {
-		t.Error("нажатие плюса свернуло «Чаты»")
-	}
-	var inMyChats bool
-	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
-		const group = document.getElementById('menu-чаты:Мои чаты');
-		return !!group && Array.from(group.querySelectorAll('[hx-get]')).some(item => item.getAttribute('hx-get') === '/ui?screen=' + `+jsString(screen)+`);
-	})()`, &inMyChats)); err != nil || !inMyChats {
-		t.Errorf("новый чат не появился в «Моих чатах»: %v", err)
-	}
+	mailPoll(t, ctx, "новый чат в раскрытых «Моих чатах»", `(() => {
+		const group = document.querySelector(`+jsString(group)+`);
+		return group?.open && [...group.querySelectorAll('a[href]')].some(item => decodeURIComponent(item.hash) === '#screen=' + screenNow());
+	})()`)
 }
 
 func primaryChatForChromeTest(t *testing.T, s *Server) int64 {

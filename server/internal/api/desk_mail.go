@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/htmlsafe"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 	"strconv"
@@ -56,6 +57,9 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	compose.Style = "primary"
 	doc.ToolbarActions = []Action{compose}
 	doc.ToolbarMenu = []Action{{Action: "refresh", Label: "Обновить"}}
+	if selected != 0 {
+		doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "$goto", Target: inbox, Label: "К списку писем"})
+	}
 	limit = min(limit, 100)
 	messages, err := s.eng.Store().IncomingPage(query, account, offset, limit+1)
 	if err != nil {
@@ -113,8 +117,24 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		}
 	}
 	if current == nil {
+		var spam []Component
+		if doc.pwaLive && selected == 0 && query == "" {
+			pending, err := s.eng.Store().ByStatusAccount(store.StatusPending, account, nil, 500)
+			if err != nil {
+				return err
+			}
+			if len(pending) > 0 {
+				spam = s.spamBySender(pending, limit, account)
+				if len(spam) > 0 {
+					spam[0].Style = "mail-spam-review"
+					if account != "" {
+						scopeMailboxSpam(spam[0].Children, pending)
+					}
+				}
+			}
+		}
 		if selected == 0 && len(messages) > 0 {
-			doc.Components = []Component{{Type: "text", Style: "mail-empty", Text: "Письмо не выбрано"}}
+			doc.Components = append([]Component{{Type: "text", Style: "mail-empty", Text: "Письмо не выбрано"}}, spam...)
 			return nil
 		}
 		title, detail := "Нет входящих писем", "Обновите почту или выберите другую папку."
@@ -123,11 +143,16 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		} else if query != "" {
 			title, detail = "Писем не найдено", "Уточните запрос или очистите поиск."
 		}
-		doc.Components = []Component{emptyState(title, detail, "envelope")}
+		doc.Components = append([]Component{emptyState(title, detail, "envelope")}, spam...)
 		return nil
 	}
 	m := current
-	if cfg := accounts[m.Account]; cfg != nil {
+	cfg := accounts[m.Account]
+	if doc.pwaLive {
+		// Только открытое письмо. Список и фоновые снимки не получают ключи.
+		cfg = s.eng.DeskMailConfig(m.Account)
+	}
+	if cfg != nil {
 		doc.MailSender = newDeskSender(deskMailboxKey(m.Account, cfg), m.FromName, m.FromAddr)
 	}
 	id := strconv.FormatInt(m.ID, 10)
@@ -137,7 +162,9 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	}
 	body := bodies[m.ID]
 	entry := mail.FolderMessage{Body: mail.RichBody{Text: body.Text, HTML: body.HTML}}
-	s.archivedDeskPictures(m.ID, &entry)
+	if !doc.pwaLive {
+		s.archivedDeskPictures(m.ID, &entry)
+	}
 	entry.Body.ShowCalendarReply(calendarText)
 	subject := strings.TrimSpace(m.Subject)
 	if subject == "" {
@@ -151,9 +178,55 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	}
 	actions = append(actions, calendarLink("calendar:from-mail~"+id, "В календарь"))
 	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions})
+	if doc.pwaLive {
+		// В HTML тело письма открывается существующей изолированной рамкой.
+		text := entry.Body.Text
+		if strings.TrimSpace(text) == "" {
+			text = mail.DisplayText(m.Snippet)
+		}
+		if strings.TrimSpace(text) == "" {
+			text = "Текст не загружен. Откройте письмо в папке на сервере."
+		}
+		letter := Component{Type: "row", ID: "thr-" + id, Detail: text, Expanded: true, Expandable: true}
+		if strings.TrimSpace(entry.Body.HTML) != "" {
+			letter.Frame = messageBodyAddr(m.ID, false)
+			letter.FrameImages = htmlsafe.Clean(entry.Body.HTML, false).Images
+			if t, ok := s.eng.MessageTranslation(m.ID); ok && strings.TrimSpace(t.HTML) != "" {
+				letter.FrameTranslated = "на «" + t.Lang + "»"
+			}
+		}
+		doc.Components = append(doc.Components, Component{Type: "section", ID: "тело-письма", Children: []Component{letter}})
+		if files := s.messageAttachments(m.ID); len(files) > 0 {
+			doc.Components = append(doc.Components, Component{Type: "section", Title: "Вложения · " + strconv.Itoa(len(files)), Children: files})
+		}
+		return nil
+	}
 	s.deskLetterContent(doc, screen, entry, m.Snippet, "Текст не загружен. Откройте письмо в папке на сервере.", false)
 	if files := s.messageAttachments(m.ID); len(files) > 0 {
 		addDeskFiles(doc, files, entry.Parts)
 	}
 	return nil
+}
+
+func scopeMailboxSpam(rows []Component, messages []*store.Message) {
+	idsBySender := make(map[string][]string)
+	for _, message := range messages {
+		address := strings.ToLower(strings.TrimSpace(message.FromAddr))
+		idsBySender[address] = append(idsBySender[address], strconv.FormatInt(message.ID, 10))
+	}
+	for i := range rows {
+		address, grouped := strings.CutPrefix(rows[i].ID, "спам-")
+		if !grouped {
+			continue
+		}
+		// The generic sender target expands across all mailboxes. Use the same
+		// mail actions with the IDs visible in the selected mailbox instead.
+		rows[i].ID = strings.Join(idsBySender[address], ",")
+		for j := range rows[i].Actions {
+			action := &rows[i].Actions[j]
+			if command, found := strings.CutSuffix(action.Action, "_sender"); found && (command == "not_spam" || command == "confirm_spam") {
+				action.Action, action.Target = command, rows[i].ID
+			}
+		}
+	}
 }

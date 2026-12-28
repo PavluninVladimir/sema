@@ -31,6 +31,43 @@ import (
 // messagePath — начало адреса тела письма. Знают о нём двое: маршрут и
 // заголовки безопасности, и разойтись им нельзя.
 const messagePath = "/письмо"
+const folderMessagePath = messagePath + "/папка/"
+
+// У письма, открытого в удалённой папке, может не быть локального ID.
+// Не кладём тело в архив или в кэш Desk. Перечитываем ровно тот же UID
+// только при неизменном подключении и после открытия письма владельцем.
+func (s *Server) handleFolderMessageBody(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.pwaOwner(w, r) {
+		return
+	}
+	pos, err := parseClientPosition(r.PathValue("ref"), true)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	cfg := s.eng.DeskMailConfig(pos.Account)
+	if cfg == nil || cfg.Skipped(pos.Folder) {
+		http.NotFound(w, r)
+		return
+	}
+	source := deskMailboxKey(pos.Account, cfg)
+	key := pwaLetterKey(source, pos)
+	from := s.deskData.mail.pwaSenderAddress(key, s.now())
+	if from == "" {
+		http.NotFound(w, r)
+		return
+	}
+	letter, err := s.eng.ClientFolderMessage(pos, true, false)
+	cfg = s.eng.DeskMailConfig(pos.Account)
+	if err != nil || cfg == nil || cfg.Skipped(pos.Folder) || deskMailboxKey(pos.Account, cfg) != source ||
+		letter.UID != pos.UID || letter.FromAddr != from || strings.TrimSpace(letter.Body.HTML) == "" {
+		http.NotFound(w, r)
+		return
+	}
+	images := r.URL.Query().Get("картинки") == "1"
+	writeMessageFrame(w, htmlsafe.Clean(letter.Body.HTML, images), images)
+}
 
 // handleMessageBody — GET /письмо/{id} : тело письма как отдельный
 // документ. Параметр `картинки=1` — человек нажал «Показать картинки».
@@ -69,6 +106,10 @@ func (s *Server) handleMessageBody(w http.ResponseWriter, r *http.Request) {
 		и = htmlsafe.Clean(исходный, картинки)
 	}
 
+	writeMessageFrame(w, и, картинки)
+}
+
+func writeMessageFrame(w http.ResponseWriter, и htmlsafe.Result, картинки bool) {
 	// картинки разрешаются заголовком, а не только очисткой: даже если
 	// адрес просочится мимо разбора, браузер за ним не пойдёт
 	img := "data:"

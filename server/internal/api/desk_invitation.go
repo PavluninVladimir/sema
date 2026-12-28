@@ -29,7 +29,7 @@ func (s *Server) invitationState(row *Component, e calendar.Event, readOnly func
 	}
 }
 func (s *Server) replyInvitation(req actionRequest) (string, error) {
-	if !req.desk {
+	if !req.desk && !browserCalendarAction(req) {
 		return "", errUnhandled
 	}
 	s.calendarMu.Lock()

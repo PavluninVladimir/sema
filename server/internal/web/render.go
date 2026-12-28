@@ -33,6 +33,7 @@ type Screen struct {
 	Items      []Item
 	Panel      []Item
 	PanelTitle string
+	Sender     *MailSender
 	// Вид панели: пусто — список чатов или скриптов; sections — колонка
 	// разделов настроек: поле поиска первой строкой (когда на экране есть
 	// поиск), заголовки групп (Kind == "heading"), счётчик или точка
@@ -61,6 +62,7 @@ type Screen struct {
 	SearchHint   string // что написано в пустом поле поиска; пусто — «Поиск»
 	SearchQuery  string // что набрано: возвращаем в поле, иначе оно стирается при подмене
 	Wizard       *Wizard
+	FirstRun     bool // Мастер первого входа может открыться по пустому адресу.
 	Buttons      []Button
 	MenuButtons  []Button
 	Selects      []Select
@@ -115,22 +117,34 @@ type Screen struct {
 	SnapshotDays int
 }
 
+type MailSender struct {
+	Key, Name, Email string
+	Exchange         bool
+}
+
 type Item struct {
-	Pinned    bool // блок «ждут вас» над меню, а не строка в списке
-	Addr      string
-	Name      string
-	Icon      string // имя SF Symbol; рисуется своим набором (icons.go)
-	Small     string
-	Level     string
-	Count     string
-	Nested    bool
-	Depth     int
-	Kind      string // container | thread
-	Open      bool
-	Group     string
-	Selected  bool
-	Delete    *Button
-	Separated bool
+	MailThread string
+	MailDay    string
+	Unread     bool
+	Starred    bool
+	Preview    string
+	DayLabel   string
+	Query      string
+	Pinned     bool // блок «ждут вас» над меню, а не строка в списке
+	Addr       string
+	Name       string
+	Icon       string // имя SF Symbol; рисуется своим набором (icons.go)
+	Small      string
+	Level      string
+	Count      string
+	Nested     bool
+	Depth      int
+	Kind       string // container | thread
+	Open       bool
+	Group      string
+	Selected   bool
+	Delete     *Button
+	Separated  bool
 	// Дети — подпункты меню: ящики у почты, группы у настроек, пункты
 	// внутри группы. Раскрыт тот узел, в котором человек сейчас стоит;
 	// остальные свёрнуты, и меню не растёт до сорока строк
@@ -401,6 +415,7 @@ type Field struct {
 	Value        string
 	Options      []string
 	OptionLabels []string
+	Signatures   []string
 	// Тона — цвет выбранного варианта сегментного переключателя по
 	// порядку вариантов: ok, warn, alert. Цвет только у выбранного: три
 	// раскрашенных кнопки сразу кричали бы, а человеку нужно видеть ответ
@@ -462,6 +477,7 @@ var tmpl = template.Must(template.New("screen").Funcs(template.FuncMap{
 	"ratio":          func(v float64) string { return fmt.Sprintf("%.0f%%", v*100) },
 	"firstLetter":    firstLetter,
 	"nodeLabel":      nodeLabel,
+	"graphAt":        graphAt,
 	"add":            func(a, b, c float64) float64 { return a + b + c },
 	"inc":            func(n int) int { return n + 1 },
 	"diff":           diffLines,
@@ -477,7 +493,11 @@ var tmpl = template.Must(template.New("screen").Funcs(template.FuncMap{
 	"moreFields":     moreFields,
 	"formGroups":     formGroups,
 	"moreWord":       moreWord,
-}).Parse(markupTemplate))
+	"deskNav":        deskShellNavigation,
+	"deskKind":       deskContentKind,
+	"deskAddress":    deskAddressIn,
+	"deskRailIcon":   deskRailIcon,
+}).Parse(markupTemplate + deskShellTemplate))
 
 // has — есть ли строка в списке. Нужен шаблону, чтобы понять, отключён ли
 // вариант сегментного переключателя.
@@ -733,6 +753,14 @@ func attrs(btn Button) template.HTMLAttr {
 
 func actionValues(btn Button) string {
 	return fmt.Sprintf(`{"action":%q,"target":%q}`, btn.Action, btn.Target)
+}
+
+// В GPUI положение задано долей поля, а подписи и кружки имеют постоянный размер.
+func graphAt(value, span float64) string {
+	if span <= 0 {
+		return "50%"
+	}
+	return fmt.Sprintf("%.4f%%", value*100/span)
 }
 
 // nodeLabel — подпись узла графа. Длинное имя обрезается: подписи не должны
