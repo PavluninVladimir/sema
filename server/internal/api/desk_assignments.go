@@ -1,6 +1,8 @@
 package api
 
 import (
+	"slices"
+
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
 
@@ -17,6 +19,11 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 	}, label, doc.offline)
 	var speech []Component
 	s.speechFine(func(c Component) {
+		if doc.pwaLive {
+			// В HTML формы содержат собственные имена полей и кнопку сохранения.
+			speech = c.Children
+			return
+		}
 		for _, form := range c.Children {
 			if len(form.Fields) != 1 || form.Submit == nil {
 				continue
@@ -51,7 +58,12 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 	}
 	for _, row := range settings {
 		if row.ID == "image-model" {
-			extra = append(extra, s.imageAssignment(row, label, cards))
+			drawing := s.imageAssignment(row, label, cards)
+			if len(row.Selects) > 0 {
+				row.ID, row.Subtitle = "", "Автоматический выбор fal.ai"
+				drawing.Children = []Component{row}
+			}
+			extra = append(extra, drawing)
 			continue
 		}
 		if len(row.Selects) == 0 {
@@ -74,6 +86,13 @@ func (s *Server) deskAssignments(doc *Document, rows []Component, label func(str
 			}
 		}
 		row.Cells = []Cell{{Select: &sel}, {Text: "—"}, {Text: "—"}, {Text: "—"}}
+		if row.ID == "embed-model" {
+			if len(sel.Options) == 0 {
+				row.Cells[0] = Cell{Action: Action{Action: "$goto", Target: entityAddr(modelsScreen, modelsNew, ""), Label: "Добавить модель"}}
+			} else if !slices.Contains(sel.Options, sel.Value) {
+				sel.Value = ""
+			}
+		}
 		if sel.Action.Action == "save_settings" && sel.Name == "provider" {
 			row.ID = "default-model"
 			row.Cells[1] = Cell{Select: &Select{Name: "value", Value: label(s.eng.DefaultSpare()), OptionsRef: "резерв по умолчанию", Action: Action{Action: "set_default_spare"}}}

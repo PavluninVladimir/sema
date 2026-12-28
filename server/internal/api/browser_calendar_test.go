@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,16 +17,16 @@ func TestBrowserCalendarLocalEvent(t *testing.T) {
 	screen := "calendar:new~" + day
 	ctx := serversDesktop(t, server.URL, screen)
 	waitScreen(t, ctx, screen)
-	const form = `form:has(button[value^="calendar_save|"])`
-	const save = form + " button[value^=calendar_save]"
-	if err := chromedp.Run(ctx, chromedp.WaitVisible(form, chromedp.ByQuery)); err != nil {
-		t.Fatal(err)
-	}
+	const form = `[data-calendar-parity] .cp-detail form.cp-form`
+	const save = form + ` button[type=submit]`
+	const title = form + ` input[name=title]`
+	const place = form + ` input[name=place]`
+	mailPoll(t, ctx, "редактор календаря", `document.querySelector(`+jsString(save)+`)?.getClientRects().length > 0`)
 	mailClick(t, ctx, save)
+	mailPoll(t, ctx, "ошибка обязательного названия", `document.querySelector('[data-calendar-parity] [role=status].cp-error')?.textContent.includes('заполните название')`)
 	if err := chromedp.Run(ctx,
-		chromedp.WaitVisible(form+" [role=alert]", chromedp.ByQuery),
-		chromedp.SendKeys(form+" input[name=title]", "Планёрка", chromedp.ByQuery),
-		chromedp.SendKeys(form+" input[name=place]", "Кабинет", chromedp.ByQuery),
+		chromedp.SendKeys(title, "Планёрка", chromedp.ByQuery),
+		chromedp.SendKeys(place, "Кабинет", chromedp.ByQuery),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -38,13 +37,18 @@ func TestBrowserCalendarLocalEvent(t *testing.T) {
 	if err != nil || len(events) != 1 || events[0].Title != "Планёрка" || events[0].Place != "Кабинет" {
 		t.Fatalf("события: %+v, %v", events, err)
 	}
-	if err := chromedp.Run(ctx, chromedp.Evaluate(`document.querySelector('[name=title]').value = 'Встреча команды'`, nil)); err != nil {
+	waitScreen(t, ctx, "calendar:event~"+events[0].ID)
+	mailPoll(t, ctx, "открыто сохранённое событие", `document.querySelector(`+jsString(title)+`)?.value === 'Планёрка'`)
+	if err := chromedp.Run(ctx,
+		chromedp.Clear(title, chromedp.ByQuery),
+		chromedp.SendKeys(title, "Встреча команды", chromedp.ByQuery),
+	); err != nil {
 		t.Fatal(err)
 	}
 	mailClick(t, ctx, save)
-	mailPoll(t, ctx, "изменённое событие", `document.querySelector('#screen h1')?.textContent === 'Встреча команды'`)
+	mailPoll(t, ctx, "изменённое событие", `document.querySelector('[data-calendar-parity] .cp-detail h1')?.textContent === 'Встреча команды'`)
 	event, err := st.CalendarEvent(events[0].ID)
-	if err != nil || !strings.Contains(event.Title, "Встреча") || event.Revision != 2 {
+	if err != nil || event.Title != "Встреча команды" || event.Place != "Кабинет" || event.Revision != 2 {
 		t.Fatalf("обновлённое событие: %+v, %v", event, err)
 	}
 	month := "calendar:month~" + day
@@ -52,5 +56,5 @@ func TestBrowserCalendarLocalEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitScreen(t, ctx, month)
-	mailPoll(t, ctx, "событие месяца на телефоне", `document.querySelector('#feed')?.textContent.includes('Встреча команды')`)
+	mailPoll(t, ctx, "событие месяца на телефоне", `[...document.querySelectorAll('[data-calendar-parity] .cp-month .cp-date')].some(cell => cell.getClientRects().length && cell.textContent.includes('Встреча команды'))`)
 }

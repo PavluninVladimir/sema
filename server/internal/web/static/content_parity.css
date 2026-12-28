@@ -8,6 +8,96 @@
 }
 #panel.mail .panel-header { padding: 16px 14px 0; }
 #panel.mail .panel-header .title { font-size: 20px; line-height: 26px; font-weight: 600; }
+.mail-compose-launch {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--desk-primary); border-color: var(--desk-primary); color: var(--desk-primary-ink);
+}
+.mail-compose-launch:hover, .mail-compose-launch:active {
+  background: color-mix(in srgb, var(--desk-primary) 88%, var(--desk-primary-ink));
+  color: var(--desk-primary-ink);
+}
+.mail-compose-launch kbd {
+  font: inherit; font-size: 11px; line-height: 1.4; padding-inline: 5px;
+  border-radius: 4px; background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.mail-compose-list { display: none; }
+#screen[data-mail-workspace] { position: relative; }
+#screen[data-mail-workspace] > .header .controls {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+}
+#screen[data-mail-workspace] .controls .centre-launch { position: static; flex: none; }
+#screen[data-mail-workspace] :is(.mail-tool, .controls .centre-launch) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding-inline: 8px; min-width: 32px; min-height: 32px;
+  color: var(--text-muted); background: transparent; border-color: transparent;
+}
+#screen[data-mail-workspace] :is(.mail-tool, .controls .centre-launch):is(:hover, [aria-expanded="true"]) {
+  color: var(--text); background: var(--surface);
+}
+.mail-assist {
+  padding: 8px 12px; display: flex; gap: 8px; flex-wrap: wrap;
+  border-bottom: 1px solid var(--border); background: var(--card);
+}
+.mail-assist .action { display: inline-flex; align-items: center; }
+.mail-day {
+  padding: 12px; width: min(292px, 100%); background: var(--bg);
+  overflow: auto; overscroll-behavior: contain; z-index: 4;
+  border-inline-start: 1px solid var(--border);
+  position: absolute; inset: var(--mail-day-top, 56px) 0 0 auto;
+}
+.mail-assist[hidden], .mail-day[hidden], .mail-day-nav[hidden] { display: none; }
+.mail-day-heading, .mail-day-nav, .mail-day-views {
+  display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 8px;
+}
+.mail-day-views > button { flex: 1 1 0; }
+.mail-day-views [aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
+.mail-day-content .action { display: flex; align-items: center; justify-content: center; margin-bottom: 10px; }
+.mail-day-content p { padding: 6px 2px; color: var(--text-muted); }
+.mail-day-content h3 { margin: 12px 0 3px; font-size: var(--fs-meta); }
+.mail-day-row {
+  display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 8px;
+  min-height: 36px; border-bottom: 1px solid var(--border-subtle); overflow-wrap: anywhere;
+}
+.mail-day-row:hover { background: var(--surface); }
+.mail-day-row small { color: var(--text-muted); }
+.mail-context-return {
+  flex: 0 0 auto; align-self: flex-start; margin: 6px 12px;
+}
+@media (min-width: 721px) {
+  .desk-mail-context > .desk-context-header { padding: 16px 13px 10px; }
+  .desk-mail-context .desk-context-header > .desk-mail-context-icon {
+    display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px;
+    border-radius: 8px; background: var(--surface); color: var(--text);
+  }
+  .desk-mail-context-chevron.action {
+    flex: none; padding: 0; width: 30px; min-height: 28px;
+    background: transparent; border-color: transparent; color: var(--text-muted);
+  }
+  .desk-mail-context-chevron[aria-expanded="false"] { transform: rotate(-90deg); }
+  #desk-mail-folders[hidden] { display: none; }
+  .desk-mail-context-compose { padding: 0 12px 9px; }
+  .desk-mail-context-compose .mail-compose-launch { width: 100%; }
+  .desk-mail-local-label { padding: 12px 8px 4px; color: var(--text-muted); font-size: var(--fs-meta); }
+  html:not([data-desk-sidebar="closed"]):has(#desk-mail-folders:not([hidden])) #screen[data-mail-workspace] .mail-folder-tabs,
+  html:not([data-desk-sidebar="closed"]):has(#desk-context.desk-mail-context .mail-compose-launch) #screen[data-mail-workspace] .mail-compose-reader {
+    display: none;
+  }
+  html[data-desk-sidebar="closed"] .mail-compose-list { display: block; margin-inline-start: auto; }
+  html[data-desk-sidebar="closed"] #middle:has(.mail-compose-list) #screen[data-mail-workspace] .mail-compose-reader { display: none; }
+  html[data-desk-sidebar="closed"] #middle.mail-compact:has(.letter [aria-current]):has(.mail-compose-list) #screen[data-mail-workspace] .mail-compose-reader { display: block; }
+  #screen[data-mail-workspace][data-mail-day-docked] > #feed { margin-inline-end: 292px; }
+}
+@media (max-width: 720px) {
+  #panel.mail .letter-tools-count .action,
+  #screen[data-mail-workspace] :is(.mail-tool, .controls .centre-launch, .mail-compose-launch, .mail-assist .action, .mail-day .action, .mail-day-row),
+  .mail-context-return { min-height: 44px; }
+  #screen[data-mail-workspace] :is(.mail-tool, .controls .centre-launch, .mail-day .action) { min-width: 44px; }
+  #screen[data-mail-workspace] .mail-compose-launch kbd, .mail-assist-button > span + span { display: none; }
+  .mail-day {
+    position: relative; inset: auto; width: 100%; flex: 0 1 auto; max-height: 48dvh;
+    border-inline-start: 0; border-bottom: 1px solid var(--border);
+  }
+}
 .letter-search { display: flex; align-items: center; gap: 4px; padding: 10px 14px; }
 .letter-search .search { flex: 1; min-width: 0; padding-inline: 10px; }
 .letter-search .action { flex: 0 0 auto; border-color: transparent; background: transparent; padding-inline: 8px; }
@@ -174,8 +264,7 @@
   stroke: var(--accent); stroke-width: 2; stroke-dasharray: none;
 }
 .graph-viewport .node:focus-visible .node-hit { fill: var(--accent-bg); }
-.memory-diagram .graph figcaption { margin-inline: 14px; padding: 0; }
-.memory-diagram .graph-legend { display: flex; flex-wrap: wrap; gap: 10px; padding-block-start: 4px; }
+.memory-diagram .graph-legend { display: flex; flex-wrap: wrap; gap: 10px; padding-block: 4px 10px; }
 .memory-diagram > .expansion-wrap { margin: 0; padding: 0 14px 5px; }
 .memory-diagram > .expansion-wrap > summary {
   display: inline-flex; cursor: pointer; list-style: none; align-items: center;
@@ -217,7 +306,30 @@
 @media (min-width: 721px) {
   #middle .memory-return-panel:not([hidden]) { display: inline-flex; }
   html:not([data-desk-sidebar="closed"]) #screen .memory-return-page { display: none; }
-  #screen > .files-filters { padding-inline: var(--desk-page-pad); }
+  #screen:is([data-personal-parity],[data-content-parity="files"]) > .filters-bar {
+    padding-inline: var(--desk-page-pad); padding-top: 2px;
+  }
+  #screen[data-content-parity="files"] .files-search { max-width: 570px; }
+  #screen:is([data-personal-parity],[data-content-parity="files"]) .filters-bar .search {
+    background: var(--card); border: 1px solid var(--border); height: 32px;
+    border-radius: 7px; font-size: 14px;
+  }
+  #screen[data-content-parity="files"] .files-search [data-content-clear]:not(:hover) {
+    font-size: 20px; background: transparent; border-color: transparent; box-shadow: none;
+  }
+  #screen:is([data-personal-parity],[data-content-parity="files"],[data-memory-content],[data-content-parity="notifications"])
+    :is(.tabs-bar,.filters-bar) .segment {
+    font-size: 13px; font-weight: 500; height: 28px; padding-inline: 10px; border: 1px solid transparent;
+  }
+  #screen:is([data-personal-parity],[data-content-parity="files"],[data-memory-content],[data-content-parity="notifications"])
+    :is(.tabs-bar,.filters-bar) .segment.selected { background: var(--card); border-color: var(--border); }
+  #screen[data-personal-parity] > .header .centre-launch-labelled { inset-block-start: 18px; transform: none; }
+  #middle > #panel:has(~ #screen[data-personal-parity]) .group {
+    text-transform: uppercase; font-size: 12px; font-weight: 500; margin: 8px 0 4px;
+  }
+  #middle > #panel:has(~ #screen[data-personal-parity]) .group.expanded:not(:hover,:focus-visible) .chevron {
+    visibility: hidden;
+  }
   #screen .files-wide-action { display: inline-flex; }
   #screen :is(.files-narrow-menu, .files-narrow-action) { display: none; }
   #screen > .header:has(> .centre-launch-labelled) {

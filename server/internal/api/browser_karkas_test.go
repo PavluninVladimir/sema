@@ -227,12 +227,14 @@ func TestBrowserKarkasDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitScreen(t, ctx, settingsRoot)
-	workPoll(t, ctx, "подвал показывает номер версии", `(() => {
-		const footer = document.querySelector('#menu > .footer');
-		const line = footer?.querySelector('.line:last-child');
-		return line?.textContent.trim() === `+jsString("Сёма "+version.String())+` &&
-			line.scrollWidth <= line.clientWidth;
+	mailClick(t, ctx, `.desk-rail [data-desk-root=health]`)
+	waitScreen(t, ctx, "health")
+	workPoll(t, ctx, "диагностика показывает номер версии", `(() => {
+		const line = [...document.querySelectorAll('#feed .caption')].find(el => el.textContent.trim() === `+jsString("Версия "+version.String())+`);
+		return line?.getClientRects().length > 0 && line.scrollWidth <= line.clientWidth;
 	})()`)
+	mailClick(t, ctx, `.desk-rail [data-desk-root=settings]`)
+	waitScreen(t, ctx, settingsRoot)
 	var panelOK bool
 	if err := chromedp.Run(ctx, chromedp.Poll(`(() => {
 	  const panel = document.querySelector('#panel.sections'), screen = document.querySelector('#screen');

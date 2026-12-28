@@ -67,34 +67,50 @@ func TestBrowserCalendarGrid(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	ctx := splashBrowser(t)
-	for _, size := range []struct {
-		w, h        int64
-		x, y, width int
-		// на ПК сетка во всё окно справа от меню: колонки посередине нет
-		// с 18 декабря 2026, поэтому x — край меню плюс поле, а не середина
-	}{{1440, 920, 300, 140, 1124}, {390, 844, 16, 162, 358}} {
+	for _, size := range []struct{ w, h int64 }{{1440, 920}, {390, 844}} {
 		for _, tc := range []struct {
-			screen string
-			height int
+			screen, grid, cells string
+			count               int
 		}{
-			{"calendar:week~2026-12-17", 194}, {"calendar:month~2026-12-17", 244},
+			{"calendar:week~2026-12-17", ".cp-timetable", ".cp-day-head .cp-day-number", 7},
+			{"calendar:month~2026-12-17", ".cp-month", ".cp-date > a", 31},
 		} {
 			if err := chromedp.Run(ctx, chromedp.EmulateViewport(size.w, size.h), chromedp.Navigate(srv.URL+"/#screen="+tc.screen)); err != nil {
 				t.Fatal(err)
 			}
 			waitScreen(t, ctx, tc.screen)
-			var box []float64
-			if err := chromedp.Run(ctx, chromedp.Evaluate(`(()=>{const r=document.querySelector('.calendar-grid')?.getBoundingClientRect();return r?[r.x,r.width,r.height,r.y]:[]})()`, &box)); err != nil {
+			grid := `[data-calendar-parity] ` + tc.grid
+			mailPoll(t, ctx, "видимая сетка календаря", `document.querySelector(`+jsString(grid)+`)?.getClientRects().length > 0`)
+			var geometry struct {
+				Cells    int
+				Problems []string
+			}
+			if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+				const grid = document.querySelector(`+jsString(grid)+`), box = grid.getBoundingClientRect();
+				const pane = grid.closest('.cp-pane').getBoundingClientRect();
+				const header = grid.closest('.cp-main').querySelector('.cp-planner-head').getBoundingClientRect();
+				const problems = [];
+				if (Math.abs(box.left - pane.left) > 1 || Math.abs(box.width - pane.width) > 1)
+					problems.push('сетка не заполняет колонку');
+				if (box.top < header.bottom - 1 || box.height <= 0 || box.right > innerWidth + 1)
+					problems.push('сетка за пределами видимой области');
+				if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)
+					problems.push('горизонтальная прокрутка вышла за пределы сетки');
+				if (grid.matches('.cp-timetable')) {
+					const axis = grid.querySelector('.cp-axis');
+					if (axis.childElementCount !== 24 || Math.abs(axis.firstElementChild.getBoundingClientRect().height - 48) > 1)
+						problems.push('неверная шкала часов');
+				}
+				return {cells:grid.querySelectorAll(`+jsString(tc.cells)+`).length, problems};
+			})()`, &geometry)); err != nil {
 				t.Fatal(err)
 			}
-			if len(box) != 4 || box[3] != float64(size.y) || box[0] != float64(size.x) || box[1] != float64(size.width) || box[2] != float64(tc.height) {
-				t.Errorf("%s x, ширина, высота, y %v", tc.screen, box)
+			if len(geometry.Problems) != 0 || geometry.Cells != tc.count {
+				t.Errorf("%s на ширине %d: %v, дней %d вместо %d", tc.screen, size.w, geometry.Problems, geometry.Cells, tc.count)
 			}
 		}
 	}
 
-	if err := chromedp.Run(ctx, chromedp.Click(`.calendar-day time[datetime="2026-12-17"]`, chromedp.ByQuery)); err != nil {
-		t.Fatal(err)
-	}
+	mailClick(t, ctx, `.cp-month .cp-date a[href="#screen=calendar%3Aweek~2026-12-17"]`)
 	waitScreen(t, ctx, "calendar:week~2026-12-17")
 }

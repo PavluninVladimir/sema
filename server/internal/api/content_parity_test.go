@@ -1,12 +1,14 @@
 package api
 
 import (
+	"encoding/json"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/calendar"
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
@@ -155,6 +157,19 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 	if strings.Contains(html, "blocked.example") || strings.Contains(html, "steal()") {
 		t.Fatal("HTML попал в оболочку")
 	}
+	for _, control := range []string{
+		`class="desk-mail-context-compose"`, `class="mail-compose-list"`, `class="mail-compose-reader"`,
+		`aria-keyshortcuts="C"`, `title="Написать (C)"`, `aria-label="Обновить"`,
+		`data-mail-section="assist"`, `data-mail-section="day"`, `data-mail-folders`,
+		`class="tabs-bar mail-folder-tabs"`, `href="#screen=ask" data-mail-context-link`, "Все папки",
+	} {
+		if !strings.Contains(html, control) {
+			t.Errorf("нет почтовой команды %q", control)
+		}
+	}
+	if strings.Contains(html, "/api/desk/") || strings.Contains(html, "desk_assist") || strings.Contains(html, "desk_refresh_mail") {
+		t.Fatal("браузерная почта получила команду Desk")
+	}
 	query := url.QueryEscape("Сверка&fixture")
 	r = serve(s, asBrowser("GET", "/ui?screen=inbox&search="+query, "", session))
 	body := r.Body.String()
@@ -170,6 +185,50 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 	r = serve(s, mobile)
 	if r.Code != 200 || !strings.Contains(r.Body.String(), `class="action panel-picker"`) || !strings.Contains(r.Body.String(), `data-content-clear`) {
 		t.Fatal("на телефоне должна открываться очистка поиска даже без писем", r.Code)
+	}
+	refresh := asBrowser("POST", "/do", url.Values{"action": {"refresh"}, "screen": {id}}.Encode(), session)
+	refresh.Header.Set(searchHeader, url.PathEscape("Сверка&fixture"))
+	refresh.Header.Set(limitHeader, "25")
+	r = serve(s, refresh)
+	body = r.Body.String()
+	if r.Code != 200 || !strings.Contains(body, `value="Сверка&amp;fixture"`) ||
+		!strings.Contains(body, `data-limit="25"`) || !strings.Contains(body, `aria-current="page"`) {
+		t.Fatalf("обновление потеряло применённый поиск, выбранное письмо или размер списка: HTTP %d", r.Code)
+	}
+}
+
+func TestPWAMailDayUsesOwnerCalendarAndPersonalTasks(t *testing.T) {
+	s, st := testServer(t)
+	session, err := s.auth.OpenSession(1, "браузер", "203.0.113.5", "тест")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 12, 28, 10, 0, 0, 0, time.Local)
+	s.calendarNow = func() time.Time { return day }
+	if err := st.SaveCalendarEvent(calendar.Event{Calendar: "local", ID: "MAIL-DAY", Title: "Проверка календаря",
+		Start: day, End: day.Add(time.Hour), Zone: day.Location().String()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SavePersonalTask(store.PersonalTask{ID: "demo-task-1", Title: "Проверка задач"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, projection := range []struct {
+		path, style, target string
+	}{
+		{"/api/pwa/calendar?screen=calendar%3Aagenda~2026-12-28", "calendar-agenda", "calendar:event~MAIL-DAY"},
+		{"/api/ui?screen=tasks%3Apersonal", "", "tasks:personal~edit:demo-task-1"},
+	} {
+		if r := serve(s, asBrowser("GET", projection.path, "", "")); r.Code == 200 {
+			t.Errorf("экран без владельца: %s", projection.path)
+		}
+		r := serve(s, asBrowser("GET", projection.path, "", session))
+		var doc Document
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &doc) != nil || len(doc.Components) == 0 {
+			t.Fatalf("экран владельца %s: HTTP %d", projection.path, r.Code)
+		}
+		if doc.Components[0].Style != projection.style || !strings.Contains(r.Body.String(), projection.target) {
+			t.Errorf("в выдаче %s нет ссылки %s", projection.path, projection.target)
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ const { runInNewContext } = require('node:vm');
 
 const app = fs.readFileSync('internal/web/static/app.js', 'utf8');
 const shell = fs.readFileSync('internal/web/static/desk_shell.js', 'utf8');
+const shellStyle = fs.readFileSync('internal/web/static/desk_shell.css', 'utf8');
 const appBlock = (from, to) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)));
 const shellBlock = (from, to) => shell.slice(shell.indexOf(from), shell.indexOf(to, shell.indexOf(from)));
 const listeners = new Map();
@@ -136,7 +137,7 @@ const navigation = {
 };
 runInNewContext(shellBlock('  const settingsAddress', '  function setupCentre') +
   shellBlock('    async function navigate', '    function open(origin)') +
-  'Object.assign(globalThis, { settingsFocus, settingsError, navigate, rememberRolePreferences, restoreRolePreferences, confirmRoleChoice });', navigation);
+  'Object.assign(globalThis, { settingsFocus, settingsError, navigate, rememberRolePreferences, restoreRolePreferences, confirmRoleChoice, moveSettingsSearch, settingsSearchURL });', navigation);
 assert.equal(navigation.settingsFocus(scope, savedFocus, true), spareModel);
 assert.equal(navigation.settingsFocus(scope, savedFocus, false), null);
 assert.equal(navigation.settingsFocus(scope, previousTab, false), activeTab);
@@ -204,6 +205,43 @@ runInNewContext(shellBlock('  const settingsAddress', '  function connectionAddr
   shellBlock('    async function syncSavedRevisions', '    async function writeDrafts') +
   'globalThis.loadPart = loadPart; globalThis.syncSavedRevisions = syncSavedRevisions;',
   partsMock);
+
+const agentSearch = {
+  value: '  тонкая & настройка ',
+  getAttribute() { return '/ui?screen=settings%3Aagents'; },
+};
+const agentSearchBox = { search: agentSearch };
+let moved;
+const agentFeed = { before(bar) { moved = bar; } };
+const agentDocument = {
+  createElement: () => ({ append(child) { this.child = child; } }),
+  querySelector: selector => selector === '#panel .panel-search' ? agentSearchBox : null,
+};
+const agentFragment = {
+  dataset: { screen: 'settings:agents', contentParity: 'agents' },
+  querySelector: selector => selector === '.feed' ? agentFeed : null,
+};
+navigation.moveSettingsSearch(agentDocument, agentFragment);
+assert.equal(moved.className, 'filters-bar');
+assert.equal(moved.child, agentSearchBox);
+moved = null;
+navigation.moveSettingsSearch({ ...agentDocument, querySelector: () => null }, agentFragment);
+assert.equal(moved, null, 'the client must not add search absent from the authorised response');
+assert.equal(navigation.settingsSearchURL(agentSearch, 'settings:agents').searchParams.get('search'), 'тонкая & настройка');
+assert.equal(navigation.settingsSearchURL(agentSearch, 'settings:agents~gateway'), null);
+agentSearch.value = '';
+assert.equal(navigation.settingsSearchURL(agentSearch, 'settings:agents').searchParams.has('search'), false);
+assert.equal(navigation.settingsSearchURL({ ...agentSearch, getAttribute: () => 'https://remote.example.test/ui?screen=settings%3Aagents' }, 'settings:agents'), null);
+
+// GPUI reserves 36% for the request, with the other four columns equal.
+const widthRules = [
+  /\[data-desk-api\] \.table th:first-child\s*\{\s*width:\s*(\d+)%/,
+  /\[data-desk-api\] \.table th:not\(:first-child\)\s*\{\s*width:\s*(\d+)%/,
+];
+const [requestWidth, metricWidth] = widthRules.map(rule => Number(shellStyle.match(rule)?.[1]));
+assert.equal(requestWidth, 36);
+assert.equal(requestWidth + metricWidth * 4, 100);
+
 (async () => {
   const previous = { dataset: { rolePreferences: 'embed-model' } };
   const fresh = [{ dataset: { rolePreferences: 'embed-model' } }, { dataset: { rolePreferences: 'image-model' } }];
@@ -234,6 +272,10 @@ runInNewContext(shellBlock('  const settingsAddress', '  function connectionAddr
   await rejectedWrite.openDocument(new URL('/do', location.origin), 'POST');
   assert.deepEqual(errorStates, ['Сохраняю…', 'Имя уже занято']);
   assert.equal(agentDraft.name, 'агент с черновиком', 'HTTP 200 validation error must keep the original form');
+  rejectedWrite.dirty = () => true;
+  await rejectedWrite.openDocument(new URL('/ui?screen=settings%3Aagents&search=агент', location.origin), 'GET', null, true);
+  assert.equal(errorStates.at(-1), 'Сохраните или отмените изменения перед поиском.');
+  assert.equal(agentDraft.name, 'агент с черновиком', 'a response must not overwrite edits typed while search was in flight');
   await navigation.navigate('settings:models@provider:на этой машине');
   await navigation.navigate('settings:agents~gateway');
   await navigation.navigate('settings');

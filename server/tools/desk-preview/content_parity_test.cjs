@@ -10,14 +10,15 @@ function loadMailList(fetch, ajax) {
   const bodyHandlers = new Map();
   let screen = null;
   let backButtons = [];
+  let queries = {};
   const scope = {
     document: {
       body: { addEventListener(name, callback) { bodyHandlers.set(name, callback); } },
       addEventListener(name, callback) { handlers.set(name, callback); },
       createElement: button,
       getElementById: () => screen,
-      querySelector: () => null,
-      querySelectorAll: selector => selector === '[data-memory-return]' ? backButtons : [],
+      querySelector: selector => queries[selector] || null,
+      querySelectorAll: selector => selector === '[data-memory-return]' ? backButtons : queries[selector] || [],
     },
     AbortController,
     Event,
@@ -29,13 +30,17 @@ function loadMailList(fetch, ajax) {
     ResizeObserver: class { disconnect() {} },
   };
   const source = readFileSync(script, 'utf8').replace(
-    '  function attach() {', '  globalThis.testBind = bindMailRows;\n  function attach() {',
+    '  function attach() {', `  globalThis.testBind = bindMailRows;
+    globalThis.testMail = { composeShortcut, mailDayLinks, loadMailDay, mailClick, syncMailWorkspace,
+      setWorkspace: (state, list) => { mailWorkspace = state; bound = list; } };
+  function attach() {`,
   );
   runInNewContext(source, scope, { filename: script });
   assert.equal(typeof scope.testBind, 'function');
   return {
-    bind: scope.testBind, handlers, bodyHandlers,
+    bind: scope.testBind, mail: scope.testMail, handlers, bodyHandlers,
     setScreen(value, buttons = []) { screen = value; backButtons = buttons; },
+    setQueries(value) { queries = value; },
   };
 }
 
@@ -87,6 +92,120 @@ function inbox(letters, { folder = 'inbox', query = '' } = {}) {
     filter: mode => filters.find(control => control.dataset.mailFilter === mode),
   };
 }
+
+test('Написать открывается клавишей C в двух раскладках и только разрешённой видимой кнопкой', () => {
+  const { mail, setQueries } = loadMailList();
+  let opened = 0;
+  const controls = 'button[data-mail-compose-launch]';
+  const workspace = '#screen[data-mail-workspace]';
+  const modal = '#desk-settings:not([hidden]), #window dialog[open], #window form[data-mail-compose]';
+  const visible = { getClientRects: () => [1], click: () => opened++ };
+  const ignored = [[], [1]].map((rects, i) => ({ disabled: i === 1, getClientRects: () => rects, click: () => assert.fail('Недоступная кнопка') }));
+  const event = (key = 'c', rest = {}) => ({
+    key, target: { closest: () => null }, preventDefault() { this.defaultPrevented = true; }, ...rest,
+  });
+  setQueries({ [workspace]: {}, [controls]: [...ignored, visible] });
+  for (const key of ['c', 'с']) {
+    const press = event(key);
+    mail.composeShortcut(press);
+    assert.equal(press.defaultPrevented, true);
+  }
+  for (const extra of [{ctrlKey: true}, {shiftKey: true}, {repeat: true}, {isComposing: true}, {target: {closest: () => ({})}}]) {
+    mail.composeShortcut(event('c', extra));
+  }
+  setQueries({ [workspace]: {}, [controls]: [visible], [modal]: {} });
+  mail.composeShortcut(event());
+  setQueries({ [controls]: [visible] });
+  mail.composeShortcut(event());
+  assert.equal(opened, 2);
+});
+
+test('Панель берёт только выбранный день и разрешённые ссылки календаря или задач', () => {
+  const { mail } = loadMailList();
+  const day = '2026-12-28';
+  const action = target => ({ action: '$goto', target });
+  const event = (title, target) => ({ title, text: '10:00–11:00', actions: [action(target)] });
+  const calendar = {
+    components: [{style: 'calendar-agenda', children: [
+      {id: day, children: [event('Встреча', 'calendar:event~fixture'), event('Чужой адрес', 'https://example.test/')]},
+      {id: '2026-12-29', children: [event('Завтра', 'calendar:event~tomorrow')]},
+    ]}],
+    toolbarActions: [action('calendar:new~' + day)],
+  };
+  const links = mail.mailDayLinks(calendar, 'calendar', day);
+  assert.equal(links.create.target, 'calendar:new~' + day);
+  assert.deepEqual(Array.from(links.rows[0].rows, row => row.title), ['Встреча']);
+  const tasks = {components: [{type: 'section', title: 'Сегодня', children: [
+    {subtitle: 'Задача', actions: [action('tasks:personal~edit:demo-task-1')]},
+    {subtitle: 'Недопустимый адрес', actions: [action('tasks:personal~edit:ABC2@other-project')]},
+    {subtitle: 'Сторонняя команда', actions: [{action: 'personal_finish', target: 'tasks:personal~edit:ABC3'}]},
+  ]}], toolbarActions: [action('tasks:personal~new')]};
+  const taskLinks = mail.mailDayLinks(tasks, 'tasks', day);
+  assert.equal(taskLinks.create.target, 'tasks:personal~new');
+  assert.deepEqual(Array.from(taskLinks.rows[0].rows, row => row.title), ['Задача']);
+});
+
+test('Панель отменяет старую загрузку и не показывает данные из потерявшей актуальность вкладки', async () => {
+  const requests = [];
+  const { mail } = loadMailList((path, options) => new Promise(resolve => requests.push({path, options, resolve})));
+  const items = button();
+  items.removeAttribute = name => items.attributes.delete(name);
+  const date = {};
+  const dates = {querySelector: () => date};
+  const screen = {
+    isConnected: true,
+    querySelector: selector => selector === '[data-mail-day-content]' ? items : dates,
+    querySelectorAll: () => [],
+  };
+  const state = {screen, kind: 'day', tab: 'calendar', day: new Date(2026, 11, 28, 12)};
+  mail.setWorkspace(state);
+  const first = mail.loadMailDay(state);
+  state.tab = 'tasks';
+  const second = mail.loadMailDay(state);
+  assert.equal(requests[0].path, '/api/pwa/calendar?screen=calendar%3Aagenda~2026-12-28');
+  assert.equal(requests[0].options.signal.aborted, true);
+  assert.equal(requests[1].path, '/api/ui?screen=tasks%3Apersonal');
+  assert.equal(requests[1].options.credentials, 'same-origin');
+  assert.equal(requests[1].options.cache, 'no-store');
+  requests[1].resolve({ok: false, status: 403});
+  await second;
+  requests[0].resolve({ok: true, json: () => assert.fail('Старый ответ прочитан')});
+  await first;
+  assert.equal(items.textContent, 'Нет доступа');
+  assert.equal(dates.hidden, true);
+  assert.equal(items.attributes.has('aria-busy'), false);
+});
+
+test('Переход к Сёме не передаёт контекст письма, возврат восстанавливает адрес и поиск', () => {
+  const visits = [];
+  const { mail, setScreen } = loadMailList(() => assert.fail('Отправка данных письма'), (method, url) => visits.push({method, url}));
+  const chatLink = button();
+  chatLink.setAttribute('data-mail-context-link', '');
+  chatLink.hash = '#screen=ask';
+  chatLink.hasAttribute = name => chatLink.attributes.has(name);
+  const origin = {
+    contains: node => node === chatLink,
+    dataset: {screen: 'mail-client:received~0~14~проба', filter: 'fresh', limit: '25'},
+    querySelector: () => null,
+  };
+  mail.setWorkspace({screen: origin, kind: 'assist'}, {list: {querySelector: () => ({defaultValue: 'Сверка&fixture'})}});
+  const click = node => ({
+    target: {closest: selector => selector.includes(node === chatLink ? '[data-mail-context-link]' : '[data-mail-context-return]') ? node : null},
+    preventDefault() { this.defaultPrevented = true; },
+  });
+  mail.mailClick(click(chatLink));
+  assert.deepEqual(visits[0], {method: 'GET', url: '/ui?screen=ask'});
+  const chat = {dataset: {screen: 'chat:10', contentParity: 'chat'}, querySelector: () => null, prepend(node) { this.back = node; }};
+  setScreen(chat);
+  mail.syncMailWorkspace();
+  assert.equal(chat.back.textContent, '‹ К письму');
+  mail.mailClick(click(chat.back));
+  const returned = new URL(visits[1].url, 'https://owner.example.test');
+  assert.equal(returned.searchParams.get('screen'), origin.dataset.screen);
+  assert.equal(returned.searchParams.get('search'), 'Сверка&fixture');
+  assert.equal(returned.searchParams.get('filter'), 'fresh');
+  assert.equal(returned.searchParams.get('limit'), '25');
+});
 
 test('Фильтры писем опираются на флаги, цепочки разворачиваются по отдельности', () => {
   const { bind } = loadMailList();

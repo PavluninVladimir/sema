@@ -97,6 +97,10 @@ func (s *Server) mailActions(req actionRequest) (string, error) {
 		}
 		return "chat:" + strconv.FormatInt(id, 10), nil
 	case "refresh":
+		if req.pwa && req.Screen == deskFoldersPage {
+			s.deskData.folders.expire()
+			return deskFoldersPage, nil
+		}
 		s.eng.TriggerPoll()
 		return "", nil
 	case "whitelist_off":

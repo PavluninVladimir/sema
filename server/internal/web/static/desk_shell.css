@@ -313,6 +313,7 @@
 #screen[data-content-parity="health"] .feed > .column > .section:not(:has(> .cards)) {
   border: 1px solid var(--border); border-radius: 9px; background: var(--card);
 }
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold.fine { margin-block-end: 0; }
 :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .section:has(> .section-card > .empty) .section-header,
 #screen[data-content-parity="health"] .section > :is(.section-header, h2.section-heading) {
   padding: 8px 14px; border-bottom: 1px solid var(--border-subtle);
@@ -324,6 +325,24 @@
 #screen[data-content-parity="health"] .section-heading::after { content: none; }
 :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold > summary.section-heading,
 #screen[data-content-parity="health"] .fold > summary.section-heading { margin: 0; padding: 8px 14px; }
+.desk-fold-state { display: none; }
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold > summary:has(> .desk-fold-state) {
+  min-height: 42px; white-space: normal; font-size: var(--fs-row); font-weight: 600; color: var(--text);
+}
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold > summary:has(> .desk-fold-state)::before {
+  display: none;
+}
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .desk-fold-state {
+  display: inline-flex; flex: none; margin-inline-start: auto; color: var(--accent);
+  font-size: var(--fs-meta); font-weight: 500;
+}
+.fold:not([open]) > summary > .desk-fold-state > span:last-child,
+.fold[open] > summary > .desk-fold-state > span:first-child { display: none; }
+.desk-fold-note {
+  min-width: 0; flex: 0 1 auto; overflow-wrap: anywhere;
+  color: var(--text-muted); font-size: var(--fs-meta); font-weight: 500;
+}
+#panel.sections .panel-note { padding: 6px 12px; margin: 0; color: var(--text-muted); font-size: var(--fs-meta); }
 :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px;
   align-items: center; padding: 12px 14px; text-align: start;
@@ -332,12 +351,30 @@
 :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty > :is(.title, .caption) {
   grid-column: 1; margin: 0; max-width: none;
 }
+#screen[data-content-parity="agents"] #feed .empty > .caption { max-width: none; }
+[data-desk-settings-document][data-content-parity="agents"] .filters-bar { margin-inline: 16px; padding-inline: 0; }
+[data-desk-settings-document][data-content-parity="agents"] .filters-bar .panel-search { flex: 1; min-width: 0; }
+[data-desk-settings-document][data-content-parity="agents"] .panel-search input { width: 100%; min-width: 0; }
 :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty > .action {
   grid-column: 2; grid-row: 1 / span 2; margin: 0;
 }
 #screen[data-content-parity="health"] .section-card > :is(.paragraph, .caption) { margin: 0; padding: 8px 14px; }
-#screen[data-content-parity="health"] .cards .value-large { font-size: var(--fs-title); font-weight: 500; }
+#screen[data-content-parity="health"] .cards .value-large {
+  font: 600 20px/1.3 var(--font-sans); letter-spacing: 0;
+}
+#screen[data-content-parity="health"] .cards .card:not(:has(> .level-bar))::before {
+  content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--border);
+}
+#screen[data-content-parity="health"] .cards .value-large .unit { font-size: 12px; }
 #screen[data-content-parity="health"] .table-empty { padding-inline: 14px; }
+@media (min-width: 721px) {
+  [data-desk-api] > .table-scroll > .table { table-layout: fixed; }
+  [data-desk-api] .table th:first-child { width: 36%; }
+  [data-desk-api] .table th:not(:first-child) { width: 16%; }
+  [data-desk-api] .table :is(th, td.who) { padding-inline: 14px; }
+  [data-desk-api] .table th { background: var(--bg); white-space: normal; }
+  [data-desk-api] .table :is(td.who, td.table-cell) { width: auto; overflow-wrap: anywhere; }
+}
 :is(#screen, [data-desk-settings-document])[data-content-parity="models"] tr[data-hl^="r:role-"] .select-label {
   position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%);
 }
@@ -358,6 +395,9 @@
     grid-column: 1; grid-row: auto; justify-self: start;
   }
   :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold > summary.section-heading { min-height: 44px; flex-wrap: wrap; }
+  :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold > summary > :is(.desk-fold-note, .fine-note) {
+    flex-basis: 100%; order: 1; white-space: normal;
+  }
 }
 @container desk-settings (max-width: 600px) {
   [data-desk-settings-document][data-content-parity="models"] .table {

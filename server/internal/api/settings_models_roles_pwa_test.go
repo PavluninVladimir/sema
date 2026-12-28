@@ -51,6 +51,7 @@ func TestPWAAndDeskServiceRoleAssignments(t *testing.T) {
 		`data-role-preferences="embed-model"`, `data-role-preferences="image-model"`,
 		`data-role-confirm="При смене модели или сервера`,
 		"choose_vector_connection", "choose_image_connection", "toggle_embed_trust",
+		"set_default_spare", "set_decision_model",
 		"save_speech_language", "save_speech_outside", "save_speech_files",
 		"save_ocr_engine", "save_no_text", "pick_image_model", "save_image_mode",
 	} {

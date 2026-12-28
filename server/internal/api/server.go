@@ -726,7 +726,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		if viewer.pwa {
 			doc.Screens = append(doc.Screens, Screen{ID: "agenda", Title: "Все пространства", Icon: "square.grid.2x2", Words: "общий календарь задачи повестка"})
 		}
-		if doc.deskLive {
+		if doc.deskLive || doc.pwaLive && screenName == deskFoldersPage {
 			s.deskFolderMenu(doc, screenName)
 		}
 	}
@@ -788,7 +788,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		doc.Active, doc.Heading, doc.Layout = "agenda", "Все пространства", "read"
 	case (viewer.desk || viewer.pwa) && (screenName == "inbox" || strings.HasPrefix(screenName, deskLetters)):
 		err = s.deskMail(doc, screenName, account, search, limit)
-	case doc.deskLive && screenName == deskFoldersPage:
+	case (doc.deskLive || doc.pwaLive) && screenName == deskFoldersPage:
 		// Группы ящиков собраны одновременно с меню.
 	case strings.HasPrefix(screenName, mailClientScreen):
 		err = s.buildMailClient(doc, strings.TrimPrefix(screenName, mailClientScreen), limit)

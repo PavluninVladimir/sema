@@ -185,6 +185,32 @@
     return fragment.querySelector('.feed > .column > .error:first-child')?.textContent.trim();
   }
 
+  function moveSettingsSearch(doc, fragment) {
+    if (fragment.dataset.screen !== 'settings:models~list' && fragment.dataset.contentParity !== 'agents') return;
+    const searchBox = doc.querySelector('#panel .panel-search');
+    if (!searchBox) return;
+    const filters = fragment.querySelector('.filters-bar');
+    if (filters) {
+      filters.prepend(searchBox);
+    } else {
+      const feed = fragment.querySelector('.feed');
+      if (!feed) return;
+      const bar = doc.createElement('div');
+      bar.className = 'filters-bar';
+      bar.append(searchBox);
+      feed.before(bar);
+    }
+  }
+
+  function settingsSearchURL(field, address) {
+    const url = ownURL(field.getAttribute('data-centre-hx-get'), 'GET');
+    if (url?.searchParams.get('screen') !== address) return null;
+    const term = field.value.trim();
+    if (term) url.searchParams.set('search', term);
+    else url.searchParams.delete('search');
+    return url;
+  }
+
   function rememberRolePreferences(scope) {
     return new Set(Array.from(scope.querySelectorAll('details[data-role-preferences][open]'),
       (details) => details.dataset.rolePreferences));
@@ -508,19 +534,23 @@
       }
     }
 
-    async function openDocument(url, method = 'GET', data = null) {
+    async function openDocument(url, method = 'GET', data = null, search = false) {
       if (writing) return;
       request?.abort();
       const controller = new AbortController();
       request = controller;
       loading = true;
       writing = method === 'POST';
-      const reload = method === 'GET' ? () => openDocument(url, method, data) : null;
+      const reload = method === 'GET' ? () => openDocument(url, method, data, search) : null;
       show(writing ? 'Сохраняю…' : 'Открываю настройки…');
       try {
         const response = await centreFetch(url, { method, body: data, headers: screenHeaders(data, url), signal: controller.signal });
         const result = await response.text();
         if (controller !== request) return;
+        if (search && dirty()) {
+          show('Сохраните или отмените изменения перед поиском.');
+          return;
+        }
         const doc = new DOMParser().parseFromString(result, 'text/html');
         const fragment = doc.getElementById('screen');
         if (!fragment || !settingsAddress(fragment.dataset.screen)) throw new Error('Раздел настроек недоступен.');
@@ -531,10 +561,7 @@
         const changedAddress = address !== fragment.dataset.screen;
         address = fragment.dataset.screen;
         highlight = fragment.dataset.highlight || '';
-        if (address === 'settings:models~list') {
-          const searchBox = doc.querySelector('#panel .panel-search');
-          if (searchBox) fragment.querySelector('.filters-bar')?.prepend(searchBox);
-        }
+        moveSettingsSearch(doc, fragment);
         fragment.removeAttribute('id');
         fragment.removeAttribute('data-highlight');
         fragment.classList.add('desk-settings-document');
@@ -770,13 +797,18 @@
       if (!body.contains(field)) return;
       updateSaveBar();
       if (field.matches('.filters-bar .panel-search input') && !writing) {
-        const url = ownURL(field.getAttribute('data-centre-hx-get'), 'GET');
-        if (!url || url.searchParams.get('screen') !== address) return;
-        url.searchParams.set('search', field.value.trim());
-        request?.abort();
         clearTimeout(screenSearchTimer);
+        const url = settingsSearchURL(field, address);
+        if (!url) return;
+        if (dirty()) {
+          show('Сохраните или отмените изменения перед поиском.');
+          return;
+        }
+        request?.abort();
         screenSearchTimer = setTimeout(() => {
-          if (body.contains(field)) openDocument(url);
+          if (!body.contains(field)) return;
+          if (dirty()) show('Сохраните или отмените изменения перед поиском.');
+          else openDocument(url, 'GET', null, true);
         }, 350);
         return;
       }

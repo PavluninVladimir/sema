@@ -149,7 +149,7 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 			// после выбора закрыта, и у скрытого узла innerText пуст
 			var text string
 			if err := chromedp.Run(ctx, chromedp.Evaluate(
-				`(() => { const р = document.evaluate(`+jsString(where)+`, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue; return р ? (r => r.textContent)(р) : ''; })()`, &text)); err != nil || !strings.Contains(text, name) {
+				`(() => { const р = document.evaluate(`+jsString(where)+`, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue; return р ? р.getAttribute('aria-label') || р.textContent : ''; })()`, &text)); err != nil || !strings.Contains(text, name) {
 				t.Errorf("%s · %s: выбранным помечен %q, а нажимали %q", окно, что, strings.TrimSpace(text), name)
 			}
 		}
@@ -169,11 +169,11 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 	// ---- основные пункты меню ----
 	пункты := []struct{ экран, имя string }{
 		{"notifications", "Уведомления"}, {"ask", "Чаты"}, {"files", "Файлы"}, {"tasks", "Задачи"}, {"calendar", "Календарь"},
-		{"scripts", "Скрипты"}, {"modules", "Модули"}, {"memory", "Память"}, {"health", "Здоровье"},
-		// у «Почты» с одним ящиком своей строки нет (она была бы двойником
-		// ящика): почта открывается самим ящиком
-		{"settings", "Настройки"}, {"inbox@проба", "Почта"},
+		{"scripts", "Скрипты"}, {"modules", "Модули"}, {wikiScreen, "Вики"}, {"health", "Здоровье"},
+		{"settings", "Настройки"}, {"inbox", "Почта"},
 	}
+	const выбранныйРаздел = `//*[@id='menu']//*[@data-desk-root and @aria-current='page']`
+	разделРейки := func(screen string) string { return `//*[@id='menu']//*[@data-desk-root='` + screen + `']` }
 	открытьМеню := func() {
 		t.Helper()
 		const открыто = `document.getElementById('menu').classList.contains('open-sheet')`
@@ -192,22 +192,23 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 		}
 	}
 	for _, п := range пункты {
-		if телефон {
-			var вПолосе bool
-			адрес := п.экран
-			if strings.HasPrefix(адрес, "inbox@") {
-				адрес = "inbox"
+		if !телефон {
+			if шаг("рейка → "+п.имя, разделРейки(п.экран), п.экран, выбранныйРаздел, п.имя) && п.экран == wikiScreen {
+				шаг("Вики → Память", `//*[@id='panel']//button[@hx-get='/ui?screen=memory']`, "memory",
+					`//*[@id='panel']//*[@aria-current='page']`, "Память")
 			}
-			selector := `#tabbar button[hx-get="/ui?screen=` + адрес + `"]`
-			if err := chromedp.Run(ctx, chromedp.Evaluate(`!!document.querySelector(`+jsString(selector)+`)`, &вПолосе)); err != nil {
-				t.Fatal(err)
-			}
-			if вПолосе {
-				шаг("нижняя полоса → "+п.имя, `//*[@id='tabbar']//button[@hx-get='/ui?screen=`+адрес+`']`, адрес, "", "")
-				continue
-			}
-			открытьМеню()
+			continue
 		}
+		var вПолосе bool
+		selector := `#tabbar button[hx-get="/ui?screen=` + п.экран + `"]`
+		if err := chromedp.Run(ctx, chromedp.Evaluate(`!!document.querySelector(`+jsString(selector)+`)`, &вПолосе)); err != nil {
+			t.Fatal(err)
+		}
+		if вПолосе {
+			шаг("нижняя полоса → "+п.имя, `//*[@id='tabbar']//button[@hx-get='/ui?screen=`+п.экран+`']`, п.экран, "", "")
+			continue
+		}
+		открытьМеню()
 		// пункт может лежать в свёрнутой группе («Настройки» — узел с
 		// детьми): раскрываем её нажатием на заголовок группы, как человек
 		var вГруппе bool
@@ -222,15 +223,24 @@ func traverseScreens(t *testing.T, srv *httptest.Server, ш, в int64, теле�
 		}
 		// именно пункт списка: в шапке меню есть шестерёнка с тем же
 		// адресом, на десктопе она скрыта, и нажатие в неё ждало бы вечно
-		шаг("меню → "+п.имя, `//*[@id='menu']//*[contains(@class,'item') and @hx-get='/ui?screen=`+п.экран+`']`, п.экран,
-			`//*[@id='menu']//*[contains(@class,'item') and contains(@class,'selected')]`, "")
+		if шаг("меню → "+п.имя, `//*[@id='menu']//*[contains(@class,'item') and @hx-get='/ui?screen=`+п.экран+`']`, п.экран,
+			`//*[@id='menu']//*[contains(@class,'item') and contains(@class,'selected')]`, "") && п.экран == wikiScreen {
+			if err := нажать(`//*[@id='screen']//button[@data-panel='panel']`); err != nil {
+				t.Errorf("Вики: открыть список: %v", err)
+			} else {
+				шаг("Вики → Память", `//*[@id='panel']//button[@hx-get='/ui?screen=memory']`, "memory",
+					`//*[@id='panel']//*[@aria-current='page']`, "Память")
+			}
+		}
 	}
 
 	// Все группы и их разделы доступны из общего каркаса.
+	настройки := разделРейки(settingsRoot)
 	if телефон {
 		открытьМеню()
+		настройки = `//*[@id='menu']//*[contains(@class,'item') and @hx-get='/ui?screen=settings']`
 	}
-	if !шаг("меню → Настройки", `//*[@id='menu']//*[contains(@class,'item') and @hx-get='/ui?screen=settings']`, settingsRoot, "", "") {
+	if !шаг("меню → Настройки", настройки, settingsRoot, "", "") {
 		return меры
 	}
 	for _, group := range settingsGroups {

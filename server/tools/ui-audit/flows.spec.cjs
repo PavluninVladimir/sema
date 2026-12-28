@@ -7,7 +7,10 @@ const {promisify} = require('node:util');
 const {expect, test} = require('@playwright/test');
 
 const screen = page => page.locator('#screen');
+const {pages} = require('./screens.json');
 const savebar = page => page.locator('#save-bar [data-save="save"]');
+const classifierSettings = page => screen(page).getByRole('row').filter({hasText: 'Классификатор писем'})
+  .getByRole('button', {name: 'Настроить классификатор писем', exact: true});
 
 async function open(page, address) {
   await page.goto('/#screen=' + encodeURIComponent(address));
@@ -16,8 +19,7 @@ async function open(page, address) {
 
 test('из роли выбираются и сохраняются две модели', async ({page}) => {
   await open(page, 'settings:models');
-  const classifier = page.locator('tr').filter({hasText: 'Классификатор писем'});
-  await classifier.getByRole('button', {name: 'Выбрать модель'}).click();
+  await classifierSettings(page).click();
   await expect(screen(page)).toHaveAttribute('data-screen', 'settings:models~classifier');
   const reserve = page.locator('[data-form="mail-classifier-model"] select[name="value"]');
   const jev = page.locator('[data-form="jev-mail-policy"] select[name="model"]');
@@ -33,8 +35,8 @@ test('из роли выбираются и сохраняются две мод
 });
 
 test('без адресата форма письма показывает ошибку и позволяет сохранить черновик', async ({page}) => {
-  await page.goto('/#screen=inbox');
-  await page.getByText('Написать', {exact: true}).first().click();
+  await open(page, 'inbox');
+  await page.getByRole('button', {name: 'Написать', exact: true}).click();
   await expect(screen(page)).toHaveAttribute('data-screen', 'mail-client:new');
   const form = page.locator('form[data-mail-compose]');
   await form.locator('[name=subject]').fill('Черновик Playwright');
@@ -60,19 +62,23 @@ test('без адресата форма письма показывает ош�
 test('календарь проверяет обязательное поле, сохраняет и редактирует событие', async ({page}) => {
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   await open(page, 'calendar:new~' + tomorrow);
-  const form = page.locator('form').filter({has: page.locator('button[value^="calendar_save|"]')});
-  const save = form.locator('button[value^=calendar_save]');
+  const editor = screen(page).locator('.calendar-parity.cp-ready');
+  const form = editor.locator('form.cp-form');
+  const save = form.getByRole('button', {name: 'Сохранить', exact: true});
   await save.click();
-  await expect(form.locator('[role=alert]')).toBeVisible();
+  const validation = editor.locator('.cp-status.cp-error[role=status]');
+  await expect(validation).toBeVisible();
+  await expect(validation).toContainText('заполните название');
+  await expect(screen(page)).toHaveAttribute('data-screen', 'calendar:new~' + tomorrow);
   await form.locator('[name=title]').fill('Планёрка Playwright');
   await form.locator('[name=place]').fill('Кабинет');
   await save.click();
   await expect(screen(page)).toHaveAttribute('data-screen', /^calendar:event~/);
   await form.locator('[name=title]').fill('Планёрка команды Playwright');
   await save.click();
-  await expect(screen(page).locator('h1')).toHaveText('Планёрка команды Playwright');
+  await expect(editor.getByRole('heading', {name: 'Планёрка команды Playwright', exact: true})).toBeVisible();
   await open(page, 'calendar:month~' + tomorrow);
-  await expect(page.locator('#feed').getByText('Планёрка команды Playwright', {exact: false}).first()).toBeVisible();
+  await expect(editor.locator('.cp-month').getByRole('link', {name: 'Планёрка команды Playwright', exact: true})).toBeVisible();
 });
 
 test('обход пишет фактический переход, задержку и действия формы', async ({baseURL}, testInfo) => {
@@ -96,8 +102,7 @@ test('обход пишет фактический переход, задерж�
 test('на узком экране обе модели доступны из таблицы ролей', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await open(page, 'settings:models');
-  await page.locator('tr').filter({hasText: 'Классификатор писем'})
-    .getByRole('button', {name: 'Выбрать модель'}).click();
+  await classifierSettings(page).click();
   await expect(screen(page)).toHaveAttribute('data-screen', 'settings:models~classifier');
   await expect(page.locator('[data-form="mail-classifier-model"] select[name="value"]')).toBeVisible();
   await expect(page.locator('[data-form="jev-mail-policy"] select[name="model"]')).toBeVisible();
@@ -132,7 +137,7 @@ test('удаление OpenRouter закрывает ценовое уведом
 test('решение в колокольчике, серверы у модуля, сертификат в безопасности', async ({page}) => {
   await open(page, 'settings:overview');
   await expect(page.getByText('Ждут решения', {exact: true})).toHaveCount(0);
-  await page.getByRole('button', {name: /^Уведомления(?: \d+)?$/}).first().click({timeout: 5000});
+  await page.locator('.desk-rail').getByRole('link', {name: /^Уведомления(?: · \d+)?$/}).click({timeout: 5000});
   await expect(screen(page)).toHaveAttribute('data-screen', 'notifications');
   await expect(page.getByText('Роль «Арбитр»: модель не отвечает', {exact: true})).toBeVisible();
 
@@ -145,7 +150,8 @@ test('решение в колокольчике, серверы у модуля
   await expect(screen(page)).toHaveAttribute('data-screen', 'settings:agent-ca');
   await expect(page.getByRole('heading', {name: 'Удостоверяющий центр Сёмы'})).toBeVisible();
 
-  await open(page, 'modules@servery');
+  const servers = pages.find(entry => entry.title === 'Серверы под присмотром');
+  await open(page, servers.screen);
   await page.getByText('Настройки серверов', {exact: true}).click({timeout: 5000});
   await expect(screen(page)).toHaveAttribute('data-screen', 'settings:servers');
   await expect(page.getByRole('navigation', {name: 'Группы настроек'})).toHaveCount(0);

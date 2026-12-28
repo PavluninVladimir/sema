@@ -2,6 +2,7 @@ package web
 
 const deskShellTemplate = `
 {{define "desk-navigation"}}
+{{with deskNav .}}
 <div class="desk-navigation">
   <nav class="desk-rail" aria-label="Основные разделы Сёмы">
     {{if .Settings}}<button type="button" class="desk-rail-button desk-space" data-desk-space data-centre-owner="{{.Owner}}"{{if .Agenda}} data-centre-has-agenda{{end}}
@@ -28,20 +29,33 @@ const deskShellTemplate = `
     </div>
   </nav>
   {{if or .Context .Add}}
-  <nav id="desk-context" class="desk-context" aria-label="{{.Title}}" data-desk-collapsible>
+  {{$mail := or (eq $.PanelKind "mail") (deskAddress $.Addr "mail-client:folders") (deskAddress $.Addr "mail-client:folder") (deskAddress $.Addr "mail-client:letter") (deskAddress $.Addr "mail-client:drafts") (deskAddress $.Addr "mail-client:sent")}}
+  <nav id="desk-context" class="desk-context{{if $mail}} desk-mail-context{{end}}" aria-label="{{.Title}}" data-desk-collapsible>
     <div class="desk-context-header">
+      {{if $mail}}<span class="desk-mail-context-icon" aria-hidden="true">С</span>{{end}}
       <span title="{{.Title}}">{{.Title}}</span>
-      {{with .Add}}<button type="button" class="desk-rail-button" title="{{.Name}}" aria-label="{{.Name}}" {{attrs .}}>
+      {{if $mail}}<button type="button" class="desk-mail-context-chevron action" data-mail-folders
+        aria-controls="desk-mail-folders" aria-expanded="true" aria-label="Свернуть ящики" title="Свернуть ящики">⌄</button>{{end}}
+      {{if not $mail}}{{with .Add}}<button type="button" class="desk-rail-button" title="{{.Name}}" aria-label="{{.Name}}" {{attrs .}}>
         {{icon "desk-plus" "desk-rail-icon"}}
-      </button>{{end}}
+      </button>{{end}}{{end}}
     </div>
-    <div class="desk-context-scroll">{{range .Context}}{{template "desk-context-item" .}}{{end}}</div>
+    {{if $mail}}
+      {{$compose := .Add}}
+      {{$custom := false}}
+      {{range $.Buttons}}{{if and (eq .Action "$goto") (deskAddress .Target "mail-client:new")}}
+        <div class="desk-mail-context-compose">{{template "mail-compose-launch" .}}</div>{{$custom = true}}
+      {{end}}{{end}}
+      {{if not $custom}}{{with $compose}}<div class="desk-mail-context-compose">{{template "mail-compose-launch" .}}</div>{{end}}{{end}}
+    {{end}}
+    <div class="desk-context-scroll"{{if $mail}} id="desk-mail-folders"{{end}}>{{range .Context}}{{template "desk-context-item" .}}{{end}}</div>
     {{if .Footer}}<div class="desk-context-footer">
       {{range .Footer}}<span>{{.Text}}</span>{{if .Fraction}}<progress value="{{.Fraction}}" max="1" aria-label="{{.Text}}"></progress>{{end}}{{end}}
     </div>{{end}}
   </nav>
   {{end}}
 </div>
+{{end}}
 {{end}}
 
 {{define "desk-rail-link"}}
@@ -63,11 +77,15 @@ const deskShellTemplate = `
       <div class="desk-context-subtree">{{range .Children}}{{template "desk-context-item" .}}{{end}}</div>
     </details>
   {{else}}
+    {{if eq .Addr "mail-client:drafts"}}<div class="desk-mail-local-label">На компьютере</div>{{end}}
     <a class="desk-context-link{{if .Selected}} selected{{end}}" href="#screen={{.Addr}}"
        {{if .Selected}}aria-current="page"{{end}} title="{{.Name}}"
        hx-get="/ui?screen={{.Addr | urlquery}}" hx-target="#window" hx-swap="innerHTML">
-       {{if hasIcon .Icon}}{{icon .Icon "desk-context-icon"}}{{end}}
-       <span>{{.Name}}</span>{{if .Count}}<span class="desk-context-count">{{.Count}}</span>{{end}}
+       {{if eq .Addr "mail-client:folders"}}{{icon "desk-folder" "desk-context-icon"}}
+       {{else if eq .Addr "mail-client:drafts"}}{{icon "desk-file" "desk-context-icon"}}
+       {{else if eq .Addr "mail-client:sent"}}{{icon "desk-send" "desk-context-icon"}}
+       {{else if hasIcon .Icon}}{{icon .Icon "desk-context-icon"}}{{end}}
+       <span>{{if eq .Addr "mail-client:folders"}}Все папки{{else}}{{.Name}}{{end}}</span>{{if .Count}}<span class="desk-context-count">{{.Count}}</span>{{end}}
     </a>
   {{end}}
 {{end}}

@@ -104,7 +104,16 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 		// столько, сколько закрытых на самом деле
 		chip(notifyScreen+"@done", "История", closedCount()),
 	}
-	if doc.desk {
+	// При одинаковом составе открытых записей оставляем тот же короткий
+	// набор вкладок. Если в вебе есть другие источники, они остаются доступны.
+	requestsOnly := doc.desk
+	if !doc.desk && doc.pwaLive && (filter == "" || filter == "done") &&
+		len(openList) < 300 && counts["all"] == counts["requests"]+counts["modules"] && len(visible) == len(openList) {
+		// Вкладка «Серверы» хранит и последнюю закрытую сводку.
+		hasReports, err := st.HasServerNotifications()
+		requestsOnly = err == nil && !hasReports
+	}
+	if requestsOnly {
 		doc.Tabs = []Filter{chip(notifyScreen, "Запросы", counts["all"]), doc.Tabs[4]}
 	}
 	doc.ActiveTab = notifyScreen
@@ -224,7 +233,8 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 	if undo := s.notifyUndoRows(doc.desk); len(undo) > 0 && filter == "" {
 		add(Component{Type: "section", ID: "notify-undo", Style: "undo", Children: undo})
 	}
-	if doc.desk && len(собрано) == 0 {
+	if requestsOnly && len(собрано) == 0 {
+		doc.Subheading = ""
 		add(emptyState("Новых запросов нет", "", "checkmark.circle"))
 	} else if len(собрано) == 0 {
 		add(emptyState("Ничего не ждёт вашего решения",
@@ -247,11 +257,13 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 				Children: children})
 		}
 	}
-	if doc.desk {
-		if len(openList) >= max(limit, 300) {
+	if requestsOnly {
+		if doc.desk && len(openList) >= max(limit, 300) {
 			add(Component{Type: "button", Actions: []Action{{Action: "$more", Label: "Показать ещё"}}})
 		}
-		if doc.deskLive {
+		if doc.pwaLive && filter == "" {
+			add(pushOffer())
+		} else if doc.deskLive {
 			add(Component{Type: "row", Layout: "wide", ID: "desk-alerts", Subtitle: "Уведомления на этом компьютере", Caption: "О новых запросах, пока Сёма запущен.", Actions: []Action{{Action: "$desk_alerts", Label: "Включить", Style: "primary"}}})
 		}
 		return nil

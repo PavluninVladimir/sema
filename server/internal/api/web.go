@@ -188,7 +188,8 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	if !s.allowAction(w, r, req) {
 		return
 	}
-	if req.Action == "desk_wiki_save" || req.Action == "personal_project" {
+	if req.Action == "desk_wiki_save" || req.Action == "personal_project" ||
+		req.Action == "refresh" && req.Screen == deskFoldersPage {
 		if !s.pwaOwner(w, r) {
 			return
 		}
@@ -249,7 +250,7 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	if !s.allowScreen(w, r, redirect) {
 		return
 	}
-	filter, search, limit := keepListContext(r, redirect, req.Screen, req.Filter, search)
+	filter, search, limit := keepListContext(r, redirect, req, search)
 	doc, err := s.buildScreenForPhone(redirect, filter, search, limit, phoneUA(r), false, s.webViewerOpts(r)...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -268,14 +269,13 @@ const (
 	limitHeader  = "X-Sema-Limit"
 )
 
-// keepListContext — после действия на том же экране настроек список остаётся
-// таким, каким человек его видел: тот же отбор, тот же поиск, та же порция.
-// Иначе нашёл чат поиском, нажал клетку в матрице прав — и поиск пропал, а
-// список вернулся к первой порции: нужной строки на экране уже нет. Только для
-// настроек: на остальных экранах действие по-прежнему перечитывает экран с нуля.
+// keepListContext сохраняет отбор, поиск и порцию после действия в настройках
+// и после обновления входящих.
 // Если действие увело на другой экран, чужой отбор ему не годится.
-func keepListContext(r *http.Request, redirect, current, filter, search string) (string, string, int) {
-	if redirect != current || !strings.HasPrefix(redirect, "settings:") {
+func keepListContext(r *http.Request, redirect string, req actionRequest, search string) (string, string, int) {
+	filter := req.Filter
+	refreshInbox := req.Action == "refresh" && (redirect == "inbox" || strings.HasPrefix(redirect, "inbox@") || strings.HasPrefix(redirect, deskLetters))
+	if redirect != req.Screen || !(strings.HasPrefix(redirect, "settings:") || refreshInbox) {
 		return filter, search, 0
 	}
 	decode := func(name string) string {
@@ -323,7 +323,7 @@ func replyJSON(w http.ResponseWriter, err error) {
 // webError — отказ показывается на том же экране плашкой, а не белой
 // страницей с текстом ошибки.
 func (s *Server) webError(w http.ResponseWriter, r *http.Request, req actionRequest, err error) {
-	filter, search, limit := keepListContext(r, req.Screen, req.Screen, req.Filter, "")
+	filter, search, limit := keepListContext(r, req.Screen, req, "")
 	doc, berr := s.buildScreenForPhone(req.Screen, filter, search, limit, phoneUA(r), false, s.webViewerOpts(r)...)
 	if berr != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

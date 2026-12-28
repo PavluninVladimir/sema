@@ -9,9 +9,12 @@
   const expanded = new Set();
   let sender = null;
   let lastContent = null, memoryOrigin = null;
+  let mailWorkspace = null, mailReturn = null;
+  let mailFoldersHidden = false;
   try {
     const saved = Number(localStorage.getItem(key));
     if (saved >= 248 && saved <= 620) chosen = saved;
+    mailFoldersHidden = localStorage.getItem('sema.desk.mail.folders') === 'closed';
   } catch {}
   const panes = new ResizeObserver(measure);
   const clamp = (x, max) => Math.round(Math.max(248, Math.min(max, x)));
@@ -28,6 +31,7 @@
     split.setAttribute('aria-valuenow', String(width));
     split.setAttribute('aria-valuemax', String(Math.max(248, max)));
     list.setAttribute('aria-label', list.querySelector('.panel-header .title')?.textContent || 'Почта');
+    positionMailDay();
   }
   function setWidth(width, save) {
     if (!bound) return;
@@ -261,8 +265,230 @@
       }
     }
   }
+  const mailDate = new Intl.DateTimeFormat('ru-RU', {day: 'numeric', month: 'long'});
+  const mailDateID = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map(value => String(value).padStart(2, '0')).join('-');
+  const mailTaskTarget = /^tasks:personal~(?:new|edit:[A-Za-z0-9_-]+)$/;
+  const mailCalendarTarget = /^calendar:(?:new~\d{4}-\d{2}-\d{2}|event~[^\s#?&/]+)$/;
+  function mailDayLinks(doc, tab, day) {
+    const components = Array.isArray(doc?.components) ? doc.components : [];
+    const calendar = tab === 'calendar';
+    const allowed = calendar ? mailCalendarTarget : mailTaskTarget;
+    const link = (entry, title, caption = '') => {
+      const target = Array.isArray(entry?.actions) && entry.actions.find(action =>
+        action?.action === '$goto' && typeof action.target === 'string' && allowed.test(action.target))?.target;
+      return target && typeof title === 'string' && title ? {target, title, caption} : null;
+    };
+    const agenda = calendar && components.find(entry => entry?.style === 'calendar-agenda');
+    const groups = calendar
+      ? (Array.isArray(agenda?.children) ? agenda.children : []).filter(entry => entry?.id === day)
+      : components.filter(entry => entry?.type === 'section');
+    const rows = groups.map(group => ({
+      title: calendar ? '' : group.title,
+      rows: (Array.isArray(group.children) ? group.children : []).map(row => link(row, calendar ? row?.title : row?.subtitle, calendar ? row?.text : row?.caption)).filter(Boolean),
+    })).filter(group => group.rows.length);
+    const actions = (Array.isArray(doc?.toolbarActions) ? doc.toolbarActions : []).filter(action =>
+      action?.target === (calendar ? 'calendar:new~' + day : 'tasks:personal~new'));
+    return {rows, create: link({actions}, calendar ? 'Создать событие' : 'Добавить задачу')};
+  }
+  function mailContextLink({target, title, caption}, className) {
+    const anchor = document.createElement('a');
+    anchor.className = className;
+    anchor.href = '#screen=' + encodeURIComponent(target);
+    anchor.setAttribute('data-mail-context-link', '');
+    anchor.textContent = title;
+    if (typeof caption === 'string' && caption) {
+      const meta = document.createElement('small');
+      meta.textContent = caption;
+      anchor.append(meta);
+    }
+    return anchor;
+  }
+  function positionMailDay() {
+    if (mailWorkspace?.kind !== 'day') return;
+    const {screen} = mailWorkspace;
+    const header = screen.querySelector('.header');
+    screen.style.setProperty('--mail-day-top', (header.offsetTop + header.offsetHeight) + 'px');
+    screen.toggleAttribute('data-mail-day-docked', desktop.matches && screen.clientWidth >= 646);
+  }
+  async function loadMailDay(state) {
+    state.pending?.abort();
+    const request = new AbortController();
+    state.pending = request;
+    const {screen, tab, day} = state;
+    const items = screen.querySelector('[data-mail-day-content]');
+    const dates = screen.querySelector('[data-mail-dates]');
+    dates.hidden = tab !== 'calendar';
+    dates.querySelector('[data-mail-day-today]').textContent = mailDate.format(day);
+    for (const button of screen.querySelectorAll('[data-mail-day-tab]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.mailDayTab === tab));
+    }
+    items.textContent = 'Загрузка…';
+    items.setAttribute('aria-busy', 'true');
+    const calendar = tab === 'calendar';
+    const dayID = mailDateID(day);
+    const path = calendar ? '/api/pwa/calendar?screen=calendar%3Aagenda~' + dayID : '/api/ui?screen=tasks%3Apersonal';
+    const current = () => mailWorkspace === state && state.pending === request && state.kind === 'day' && screen.isConnected;
+    try {
+      const headers = calendar ? {'X-Sema-TZ': Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'} : {};
+      const response = await fetch(path, {credentials: 'same-origin', cache: 'no-store', headers, signal: request.signal});
+      if (!current()) return;
+      if (!response.ok) {
+        items.textContent = response.status === 401 || response.status === 403 ? 'Нет доступа' : 'Не удалось загрузить. Откройте панель снова.';
+        return;
+      }
+      const links = mailDayLinks(await response.json(), tab, dayID);
+      if (!current()) return;
+      items.replaceChildren();
+      if (links.create) items.append(mailContextLink(links.create, 'action'));
+      for (const group of links.rows) {
+        if (group.title) {
+          const heading = document.createElement('h3');
+          heading.textContent = group.title;
+          items.append(heading);
+        }
+        items.append(...group.rows.map(link => mailContextLink(link, 'mail-day-row')));
+      }
+      if (!links.rows.length) {
+        const empty = document.createElement('p');
+        empty.textContent = calendar ? 'Нет событий на этот день' : 'Нет открытых задач';
+        items.append(empty);
+      }
+    } catch {
+      if (current()) items.textContent = 'Не удалось загрузить. Откройте панель снова.';
+    } finally {
+      if (current()) items.removeAttribute('aria-busy');
+    }
+  }
+  function mailSection(state, kind, focus = false) {
+    if (!state) return;
+    state.pending?.abort();
+    state.pending = null;
+    const previous = state.kind;
+    state.kind = kind;
+    for (const button of state.screen.querySelectorAll('[data-mail-section]')) {
+      const name = button.dataset.mailSection;
+      const open = name === kind;
+      button.setAttribute('aria-expanded', String(open));
+      state.screen.querySelector('#mail-' + name).hidden = !open;
+      if (focus && previous === name && !open) button.focus({preventScroll: true});
+    }
+    if (kind === 'day') {
+      positionMailDay();
+      if (focus) state.screen.querySelector('[data-mail-day-close]').focus({preventScroll: true});
+      void loadMailDay(state);
+    } else state.screen.removeAttribute('data-mail-day-docked');
+  }
+  function syncMailWorkspace() {
+    const folders = document.getElementById('desk-mail-folders');
+    const toggle = document.querySelector('[data-mail-folders]');
+    if (folders && toggle) {
+      folders.hidden = mailFoldersHidden;
+      toggle.setAttribute('aria-expanded', String(!mailFoldersHidden));
+      const label = mailFoldersHidden ? 'Развернуть ящики' : 'Свернуть ящики';
+      toggle.setAttribute('aria-label', label);
+      toggle.title = label;
+    }
+    const screen = document.getElementById('screen');
+    const backAtMail = mailReturn?.opened && screen?.dataset.screen === mailReturn.address;
+    if (screen !== mailWorkspace?.screen) {
+      const previous = mailWorkspace;
+      const keep = backAtMail ? mailReturn.panel : previous;
+      previous?.pending?.abort();
+      mailWorkspace = screen?.querySelector('#mail-day')
+        ? {screen, kind: '', tab: keep?.tab || 'calendar', day: keep?.day || new Date(), pending: null}
+        : null;
+      if (mailWorkspace && keep?.kind === 'day') mailSection(mailWorkspace, 'day');
+    }
+    if (backAtMail) mailReturn = null;
+    if (!mailReturn || !screen) return;
+    const address = screen.dataset.screen || '';
+    if (address === mailReturn.address) return;
+    const related = address === mailReturn.target ||
+      (mailReturn.target === 'ask' && (address.startsWith('chat:') || screen.dataset.contentParity === 'chat')) ||
+      (mailReturn.target.startsWith('calendar:') && address.startsWith('calendar:')) ||
+      (mailReturn.target.startsWith('tasks:personal') && address.startsWith('tasks:personal'));
+    if (!related) { mailReturn = null; return; }
+    mailReturn.opened = true;
+    if (screen.querySelector('[data-mail-context-return]')) return;
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'action mail-context-return';
+    back.setAttribute('data-mail-context-return', '');
+    back.textContent = /mail-client:(received|letter)~/.test(mailReturn.address) ? '‹ К письму' : '‹ К почте';
+    screen.prepend(back);
+  }
+  function mailClick(event) {
+    if (event.target.closest('[data-mail-folders]')) {
+      mailFoldersHidden = !mailFoldersHidden;
+      try { localStorage.setItem('sema.desk.mail.folders', mailFoldersHidden ? 'closed' : 'open'); } catch {}
+      syncMailWorkspace();
+      return true;
+    }
+    const back = event.target.closest('[data-mail-context-return]');
+    if (back && mailReturn) {
+      const {address, search, filter, limit} = mailReturn;
+      const params = new URLSearchParams({screen: address});
+      if (search) params.set('search', search);
+      if (filter) params.set('filter', filter);
+      if (limit) params.set('limit', limit);
+      htmx.ajax('GET', '/ui?' + params, {source: back, target: '#window', swap: 'innerHTML'});
+      return true;
+    }
+    const state = mailWorkspace;
+    if (!state) return false;
+    const button = event.target.closest('[data-mail-section], [data-mail-day-close], [data-mail-day-tab], [data-mail-day-shift], [data-mail-day-today], [data-mail-context-link], [data-mail-search-focus]');
+    if (!button || !state.screen.contains(button)) return false;
+    const data = button.dataset;
+    if (data.mailSection) mailSection(state, state.kind === data.mailSection ? '' : data.mailSection, true);
+    else if (button.hasAttribute('data-mail-day-close')) mailSection(state, '', true);
+    else if (button.hasAttribute('data-mail-search-focus')) {
+      const list = document.querySelector('#panel.mail');
+      const input = list?.querySelector('#search');
+      if (input) {
+        if ((!desktop.matches || bound?.parent.classList.contains('mail-compact')) && typeof sema !== 'undefined') sema.panel('panel', true);
+        input.focus();
+      }
+    } else if (button.hasAttribute('data-mail-context-link')) {
+      if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+      const target = new URLSearchParams(button.hash.slice(1)).get('screen');
+      if (target !== 'ask' && !mailCalendarTarget.test(target || '') && !mailTaskTarget.test(target || '')) {
+        event.preventDefault();
+        return true;
+      }
+      const {screen} = state;
+      mailReturn = {target, address: screen.dataset.screen, filter: screen.dataset.filter,
+        limit: screen.dataset.limit, search: bound?.list.querySelector('#search')?.defaultValue || '',
+        panel: {kind: state.kind, tab: state.tab, day: state.day}};
+      event.preventDefault();
+      htmx.ajax('GET', '/ui?' + new URLSearchParams({screen: target}), {source: button, target: '#window', swap: 'innerHTML'});
+    } else {
+      if (data.mailDayTab) state.tab = data.mailDayTab;
+      else if (button.hasAttribute('data-mail-day-today')) state.day = new Date();
+      else {
+        const shifted = new Date(state.day);
+        shifted.setDate(shifted.getDate() + Number(data.mailDayShift));
+        state.day = shifted;
+      }
+      void loadMailDay(state);
+    }
+    return true;
+  }
+  function composeShortcut(event) {
+    if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      !['c', 'с'].includes(event.key.toLowerCase()) ||
+      event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [aria-modal="true"]') ||
+      document.querySelector('#desk-settings:not([hidden]), #window dialog[open], #window form[data-mail-compose]')) return;
+    if (!document.querySelector('#screen[data-mail-workspace]')) return;
+    const buttons = document.querySelectorAll('button[data-mail-compose-launch]');
+    const compose = [...buttons].find(button => !button.disabled && button.getClientRects().length);
+    if (!compose) return;
+    event.preventDefault();
+    compose.click();
+  }
   function attach() {
     syncMemoryReturn();
+    syncMailWorkspace();
     for (const viewport of document.querySelectorAll('.graph-viewport:not([data-positioned])')) {
       viewport.dataset.positioned = 'true';
       viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
@@ -355,6 +581,7 @@
   });
   document.body.addEventListener('htmx:after:swap', attach);
   document.addEventListener('click', event => {
+    if (mailClick(event)) return;
     const back = event.target.closest('[data-memory-return]');
     if (back) {
       if (!back.hidden && memoryOrigin && lastContent?.memory) {
@@ -382,6 +609,13 @@
     input.dispatchEvent(new Event('content-find', { bubbles: true }));
   });
   document.addEventListener('keydown', event => {
+    composeShortcut(event);
+    if (event.key === 'Escape' && !event.defaultPrevented && mailWorkspace?.kind &&
+      event.target.closest('.mail-assist, .mail-day, [data-mail-section]')) {
+      event.preventDefault();
+      mailSection(mailWorkspace, '', true);
+      return;
+    }
     if (event.isComposing || event.defaultPrevented || !['Enter', 'Escape'].includes(event.key)) return;
     if (event.key === 'Escape' && sender && sender.disclosure.contains(event.target)) {
       event.preventDefault();

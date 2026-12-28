@@ -121,8 +121,17 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 				Caption:  r.LastErr, Meta: "ответила запасная " + r.Spare})
 		}
 	}
-	if doc.desk {
+	if doc.desk || doc.pwaLive {
 		rows = s.deskAssignments(doc, rows, label, cards)
+		if doc.pwaLive {
+			for i := range rows {
+				for j, field := range []string{"основная модель", "запасная модель", "ожидание"} {
+					if sel := rows[i].Cells[j].Select; sel != nil {
+						sel.Label = rows[i].Subtitle + " — " + field
+					}
+				}
+			}
+		}
 		add(Component{Type: "table", ID: "roles-table", Columns: []string{"Роль", "Основная", "Запасная", "Ожидание", "Последний ответ"}, Children: rows})
 		if len(fails) > 0 {
 			add(Component{Type: "section", ID: "role-fails", Title: "Ошибки моделей", Children: fails})
@@ -132,26 +141,10 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 		}
 		return
 	}
-	var pwaSettings []Component
 	table := Component{Type: "table", ID: "roles-table",
 		Title:    "Кто отвечает, когда Сёме нужна модель · основная · запасная · сколько секунд ждём",
 		Columns:  []string{"Роль", "Основная", "Запасная", "Ждём", "Последний ответ"},
 		Children: rows}
-	if doc.pwaLive {
-		table.Title = ""
-		table.Columns[3] = "Ожидание"
-		for i := range rows {
-			if sel := rows[i].Cells[0].Select; sel != nil && sel.OptionsRef == "модели" {
-				sel.OptionsRef = "запасные"
-			}
-			for j, field := range []string{"основная модель", "запасная модель", "ожидание"} {
-				if sel := rows[i].Cells[j].Select; sel != nil {
-					sel.Label = rows[i].Subtitle + " — " + field
-				}
-			}
-		}
-		table.Children, pwaSettings = s.pwaRoleAssignments(rows, label, cards)
-	}
 	add(table)
 	add(courtNote(s))
 	if n := searchingCount(cards); n > 0 {
@@ -163,13 +156,7 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 		add(Component{Type: "section", ID: "role-fails", Title: "Последние отказы · показываем нарочно", Children: fails})
 	}
 
-	if doc.pwaLive {
-		for _, block := range pwaSettings {
-			add(block)
-		}
-	} else {
-		s.serviceRoles(add, label, doc.offline)
-	}
+	s.serviceRoles(add, label, doc.offline)
 	if doc.offline {
 		doc.partial = true // эмбеддер и распознавание — запомненным, а не спрошенным
 	}

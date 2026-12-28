@@ -70,12 +70,15 @@ func seedDeskMemoryGraph(t *testing.T, st *store.Store) []string {
 	return targets
 }
 
-func TestDeskVisualFixtureExport(t *testing.T) {
-	out := os.Getenv("SEMA_DESK_FIXTURE_OUT")
-	if out == "" {
-		t.Skip("set SEMA_DESK_FIXTURE_OUT to export synthetic pages")
-	}
-	s, st := testServer(t)
+type deskWorkspaceSeed struct {
+	zone                                       *time.Location
+	day, project                               string
+	chat                                       int64
+	memoryNodes, messageScreens, messageBodies []string
+}
+
+func seedDeskWorkspace(t *testing.T, st *store.Store) deskWorkspaceSeed {
+	t.Helper()
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -137,6 +140,25 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 	check(err)
 	a.Mode, a.Visibility, a.Tasks = store.ProfileNormal, "details", true
 	check(st.SaveAgendaSettings(a, revision))
+	return deskWorkspaceSeed{zone: zone, day: day, project: project, chat: chat,
+		memoryNodes: memoryNodes, messageScreens: messageScreens, messageBodies: messageBodies}
+}
+
+func TestDeskVisualFixtureExport(t *testing.T) {
+	out := os.Getenv("SEMA_DESK_FIXTURE_OUT")
+	if out == "" {
+		t.Skip("set SEMA_DESK_FIXTURE_OUT to export synthetic pages")
+	}
+	s, st := testServer(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed := seedDeskWorkspace(t, st)
+	zone, day, project, chat := seed.zone, seed.day, seed.project, seed.chat
+	memoryNodes, messageScreens, messageBodies := seed.memoryNodes, seed.messageScreens, seed.messageBodies
 	if os.Getenv("SEMA_DESK_FIXTURE_NATIVE") == "1" {
 		exportDeskSeed(t, st, filepath.Dir(out))
 	}

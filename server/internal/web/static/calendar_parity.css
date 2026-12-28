@@ -184,7 +184,10 @@
 #screen[data-personal-parity] .feed > section { margin-block: 12px; }
 @media (max-width: 800px) {
   #screen.calendar-enhanced > .header { display: flex; }
-  #screen.calendar-enhanced > .header :is(.heading,.controls,.tabs-bar) { display: none; }
+  #screen.calendar-enhanced > .header :is(.controls,.tabs-bar) { display: none; }
+  /* Заголовок содержит кнопку уведомлений и цель фокуса после перехода. */
+  #screen.calendar-enhanced > .header .heading { flex: 1; min-width: 0; }
+  #screen.calendar-enhanced > .header .heading > :not(.phone-bell,h1) { display: none; }
   .cp-planner { display: block; }
   .cp-planner-head { padding: 8px; }
   .cp-side { width: auto; border-inline-end: 0; border-block-end: 1px solid var(--cp-line); }
