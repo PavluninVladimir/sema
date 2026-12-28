@@ -20,9 +20,6 @@ func wikiScope(project string) string {
 }
 
 func (s *Server) wikiView(doc *Document, screen, query string) error {
-	if !doc.deskLive {
-		return errors.New("Вики доступна владельцу в приложении Desk.")
-	}
 	st := s.eng.Store()
 	projects, err := st.PersonalProjects()
 	if err != nil {
@@ -60,6 +57,11 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 		}
 		doc.ToolbarActions = []Action{{Action: "$goto", Target: wikiScreen + ":new" + scope, Label: "Новая страница", Style: "primary"}}
 		doc.Tabs = []Filter{{ID: back, Title: "Страницы"}, {ID: personalScreen + scope, Title: "Задачи"}}
+		for _, tab := range hubTabs(project) {
+			tab.ID += scope
+			doc.Tabs = append(doc.Tabs, tab)
+		}
+		doc.ToolbarActions = append(doc.ToolbarActions, calendarLink(hub+"templates"+scope, "Шаблоны"), workGo(hub+"import"+scope, "Импорт через MCP"))
 		doc.ActiveTab = back
 		pages, err := st.WikiPages(project, query)
 		if err != nil {
@@ -76,13 +78,34 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 		}
 		section := Component{Type: "section", Title: "Страницы · " + strconv.Itoa(len(pages))}
 		for _, p := range pages {
-			section.Children = append(section.Children, Component{Type: "row", Subtitle: p.Title, Caption: p.Body, Meta: names[p.Project] + " · " + time.Unix(p.Updated, 0).Format("02.01.2006 15:04"), Actions: []Action{calendarLink(wikiScreen+":view:"+p.ID+scope, "Открыть")}})
+			section.Children = append(section.Children, Component{Type: "row", Subtitle: pageLabel(p), Caption: p.Body, Meta: names[p.Project] + " · " + time.Unix(p.Updated, 0).Format("02.01.2006 15:04"), Actions: []Action{calendarLink(wikiScreen+":view:"+p.ID+scope, "Открыть")}})
 		}
 		doc.Components = append(doc.Components, section)
-	case part == "new" || strings.HasPrefix(part, "edit:") || strings.HasPrefix(part, "view:"):
+	case strings.HasPrefix(part, "new:") || part == "new" || strings.HasPrefix(part, "edit:") || strings.HasPrefix(part, "view:"):
 		p := store.WikiPage{ID: rand.Text(), Project: project}
 		doc.Heading = "Новая страница"
-		if part != "new" {
+		if strings.HasPrefix(part, "new:") {
+			kind, id, _ := strings.Cut(strings.TrimPrefix(part, "new:"), ":")
+			switch kind {
+			case "task":
+				t, e := st.PersonalTask(id)
+				if e != nil {
+					return e
+				}
+				p.Title = t.Title
+				p.Project = t.Project
+			case "child":
+				parent, e := st.WikiPage(id)
+				if e != nil {
+					return e
+				}
+				p.Parent = id
+				p.Project = parent.Project
+			case "template":
+				p.Title = id
+				p.Body = wikiTemplates[id]
+			}
+		} else if part != "new" {
 			_, id, _ := strings.Cut(part, ":")
 			p, err = st.WikiPage(id)
 			if err != nil || project != "" && p.Project != project {
@@ -96,7 +119,7 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 					body = "У страницы пока нет текста. Нажмите «Изменить», чтобы добавить его."
 				}
 				doc.Components = []Component{backCrumb(back, "К страницам", doc.Heading), {Type: "text", Style: "wiki-body", Text: body}}
-				return nil
+				return s.pageExtras(doc, p)
 			}
 			doc.Heading = "Изменить страницу"
 			back = wikiScreen + ":view:" + p.ID + scope
@@ -106,6 +129,19 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 			{Type: "picker", Name: "project", Label: "Где сохранить", Value: p.Project, Options: options, OptionLabels: labels},
 			{Type: "textarea", Name: "body", Label: "Содержание", Value: p.Body},
 		}, Submit: &Action{Action: "desk_wiki_save", Target: p.ID + "~" + strconv.FormatInt(p.Version, 10), Label: "Сохранить", Style: "primary"}}}
+		parents := pick("parent", "Родитель", p.Parent, "")
+		parents.OptionLabels = []string{"Без родителя"}
+		pages, e := st.WikiPages(p.Project, "")
+		if e != nil {
+			return e
+		}
+		for _, v := range pages {
+			if v.ID != p.ID && v.Project == p.Project {
+				parents.Options = append(parents.Options, v.ID)
+				parents.OptionLabels = append(parents.OptionLabels, v.Title)
+			}
+		}
+		doc.Components[1].Fields = append(doc.Components[1].Fields, parents, Field{Type: "toggle", Name: "favorite", Label: "В избранном", Value: strconv.FormatBool(p.Favorite)})
 	default:
 		return errors.New("Откройте Вики заново.")
 	}
@@ -113,7 +149,7 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 }
 
 func (s *Server) saveWiki(req actionRequest) (string, error) {
-	if req.Action != "desk_wiki_save" || !req.desk {
+	if req.Action != "desk_wiki_save" || (!req.desk && !req.owner) {
 		return "", errUnhandled
 	}
 	id, v, ok := strings.Cut(req.Target, "~")
@@ -122,7 +158,27 @@ func (s *Server) saveWiki(req actionRequest) (string, error) {
 		return "", store.ErrWikiConflict
 	}
 	p := store.WikiPage{ID: id, Version: version, Title: req.Params["title"], Body: req.Params["body"], Project: req.Params["project"]}
-	if err := s.eng.Store().SaveWikiPage(p); err != nil {
+	if version > 0 {
+		old, e := s.eng.Store().WikiPage(id)
+		if e != nil {
+			return "", e
+		}
+		p.Parent = old.Parent
+		p.Favorite = old.Favorite
+	}
+	if v, ok := req.Params["parent"]; ok {
+		p.Parent = v
+		p.Favorite = truthy(req.Params["favorite"])
+	}
+	base, _, _ := strings.Cut(req.Screen, "@")
+	task := ""
+	if version == 0 {
+		task, _ = strings.CutPrefix(base, wikiScreen+":new:task:")
+		if task == base {
+			task = ""
+		}
+	}
+	if err := s.eng.Store().SaveWikiLinked(p, task); err != nil {
 		return "", err
 	}
 	return wikiScreen + ":view:" + p.ID + wikiScope(p.Project), nil

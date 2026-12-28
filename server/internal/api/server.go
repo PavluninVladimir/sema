@@ -205,6 +205,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 func deskLayout(o *screenOptions) { o.desk = true }
 
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
+	if isPersonalScreen(r.URL.Query().Get("screen")) {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if !s.allowScreen(w, r, r.URL.Query().Get("screen")) {
 		return
 	}
@@ -258,6 +261,7 @@ type actionRequest struct {
 	// запроса, из тела они не читаются (JSON неэкспортируемое не видит):
 	// присланным клиентом адресом возврата OAuth воспользоваться нельзя.
 	origin    string // адрес Сёмы, с которого нажали: схема и хост
+	owner     bool
 	desk      bool   // нажали в Sema Desk: браузер вернётся во временную дверь
 	who       string // кто нажал (Identity.Who)
 	ctx       context.Context
@@ -320,7 +324,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	if err != nil && draftReply(w, err) {
 		return
 	}
-	if errors.Is(err, store.ErrExecutorRevision) {
+	if errors.Is(err, store.ErrExecutorRevision) || errors.Is(err, store.ErrPersonalTaskChanged) || errors.Is(err, store.ErrWikiConflict) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
@@ -341,6 +345,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// после действия сразу возвращаем обновлённый экран
+	if isPersonalScreen(redirect) {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if !s.allowScreen(w, r, redirect) {
 		return
 	}
@@ -377,8 +384,10 @@ var errUnhandled = errors.New("действие не из этой группы"
 func (s *Server) executeSigned(r *http.Request, req actionRequest) (string, error) {
 	st := s.eng.Store()
 	метка := st.LastChange()
-	req.origin, req.who = s.requestOrigin(r), s.auth.Identify(r).Who
-	req.desk = s.auth.Identify(r).Kind == "desk"
+	identity := s.auth.Identify(r)
+	req.origin, req.who = s.requestOrigin(r), identity.Who
+	req.desk = identity.Kind == "desk"
+	req.owner = req.desk || identity.Kind == "session" || identity.Kind == "local"
 	req.ctx = r.Context()
 	redirect, err := s.execute(req)
 	// счётчики меню устарели: действие могло поменять ящики, полосу
@@ -426,7 +435,7 @@ func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
 		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
-		s.developmentAction, s.deskSaveHours, s.deskRefresh, s.calendarActions, s.personalActions, s.saveWiki,
+		s.developmentAction, s.deskSaveHours, s.deskRefresh, s.calendarActions, s.knowledgeAction, s.personalActions, s.saveWiki,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
 		redirect, err := group(req)
@@ -709,6 +718,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			screenName, screen = target, target
 		}
 	}
+	if !viewer.desk && !viewer.guest && !snapshot && !viewer.prefetch {
+		doc.Screens = append(doc.Screens, Screen{ID: wikiScreen, Title: "Вики и проекты", Icon: "book-open", Tint: "blue"})
+	}
 	if viewer.desk {
 		doc.Screens = deskMenu(doc.Screens)
 		if doc.deskLive {
@@ -742,7 +754,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	chatBack, chatNeedsModel := "ask", false
 	independent := viewer.desk && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
 		isPersonalScreen(screenName) || deskMemoryScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
-	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) && !independent {
+	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) && !independent && !isPersonalScreen(screenName) {
 		local := false
 		if chatScreen && screenName != "ask" && !viewer.guest && !snapshot && !viewer.prefetch && chatsErr == nil {
 			chats := localSetupChats(allChats)
@@ -853,7 +865,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	case strings.HasPrefix(screenName, "module:"):
 		err = s.buildModuleScreen(doc, screenName)
 	case isPersonalScreen(screenName):
-		if viewer.guest || snapshot {
+		if viewer.guest || snapshot || viewer.prefetch {
 			return nil, fmt.Errorf("Этот раздел доступен только владельцу онлайн")
 		}
 		if strings.HasPrefix(screenName, wikiScreen) {

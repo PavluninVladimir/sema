@@ -271,6 +271,15 @@ func (f *Federation) Receive(ctx context.Context, agent string, p Packet) (Packe
 			if !changed(f.s.db.Exec("UPDATE federation_nodes SET remote_ok=1 WHERE id=? AND token=? AND revoked=0", peer.ID, m.Token)) {
 				return Packet{}, ErrFederation
 			}
+		case "work.read", "work.dates":
+			if !peer.Active() {
+				return Packet{}, ErrFederation
+			}
+			views, readErr := f.s.readWork(peer.ID, m.Operation == "work.dates")
+			if readErr != nil {
+				return Packet{}, ErrFederation
+			}
+			r.Result = encode(views)
 		case "ping":
 			if !peer.Active() {
 				return Packet{}, ErrFederation

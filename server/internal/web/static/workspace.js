@@ -27,6 +27,8 @@
     modelInfo.textContent = '';
     key = secret.value = query.value = '';
     member = null;
+    $('shared-work').hidden = true;
+    clearWork();
     profile.hidden = lookup.hidden = catalog.hidden = true;
     models.disabled = false;
     models.textContent = 'Показать модели';
@@ -136,6 +138,7 @@
           m.role !== member.role || m.expires !== member.expires) { reset(denied); return; }
       accept.hidden = true;
       $('profile').querySelector('h2').textContent = 'Подключено';
+      $('shared-work').hidden = false;
       lookup.hidden = catalog.hidden = false;
       info.textContent = 'Поиск ограничен правами этой учётной записи.';
       query.focus();
@@ -224,6 +227,33 @@
       }
     }, JSON.stringify({query: query.value.trim()}));
   });
+  let refreshWork;
+  function clearWork() {
+    clearTimeout(refreshWork);
+    $('work-results').replaceChildren();
+    $('work-items').disabled = $('work-dates').disabled = false;
+  }
+  function loadWork(dates) {
+    clearWork();
+    if (active || !member || lookup.hidden || document.hidden) return;
+    const button = $(dates ? 'work-dates' : 'work-items');
+    const path = encodeURIComponent(member.workspace) + '/work' + (dates ? '?dates=1' : '');
+    send(path, button, rows => {
+      if (document.hidden || !Array.isArray(rows)) return;
+      if (dates) rows.sort((a,b) => a.Due.localeCompare(b.Due));
+      for (const row of rows) {
+        const li = document.createElement('li');
+        li.textContent = [row.Title, row.Due, row.Status, row.Body].filter(Boolean).join(' · ');
+        $('work-results').append(li);
+      }
+      info.textContent = rows.length ? '' : 'Нет открытых материалов.';
+      if (rows.length) refreshWork = setTimeout(() => loadWork(dates), 15000);
+    });
+  }
+  $('work-items').addEventListener('click', () => loadWork(false));
+  $('work-dates').addEventListener('click', () => loadWork(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearWork(); });
+  addEventListener('offline', clearWork);
   $('exit').addEventListener('click', () => {
     reset('Вы вышли из пространства в этом окне.');
     secret.focus();

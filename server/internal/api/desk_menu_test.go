@@ -36,7 +36,7 @@ func TestDeskStableMailAndSeparateTasks(t *testing.T) {
 			t.Fatal(target, "navigation")
 		}
 		if isPersonalScreen(target) {
-			if doc.Active != wikiScreen || len(doc.Tabs) != 4 {
+			if doc.Active != wikiScreen || len(doc.Tabs) != 4+len(hubTabs("")) {
 				t.Fatal(target, doc.Active, doc.Tabs)
 			}
 			for _, tab := range doc.Tabs {
@@ -53,10 +53,18 @@ func TestDeskStableMailAndSeparateTasks(t *testing.T) {
 	if err != nil || ordinary.Heading != "Задачи" {
 		t.Fatal("web changed", err)
 	}
+	hasWiki := false
 	for _, sc := range ordinary.Screens {
+		if sc.ID == wikiScreen {
+			hasWiki = true
+			continue
+		}
 		if isPersonalScreen(sc.ID) || (sc.ID == "inbox" && sc.Add != nil) {
 			t.Fatal("desk menu in web")
 		}
+	}
+	if !hasWiki {
+		t.Fatal("Нет вики в веб-меню владельца")
 	}
 }
 

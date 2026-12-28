@@ -417,7 +417,7 @@ const markupTemplate = `
   {{if eq .Kind "черта"}}<hr class="divider">{{end}}
   {{/* «callout» — подсвеченное пояснение над настройками: жирное начало
        (Component.Title) и обычный текст следом */}}
-  {{if eq .Kind "текст"}}{{if eq .Style "callout"}}<div class="callout">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Text}}</div>{{else}}<div class="{{if eq .Style "secondary"}}caption{{else if eq .Style "day"}}feed-day{{else if eq .Style "error"}}error{{else}}paragraph{{end}}">{{.Text}}</div>{{end}}{{end}}
+  {{if eq .Kind "текст"}}{{if eq .Style "wiki-body"}}<div class="paragraph wiki-markdown">{{wikiMarkdown .Text}}</div>{{else if eq .Style "callout"}}<div class="callout">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Text}}</div>{{else}}<div class="{{if eq .Style "secondary"}}caption{{else if eq .Style "day"}}feed-day{{else if eq .Style "error"}}error{{else}}paragraph{{end}}">{{.Text}}</div>{{end}}{{end}}
 
   {{if eq .Kind "граф"}}
   {{template "graph" .Graph}}
@@ -636,7 +636,9 @@ const markupTemplate = `
   {{end}}
 
   {{if eq .Kind "раздел"}}
-  {{if or (eq .Style "calendar-week") (eq .Style "calendar-month")}}
+  {{if eq .Style "work-board"}}
+  <div class="work-board">{{range .Children}}<div data-work-column="{{.ID}}">{{template "block" .}}</div>{{end}}</div>
+  {{else if or (eq .Style "calendar-week") (eq .Style "calendar-month")}}
   <section class="calendar-grid {{.Style}}" aria-label="{{.Title}}">
     {{range .Columns}}<span class="calendar-heading">{{.}}</span>{{end}}
     {{range .Children}}
@@ -655,7 +657,7 @@ const markupTemplate = `
     {{end}}
   </section>
   {{else}}
-  <div class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}{{if eq .Style "undo"}} undo{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
+  <div {{if eq .Style "work-card"}}draggable="true" data-work-card {{end}}class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}{{if eq .Style "undo"}} undo{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
     {{if .Fragment}}
       {{/* содержимое приедет при раскрытии: тело пустое, поле поиска и
            кнопка «ещё» просят у сервера часть, а не весь экран */}}
@@ -677,7 +679,8 @@ const markupTemplate = `
     {{else if .Collapsed}}
       <details class="fold" {{if .Open}}open{{end}}{{if .ID}} id="fold-{{.ID}}"{{end}}>
         <summary class="section-heading"><span role="heading" aria-level="2">{{.Title}}</span></summary>
-        {{if .Children}}<div class="{{if eq .Style "thread"}}rail{{else}}section-card{{end}}">
+        {{if eq .Style "work-card"}}<div class="caption">{{.Caption}}</div>{{end}}
+      {{if .Children}}<div class="{{if eq .Style "thread"}}rail{{else}}section-card{{end}}">
           {{if .Buttons}}<div class="section-actions">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
           {{range .Children}}{{template "block" .}}{{end}}
         </div>{{end}}
@@ -689,6 +692,7 @@ const markupTemplate = `
         {{if .Buttons}}<div class="right-side">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
       </div>
       {{end}}
+      {{if eq .Style "work-card"}}<div class="caption">{{.Caption}}</div>{{end}}
       {{if .Children}}<div class="{{if eq .Style "thread"}}rail{{else}}section-card{{end}}">
         {{range .Children}}{{template "block" .}}{{end}}
       </div>{{end}}
@@ -1100,11 +1104,11 @@ const markupTemplate = `
       {{if eq .Kind "segments"}}
         {{$fieldName := .Name}}{{$val := .Value}}
         <div class="segments field-segments" role="radiogroup" aria-label="{{.Label}}">
-          {{$tones := .Tones}}
+          {{$tones := .Tones}}{{$labels := .OptionLabels}}
           {{$off := .Disabled}}
           {{range $i, $opt := .Options}}
           <label class="segment{{if eq $opt $val}} selected{{end}}{{with at $tones $i}} tone-{{.}}{{end}}{{if and (has $off $opt) (ne $opt $val)}} disabled{{end}}">
-            <input type="radio" name="{{$fieldName}}" value="{{$opt}}" {{if eq $opt $val}}checked{{end}}{{if and (has $off $opt) (ne $opt $val)}} disabled{{end}}>{{$opt}}
+            <input type="radio" name="{{$fieldName}}" value="{{$opt}}" {{if eq $opt $val}}checked{{end}}{{if and (has $off $opt) (ne $opt $val)}} disabled{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}
           </label>
           {{end}}
         </div>

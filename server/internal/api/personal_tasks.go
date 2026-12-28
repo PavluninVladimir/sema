@@ -50,23 +50,47 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 	if project != "" {
 		suffix = "@" + project
 	}
-	if part == "project" {
-		doc.Heading = "Новый проект"
-		parent, label := personalScreen, "Трекер"
-		if doc.deskLive {
-			parent, label = wikiScreen, "Вики"
-		}
-		doc.Components = []Component{backCrumb(parent, label, doc.Heading), {Type: "form", ID: "new-project",
-			Fields: []Field{{Type: "text", Name: "name", Label: "Название проекта"}},
-			Submit: &Action{Action: "personal_project", Target: rand.Text() + "~0", Label: "Создать проект", Style: "primary"}}}
-		return nil
+	if part == "project" || part == "manage" {
+		return projectForm(doc, projects, project)
 	}
-	if part == "new" || strings.HasPrefix(part, "edit:") {
-		task := store.PersonalTask{ID: rand.Text(), Project: project}
+	if strings.HasPrefix(part, "hub:") {
+		return s.knowledgePage(doc, strings.TrimPrefix(part, "hub:"), project, projects)
+	}
+	if strings.HasPrefix(part, "new:") || part == "new" || strings.HasPrefix(part, "edit:") {
+		task := store.PersonalTask{ID: rand.Text(), Project: project, Priority: 2}
 		doc.Heading = "Новая задача"
 		back := personalScreen
 		save := "Добавить"
-		if part != "new" {
+		if strings.HasPrefix(part, "new:") {
+			kind, value, _ := strings.Cut(strings.TrimPrefix(part, "new:"), ":")
+			switch kind {
+			case "parent":
+				parent, e := st.PersonalTask(value)
+				if e != nil || parent.Parent != "" {
+					return store.ErrPersonalTaskChanged
+				}
+				task.Parent = value
+				task.Project = parent.Project
+				task.Assignee = parent.Assignee
+				task.Due = parent.Due
+				doc.Heading = "Новая подзадача"
+			case "date":
+				task.Due = value
+			case "status":
+				task.Started = value == "working"
+				task.Done = value == "done"
+			case "page":
+				p, e := st.WikiPage(value)
+				if e != nil {
+					return e
+				}
+				task.Project = p.Project
+				task.Title = p.Title
+			case "template":
+				task.Details = "Цель\n\nРезультат\n"
+				task.Checks = []store.CheckItem{{Text: "Уточнить требования"}, {Text: "Проверить результат"}}
+			}
+		} else if part != "new" {
 			var err error
 			task, err = st.PersonalTask(strings.TrimPrefix(part, "edit:"))
 			if err != nil {
@@ -93,7 +117,8 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 			{Type: "segments", Name: "status", Label: "Статус", Value: status, Options: []string{"todo", "working", "done"}, OptionLabels: []string{"К выполнению", "В работе", "Готово"}},
 			{Type: "date", Name: "due", Label: "Срок", Value: task.Due, Hint: "Необязательно"},
 		}, Submit: &Action{Action: "personal_save", Target: personalTarget(task), Label: save, Style: "primary"}}}
-		return nil
+		return s.taskExtras(doc, task)
+
 	}
 	if part != "" && part != "done" && part != "working" {
 		return errors.New("Откройте список дел заново.")
@@ -108,6 +133,10 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		}
 		doc.Tabs = append([]Filter{{ID: wikiScreen, Title: "Страницы"}}, doc.Tabs...)
 	}
+	if !doc.deskLive {
+		doc.Tabs = append(doc.Tabs, Filter{ID: wikiScreen, Title: "Вики"})
+	}
+	doc.Tabs = append(doc.Tabs, hubTabs(project)...)
 	for i := range doc.Tabs {
 		doc.Tabs[i].ID += suffix
 	}
@@ -195,12 +224,16 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 	t := store.PersonalTask{ID: id}
 	st := s.eng.Store()
 	if req.Action == "personal_project" {
-		if version != 0 {
-			return "", store.ErrPersonalTaskChanged
-		}
+
 		parent := personalScreen
 		if req.desk {
 			parent = wikiScreen
+		}
+		if _, ok := req.Params["phase"]; ok {
+			return parent + "@" + id, st.SaveProject(store.PersonalProject{ID: id, Version: version, Name: req.Params["name"], Code: req.Params["code"], Owner: req.Params["owner"], Lead: req.Params["lead"], Goal: req.Params["goal"], Details: req.Params["details"], Deadline: req.Params["deadline"], Phase: req.Params["phase"], Members: req.Params["members"]})
+		}
+		if version != 0 {
+			return "", store.ErrPersonalTaskChanged
 		}
 		return parent + "@" + id, st.CreatePersonalProject(id, req.Params["name"])
 	}
@@ -225,6 +258,34 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 	case "personal_save":
 		t.Title, t.Due = req.Params["title"], req.Params["due"]
 		t.Project = req.Params["project"]
+		if v, ok := req.Params["reminder"]; ok {
+			t.Reminder = v
+			t.Zone = s.eng.Timezone()
+			if v == "" {
+				t.Zone = ""
+			}
+		}
+		if v, ok := req.Params["priority"]; ok {
+			t.Priority, _ = strconv.Atoi(v)
+		}
+		if v, ok := req.Params["details"]; ok {
+			t.Details = v
+		}
+		if v, ok := req.Params["assignee"]; ok {
+			t.Assignee = v
+		}
+		if v, ok := req.Params["checks"]; ok {
+			t.Checks = parseChecks(v)
+		}
+		if c := strings.TrimSpace(req.Params["comment"]); c != "" {
+			t.Comments += s.calendarTime().Format("02.01.2006 15:04") + " · Я · " + c + "\n"
+		}
+		if version == 0 {
+			base, _, _ := strings.Cut(req.Screen, "@")
+			if parent, ok := strings.CutPrefix(base, personalScreen+"~new:parent:"); ok {
+				t.Parent = parent
+			}
+		}
 		switch req.Params["status"] {
 		case "todo":
 			t.Started, t.Done = false, false
@@ -245,6 +306,18 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 		}
 	case "personal_finish", "personal_reopen":
 		t.Done = req.Action == "personal_finish"
+		if !t.Done {
+			t.Started = true
+		}
+	}
+	if version == 0 {
+		base, _, _ := strings.Cut(req.Screen, "@")
+		if page, ok := strings.CutPrefix(base, personalScreen+"~new:page:"); ok {
+			return wikiAddr(page), st.SaveTaskLinked(t, page)
+		}
+	}
+	if t.Parent != "" && version == 0 {
+		back = taskAddr(t.Parent)
 	}
 	return back, st.SavePersonalTask(t)
 }

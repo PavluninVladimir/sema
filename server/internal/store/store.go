@@ -441,6 +441,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 	if err := s.migrateWorkspace(); err != nil {
 		return err
 	}
+	if err := s.migrateKnowledge(); err != nil {
+		return err
+	}
 	// умолчания входа — после таблиц ключей и сессий: по ним и по письмам
 	// видно, свежая ли база (auth_defaults.go)
 	if wrote := s.settleAuthDefaults(); wrote[AuthLocalOpen.Key] == "true" || wrote[AuthLocalScope.Key] == ScopePrivate {

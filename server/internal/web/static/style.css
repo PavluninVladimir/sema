@@ -3597,3 +3597,10 @@ body.workspace-window { display: block; overflow: auto; height: 100%; background
 .workspace-window section { margin-block: 16px; }
 .workspace-window .action { margin-block: 8px; }
 .workspace-window .centre form { grid-template-columns: minmax(0, 1fr); }
+
+.work-board { display:grid; grid-template-columns:repeat(3,minmax(230px,1fr)); gap:12px; overflow-x:auto; }
+.work-board [data-work-column] { min-height:180px; }
+.work-board [data-work-card] { cursor:grab; overflow-wrap:anywhere; padding:10px; }
+.work-board .section-header { flex-wrap:wrap; }
+.wiki-markdown { overflow-wrap:anywhere; }
+.wiki-markdown pre { overflow:auto; }
