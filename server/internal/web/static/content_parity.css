@@ -527,3 +527,10 @@ textarea[data-mail-format-bound], .mail-formatted-body {
   textarea[data-mail-format-bound] { font-size: max(16px, var(--mail-format-size, 16px)); }
   .mail-format-preview summary { align-content: center; }
 }
+.mail-spam-review { margin: 0 12px 8px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.mail-spam-review > summary { align-content: center; padding: 6px 10px; min-height: 32px; cursor: pointer; }
+.mail-spam-review > .section { margin: 0; padding: 0 8px 8px; }
+.mail-spam-review > .section > .section-header > h2 { display: none; }
+.mail-spam-review :is(.section-header, .right-side, .row) { flex-wrap: wrap; }
+.mail-spam-review :is(.action, .caption, .title, .mail-source) { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .mail-spam-review > summary { min-height: 44px; } }

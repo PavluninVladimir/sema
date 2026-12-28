@@ -12,9 +12,13 @@ test('Проверка всех экранов на тестовом стенд�
   await fs.mkdir(out);
   const rows = [];
   const queue = catalog(source);
-  async function worker(queue) {
+  const isCalendar = item => /^calendar(?:$|:)/.test(item.screen);
+  async function worker(queue, calendarClock = false) {
     const context = await browser.newContext({baseURL, deviceScaleFactor:1, locale:'ru-RU',
       timezoneId:'Europe/Samara', colorScheme:'light', reducedMotion:'reduce', serviceWorkers:'block'});
+    // У календаря свои часы в seedCapture. Совпадает календарная дата,
+    // но таймеры, анимации и PerformanceObserver работают в реальном времени.
+    if (calendarClock) await context.clock.setFixedTime(new Date('2026-12-17T11:20:00+04:00'));
     await context.route('**/*', route => new URL(route.request().url()).origin === baseURL ?
       route.continue() : route.abort());
     if (lab) await context.addInitScript(() => {
@@ -78,6 +82,10 @@ test('Проверка всех экранов на тестовом стенд�
           await wizard.locator('#wz-setup-2.next').getByText('Модель',{exact:true}).waitFor();
         } else {
           await page.waitForFunction(s => document.querySelector('#screen')?.dataset.screen === s, expectedScreen);
+          if (isCalendar(item)) {
+            // Стабильная серверная заглушка ещё не подтверждает загрузку сетки или формы.
+            await page.locator('#screen.calendar-enhanced > .calendar-parity.cp-ready').waitFor();
+          }
           if (id === '069') {
             const guardrails = page.locator('#screen[data-screen="settings:memory~guardrails"]');
             await guardrails.getByRole('tab',{name:'Guardrails',exact:true,selected:true}).waitFor();
@@ -171,7 +179,14 @@ test('Проверка всех экранов на тестовом стенд�
     await context.close();
   }
   const {history, unread, beforeForumTasks, forum, normal, tasks} = captureGroups(queue);
-  const parallel = batch => Promise.all(Array.from({length:lab ? 1 : 3},()=>worker(batch)));
+  const parallel = async batch => {
+    if (lab) return worker(batch);
+    // Не переносим дату календаря в почту, чаты и прочие разделы.
+    const calendar = batch.filter(isCalendar);
+    if (calendar.length) await worker(calendar, true);
+    const rest = batch.filter(item => !isCalendar(item));
+    await Promise.all(Array.from({length:3},()=>worker(rest)));
+  };
   await worker(history);
   await parallel(unread);
   await worker(beforeForumTasks);

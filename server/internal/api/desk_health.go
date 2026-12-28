@@ -15,9 +15,10 @@ const deskHealthSettings = settingsSystem + "~monitor"
 const sampleSize = 1024
 
 type deskTimings struct {
-	mu     sync.Mutex
-	values [sampleSize]deskTiming
-	next   int
+	mu            sync.Mutex
+	values        [sampleSize]deskTiming
+	next          int
+	reportSamples func(since time.Time) []deskTiming
 }
 type deskTiming struct {
 	at      time.Time
@@ -91,8 +92,12 @@ func (d *deskTimings) summary(since time.Time) Component {
 	d.mu.Lock()
 	values := d.values
 	d.mu.Unlock()
+	samples := values[:]
+	if d.reportSamples != nil {
+		samples = d.reportSamples(since)
+	}
 	rows := map[string][]time.Duration{}
-	for _, v := range values {
+	for _, v := range samples {
 		if v.path != "" && !v.at.Before(since) {
 			rows[v.path] = append(rows[v.path], v.elapsed)
 		}

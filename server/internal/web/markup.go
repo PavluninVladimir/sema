@@ -90,6 +90,9 @@ const markupTemplate = `
   {{$letters := 0}}{{range .Panel}}{{if eq .Kind "letter"}}{{$letters = inc $letters}}{{end}}{{end}}
   <div class="letter-tools-count" role="group" aria-label="Фильтры писем"><button type="button" class="action" data-mail-filter="all" aria-pressed="true">Все <small>{{$letters}}</small></button></div>
   </div>
+  {{range .Blocks}}{{if eq .Style "mail-spam-review"}}
+  <details class="mail-spam-review" data-mail-spam-review><summary>{{.Title}}</summary>{{template "block" .}}</details>
+  {{end}}{{end}}
   {{end}}
   {{if $sectionTools}}
   {{/* Поиск настроек остаётся в панели и на широком экране, и на телефоне. */}}
@@ -379,7 +382,7 @@ const markupTemplate = `
         {{end}}
       {{end}}
       {{if and .Sender (not $letterHeading)}}{{template "mail-sender" .Sender}}{{end}}
-      {{range $i, $block := .Blocks}}{{if or (not $letterHeading) (ge $i 2)}}{{template "block" $block}}{{end}}{{end}}
+      {{range $i, $block := .Blocks}}{{if and (ne .Style "mail-spam-review") (or (not $letterHeading) (ge $i 2))}}{{template "block" $block}}{{end}}{{end}}
       {{if and (not .Blocks) (not .Wizard) (not .Composer) (ne $contentKind "calendar") (ne $contentKind "agenda")}}
         <p class="desk-empty">Здесь пока пусто.</p>
       {{end}}

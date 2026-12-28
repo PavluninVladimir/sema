@@ -7,6 +7,7 @@
   let mailSearch = false, reopenSearchPanel = false;
   let folder = '', mailFilter = 'all';
   const expanded = new Set();
+  const openSpamReview = new Set();
   let sender = null;
   let lastContent = null, memoryOrigin = null;
   let mailWorkspace = null, mailReturn = null;
@@ -45,6 +46,16 @@
     const root = list.querySelector('.letter-rows');
     const bar = list.querySelector('.letter-tools-count');
     if (!root || !bar) return;
+    const review = list.querySelector('[data-mail-spam-review]');
+    if (review) {
+      const currentFolder = list.dataset.mailFolder;
+      review.open = openSpamReview.has(currentFolder);
+      review.addEventListener('toggle', () => {
+        if (!review.isConnected) return;
+        if (review.open) openSpamReview.add(currentFolder);
+        else openSpamReview.delete(currentFolder);
+      });
+    }
     if (folder !== list.dataset.mailFolder) {
       folder = list.dataset.mailFolder;
       mailFilter = 'all';
