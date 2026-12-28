@@ -3403,7 +3403,7 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 /* Почта. На узком экране прокручиваются только вкладки.
    Действия переносятся целиком, включая кнопку дополнительного меню. */
 @media (max-width: 720px) {
-  #screen:is([data-screen^="inbox"], [data-screen^="msg:"]) .header {
+  #screen:is([data-mail-workspace], [data-screen^="inbox"], [data-screen^="msg:"]) .header {
     .controls {
       max-width: 100%; flex-wrap: wrap; justify-content: center;
       overflow: visible; margin-inline: auto;
@@ -3411,8 +3411,9 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
     .controls > .row-menu { margin-left: 0; }
     .controls > .action { font-size: var(--fs-compact); padding-inline: 10px; }
   }
-  #screen[data-screen^="inbox"] .header:has(.tabs-bar) {
+  #screen:is([data-mail-workspace], [data-screen^="inbox"]) .header:has(.tabs-bar) {
     .tabs-bar { flex: 1 1 100%; }
+    .mail-folder-tabs .segment { flex: none; }
     .controls { flex-basis: 100%; }
   }
 }

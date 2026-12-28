@@ -202,7 +202,9 @@ const markupTemplate = `
          строку, и вкладки должны быть слева */}}
     <div class="tabs-bar{{if $mailWorkspace}} mail-folder-tabs{{end}}">
       <div class="segments" role="tablist" aria-label="Разделы экрана">
-        {{$tab := .Tab}}{{range .Tabs}}
+        {{/* В панели остаётся точный адрес папки. Вверху выделяем её раздел. */}}
+        {{$tab := .Tab}}{{if deskAddress $tab "mail-client:folder"}}{{$tab = "mail-client:folders"}}{{end}}
+        {{range .Tabs}}
         <a class="segment {{if eq .Addr $tab}}selected{{end}}" href="#screen={{.Addr}}" role="tab" aria-selected="{{if eq .Addr $tab}}true{{else}}false{{end}}"
            hx-get="/ui?screen={{.Addr}}" hx-target="#window" hx-swap="innerHTML" hx-push-url="false">{{.Name}}{{template "segment-count" .}}</a>
         {{end}}

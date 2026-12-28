@@ -62,6 +62,27 @@ func TestDeskShellUsesActiveContextAndOneNotificationLink(t *testing.T) {
 	}
 }
 
+func TestMailFolderKeepsPanelAddressAndSelectsFoldersTab(t *testing.T) {
+	const folder = "mail-client:folder~archive"
+	doc := renderDeskShellTestScreen(t, Screen{
+		Addr: folder, Tab: folder, PanelKind: "mail", PanelTitle: "Архив",
+		Tabs: []Chip{{Addr: "inbox", Name: "Письма"}, {Addr: "mail-client:folders", Name: "Папки"}},
+	})
+	var panel string
+	var selected []string
+	visitDeskShellTestNodes(doc, func(n *html.Node) {
+		if deskShellTestAttr(n, "id") == "panel" {
+			panel = deskShellTestAttr(n, "data-mail-folder")
+		}
+		if deskShellTestAttr(n, "role") == "tab" && deskShellTestAttr(n, "aria-selected") == "true" {
+			selected = append(selected, deskShellTestAttr(n, "href"))
+		}
+	})
+	if panel != folder || !reflect.DeepEqual(selected, []string{"#screen=mail-client%3afolders"}) {
+		t.Errorf("Панель %q, выбранные вкладки %v", panel, selected)
+	}
+}
+
 func TestDeskShellSharesTheContentContractAcrossSections(t *testing.T) {
 	if got := deskContentKind(Screen{FirstRun: true}); got != "setup" {
 		t.Errorf("первый запуск без адреса распознан как %s", got)

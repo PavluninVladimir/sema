@@ -117,6 +117,16 @@ func TestPhoneTabForArchivedMailbox(t *testing.T) {
 	}
 }
 
+func TestPhoneTabForOpenMailFolder(t *testing.T) {
+	const folder = mailClientScreen + "folder~archive"
+	doc := &Document{Screen: folder, Active: folder, ActiveTab: folder, PanelKind: "mail",
+		PhoneTabs: []Screen{{ID: "tasks"}, {ID: "inbox"}}}
+	page := toScreen(doc)
+	if len(page.TabBar) != 2 || page.TabBar[0].Selected || !page.TabBar[1].Selected || page.Tab != folder {
+		t.Errorf("Папка %q, вкладки %v", page.Tab, page.TabBar)
+	}
+}
+
 func TestPhoneTasksShortLabelKeepsDeskRoute(t *testing.T) {
 	menu := []Screen{{ID: "tasks", Title: "Задачи Сёмы", Badge: "2"}}
 	tabs := barTabs(menu, []string{"tasks"}, "inbox")

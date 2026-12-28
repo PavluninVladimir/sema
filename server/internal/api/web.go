@@ -467,10 +467,10 @@ func toScreen(d *Document) web.Screen {
 	// счётчик и уровень собираем с детей той же меркой, что и меню: у
 	// «Почты» в меню стоит 3 по всем ящикам, и полоса не должна
 	// говорить другое число про то же самое
-	// Архивный ящик может уже не входить в дерево подключённых аккаунтов.
-	// Для нижней панели он всё равно находится в разделе «Почта».
+	// Архивный ящик и открытая папка могут отсутствовать в дереве меню.
+	// В нижней панели оба относятся к разделу «Почта».
 	activeTab := d.Active
-	if strings.HasPrefix(activeTab, "inbox@") {
+	if strings.HasPrefix(activeTab, "inbox@") || strings.HasPrefix(activeTab, mailClientScreen+"folder~") {
 		activeTab = "inbox"
 	}
 	for _, в := range d.PhoneTabs {

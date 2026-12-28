@@ -373,6 +373,36 @@ test('П01 · переходы в списке, сужение окна и во�
   await expect(list.locator('[aria-current]')).toHaveCount(0);
 });
 
+test('028–032 · названия почтовых вкладок и команды не перекрываются в папке и письме', async ({page}) => {
+  for (const id of ['028','029','030','031','032']) {
+    const address = pages.find(p => p.id === id).screen;
+    await page.setViewportSize({width:390,height:844});
+    await page.goto('/#screen='+encodeURIComponent(address));
+    const screen = page.locator('#screen');
+    await expect(screen).toHaveAttribute('data-screen',address);
+    await expect(page.locator('#tabbar .tab.selected .tab-name')).toHaveText('Почта');
+    const tabs = screen.locator('.mail-folder-tabs');
+    await expect(tabs.locator('[aria-selected="true"]')).toHaveText('Папки');
+    if (address.startsWith('mail-client:folder~')) {
+      await expect(page.locator('#panel.mail')).toHaveAttribute('data-mail-folder',address);
+    }
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [390,320,430]) {
+      await page.setViewportSize({width,height:844});
+      const strip = await tabs.locator('.segments').boundingBox();
+      const actions = await screen.locator(':scope > .header > .controls').boundingBox();
+      expect(strip.y + strip.height, id+' · '+width).toBeLessThanOrEqual(actions.y + 0.5);
+      expect(strip.x).toBeGreaterThanOrEqual(0);
+      expect(strip.x + strip.width).toBeLessThanOrEqual(width);
+      const labels = await tabs.getByRole('tab').evaluateAll(nodes => nodes.map(n => ({
+        text:n.textContent.trim(), clipped:n.scrollWidth > n.clientWidth + 1
+      })));
+      expect(labels.map(x => x.text)).toEqual(['Письма','Папки','Черновики','Отправленные']);
+      expect(labels.filter(x => x.clipped)).toEqual([]);
+    }
+  }
+});
+
 test('021 и 022 · вкладка отправителей не сдвигается после загрузки шрифта', async ({browser,baseURL}) => {
   for (const screen of ['senders','senders@проба']) {
     const page = await browser.newPage({baseURL, viewport:{width:390,height:844},serviceWorkers:'block'});
