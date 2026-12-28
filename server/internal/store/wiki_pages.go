@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -8,20 +9,21 @@ import (
 )
 
 type WikiPage struct {
-	ID, Project, Title, Body string
-	Version, Updated         int64
+	ID, Project, Title, Body, Parent string
+	Favorite                         bool
+	Version, Updated                 int64
 }
 
 var ErrWikiConflict = errors.New("Страница изменилась. Скопируйте свои правки и откройте её заново.")
 
 func (s *Store) WikiPage(id string) (WikiPage, error) {
 	var p WikiPage
-	err := s.db.QueryRow("SELECT id,project,title,body,version,updated FROM wiki_pages WHERE id=?", id).Scan(&p.ID, &p.Project, &p.Title, &p.Body, &p.Version, &p.Updated)
+	err := s.db.QueryRow("SELECT id,project,title,body,version,updated,parent,favorite FROM wiki_pages WHERE id=?", id).Scan(&p.ID, &p.Project, &p.Title, &p.Body, &p.Version, &p.Updated, &p.Parent, &p.Favorite)
 	return p, err
 }
 
 func (s *Store) WikiPages(project, query string) ([]WikiPage, error) {
-	rows, err := s.db.Query("SELECT id,project,title,body,version,updated FROM wiki_pages WHERE (?='' OR project=?) ORDER BY updated DESC,rowid DESC", project, project)
+	rows, err := s.db.Query("SELECT id,project,title,body,version,updated,parent,favorite FROM wiki_pages WHERE (?='' OR project=?) ORDER BY updated DESC,rowid DESC", project, project)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +32,7 @@ func (s *Store) WikiPages(project, query string) ([]WikiPage, error) {
 	var pages []WikiPage
 	for rows.Next() {
 		var p WikiPage
-		if err := rows.Scan(&p.ID, &p.Project, &p.Title, &p.Body, &p.Version, &p.Updated); err != nil {
+		if err := rows.Scan(&p.ID, &p.Project, &p.Title, &p.Body, &p.Version, &p.Updated, &p.Parent, &p.Favorite); err != nil {
 			return nil, err
 		}
 		if query != "" && !strings.Contains(strings.ToLower(p.Title), query) && !strings.Contains(strings.ToLower(p.Body), query) {
@@ -47,6 +49,20 @@ func (s *Store) WikiPages(project, query string) ([]WikiPage, error) {
 }
 
 func (s *Store) SaveWikiPage(p WikiPage) error {
+	return s.SaveWikiLinked(p, "")
+}
+func (s *Store) SaveWikiLinked(p WikiPage, task string) error {
+	return s.workTx(func(tx *sql.Tx) error {
+		if e := writePage(tx, p); e != nil {
+			return e
+		}
+		if task != "" {
+			return linkWork(tx, task, p.ID, true)
+		}
+		return nil
+	})
+}
+func writePage(tx *sql.Tx, p WikiPage) error {
 	p.Title = strings.TrimSpace(p.Title)
 	if p.Title == "" || utf8.RuneCountInString(p.Title) > 180 {
 		return errors.New("Укажите название страницы до 180 символов.")
@@ -59,7 +75,7 @@ func (s *Store) SaveWikiPage(p WikiPage) error {
 	}
 	if p.Project != "" {
 		var n int
-		if err := s.db.QueryRow("SELECT COUNT(*) FROM personal_projects WHERE id=?", p.Project).Scan(&n); err != nil {
+		if err := tx.QueryRow("SELECT COUNT(*) FROM personal_projects WHERE id=?", p.Project).Scan(&n); err != nil {
 			return err
 		}
 		if n != 1 {
@@ -68,20 +84,21 @@ func (s *Store) SaveWikiPage(p WikiPage) error {
 	}
 	p.Updated = time.Now().Unix()
 	if p.Version == 0 {
-		res, err := s.db.Exec("INSERT INTO wiki_pages(id,project,title,body,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING", p.ID, p.Project, p.Title, p.Body, p.Updated)
+		res, err := tx.Exec("INSERT INTO wiki_pages(id,project,title,body,updated,parent,favorite) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", p.ID, p.Project, p.Title, p.Body, p.Updated, p.Parent, p.Favorite)
 		if err != nil {
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 1 {
 			return err
 		}
-		old, err := s.WikiPage(p.ID)
-		if err == nil && old.Version == 1 && old.Title == p.Title && old.Body == p.Body && old.Project == p.Project {
+		var old WikiPage
+		err = tx.QueryRow("SELECT version,title,body,project,parent,favorite FROM wiki_pages WHERE id=?", p.ID).Scan(&old.Version, &old.Title, &old.Body, &old.Project, &old.Parent, &old.Favorite)
+		if err == nil && old.Version == 1 && old.Title == p.Title && old.Body == p.Body && old.Project == p.Project && old.Parent == p.Parent && old.Favorite == p.Favorite {
 			return nil
 		}
 		return ErrWikiConflict
 	}
-	res, err := s.db.Exec("UPDATE wiki_pages SET project=?,title=?,body=?,updated=?,version=version+1 WHERE id=? AND version=?", p.Project, p.Title, p.Body, p.Updated, p.ID, p.Version)
+	res, err := tx.Exec("UPDATE wiki_pages SET project=?,title=?,body=?,updated=?,parent=?,favorite=?,version=version+1 WHERE id=? AND version=?", p.Project, p.Title, p.Body, p.Updated, p.Parent, p.Favorite, p.ID, p.Version)
 	if err != nil {
 		return err
 	}

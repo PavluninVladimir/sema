@@ -27,6 +27,7 @@ func (s *Server) registerWorkspace(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+base+"{space}/settings/check", s.workspaceSettingsChange)
 	mux.HandleFunc("PUT "+base+"{space}/settings", s.workspaceSettingsChange)
 	mux.HandleFunc("GET "+base+"self", s.workspaceSelf)
+	mux.HandleFunc("GET "+base+"{space}/work", s.workspaceReadWork)
 	mux.HandleFunc("POST "+base+"{space}/members", s.workspaceGrant)
 	mux.HandleFunc("POST "+base+"{space}/revoke", s.workspaceRevoke)
 	mux.HandleFunc("PUT "+base+"{space}/blocks", s.workspaceBlocks)

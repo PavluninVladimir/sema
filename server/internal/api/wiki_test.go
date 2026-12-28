@@ -31,8 +31,11 @@ func TestWikiLifecycle(t *testing.T) {
 	if _, e = s.buildScreenForPhone(screen, "", "", 0, false, false, deskLayout, func(o *screenOptions) { o.guest = true }); e == nil {
 		t.Fatal("guest")
 	}
-	if _, e = s.buildScreen(screen, "", "", 0); e == nil {
-		t.Fatal("web")
+	if _, err := s.buildScreen(screen, "", "", 0); err == nil {
+		t.Fatal("wiki in ordinary JSON")
+	}
+	if webDoc, err := s.buildScreenForPhone(screen, "", "", 0, false, false, func(o *screenOptions) { o.pwa = true }); err != nil || webDoc.Storable || webDoc.Heading != "Инструкция" {
+		t.Fatal("web", err)
 	}
 }
 func TestWikiMemory(t *testing.T) {

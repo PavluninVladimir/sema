@@ -36,7 +36,7 @@ func TestDeskStableMailAndSeparateTasks(t *testing.T) {
 			t.Fatal(target, "navigation")
 		}
 		if isPersonalScreen(target) {
-			if doc.Active != wikiScreen || len(doc.Tabs) != 4 {
+			if doc.Active != wikiScreen || len(doc.Tabs) != 4+len(hubTabs("")) {
 				t.Fatal(target, doc.Active, doc.Tabs)
 			}
 			for _, tab := range doc.Tabs {

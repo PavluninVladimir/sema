@@ -1,6 +1,9 @@
 package store
 
 import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -9,17 +12,22 @@ import (
 // PersonalTask принадлежит владельцу этой базы. Движок расписаний читает
 // только tasks и не получает текст личных дел в качестве инструкций.
 type PersonalTask struct {
-	ID, Title, Due, Project string
-	Started                 bool
-	Done                    bool
-	Version                 int64
+	Reminder, Zone                      string
+	ID, Title, Due, Project             string
+	Parent, Details, Assignee, Comments string
+	Priority                            int
+	Number, Created                     int64
+	Checks                              []CheckItem
+	Started                             bool
+	Done                                bool
+	Version                             int64
 }
 
 var ErrPersonalTaskChanged = errors.New("Дело уже изменено или удалено. Откройте список заново.")
 
 func (s *Store) PersonalTasks(done bool) ([]PersonalTask, error) {
-	rows, err := s.db.Query(`SELECT id,title,due,done,version,project,started FROM personal_tasks
- WHERE done=? ORDER BY due='',due, rowid DESC`, done)
+	rows, err := s.db.Query(`SELECT id,title,due,done,version,project,started,parent,details,assignee,priority,checklist,comments,number,created,reminder,zone FROM personal_tasks JOIN work_numbers ON task=id
+ WHERE done=? ORDER BY due='',due, number DESC`, done)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +35,11 @@ func (s *Store) PersonalTasks(done bool) ([]PersonalTask, error) {
 	var tasks []PersonalTask
 	for rows.Next() {
 		var t PersonalTask
-		if err := rows.Scan(&t.ID, &t.Title, &t.Due, &t.Done, &t.Version, &t.Project, &t.Started); err != nil {
+		var checks string
+		if err := rows.Scan(&t.ID, &t.Title, &t.Due, &t.Done, &t.Version, &t.Project, &t.Started, &t.Parent, &t.Details, &t.Assignee, &t.Priority, &checks, &t.Comments, &t.Number, &t.Created, &t.Reminder, &t.Zone); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(checks), &t.Checks); err != nil {
 			return nil, err
 		}
 		tasks = append(tasks, t)
@@ -37,62 +49,175 @@ func (s *Store) PersonalTasks(done bool) ([]PersonalTask, error) {
 
 func (s *Store) PersonalTask(id string) (PersonalTask, error) {
 	var t PersonalTask
-	err := s.db.QueryRow("SELECT id,title,due,done,version,project,started FROM personal_tasks WHERE id=?", id).Scan(&t.ID, &t.Title, &t.Due, &t.Done, &t.Version, &t.Project, &t.Started)
+	var checks string
+	err := s.db.QueryRow("SELECT id,title,due,done,version,project,started,parent,details,assignee,priority,checklist,comments,number,created,reminder,zone FROM personal_tasks JOIN work_numbers ON task=id WHERE id=?", id).Scan(&t.ID, &t.Title, &t.Due, &t.Done, &t.Version, &t.Project, &t.Started, &t.Parent, &t.Details, &t.Assignee, &t.Priority, &checks, &t.Comments, &t.Number, &t.Created, &t.Reminder, &t.Zone)
+	if err == nil {
+		err = json.Unmarshal([]byte(checks), &t.Checks)
+	}
 	return t, err
 }
 
 // У новой формы один идентификатор на все повторы отправки. Правка,
 // завершение и удаление проверяют версию атомарно в запросе.
 func (s *Store) SavePersonalTask(t PersonalTask) error {
-	t.Title = strings.TrimSpace(t.Title)
-	if t.Title == "" {
-		return errors.New("Введите название дела.")
-	}
-	if t.ID == "" || t.Version < 0 {
-		return ErrPersonalTaskChanged
-	}
-	if t.Due != "" {
-		if _, err := time.Parse(time.DateOnly, t.Due); err != nil {
-			return errors.New("Укажите дату в формате ГГГГ-ММ-ДД или оставьте срок пустым.")
+	return s.SaveTaskLinked(t, "")
+}
+
+type CheckItem struct {
+	Text string
+	Done bool
+}
+
+func (s *Store) SaveTaskLinked(t PersonalTask, page string) error {
+	return s.workTx(func(tx *sql.Tx) error {
+		if e := writeTask(tx, t); e != nil {
+			return e
 		}
+		if page != "" {
+			return linkWork(tx, t.ID, page, true)
+		}
+		return nil
+	})
+}
+
+func writeTask(tx *sql.Tx, t PersonalTask) error {
+	t.Title = strings.TrimSpace(t.Title)
+	if t.Priority == 0 {
+		t.Priority = 2
+	}
+	if t.Title == "" || t.ID == "" || t.Version < 0 || t.Priority < 1 || t.Priority > 3 || !validDay(t.Due) {
+		return errors.New("Проверьте название, приоритет и дату задачи.")
 	}
 	if t.Project != "" {
-		var n int
-		if err := s.db.QueryRow("SELECT count(*) FROM personal_projects WHERE id=?", t.Project).Scan(&n); err != nil {
-			return err
+		var ok bool
+		if e := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM personal_projects WHERE id=?)", t.Project).Scan(&ok); e != nil {
+			return e
 		}
-		if n == 0 {
-			return errors.New("Проект не найден. Выберите другой проект.")
+		if !ok {
+			return errors.New("Проект не найден.")
 		}
 	}
+	if t.Checks == nil {
+		t.Checks = []CheckItem{}
+	}
+	for _, item := range t.Checks {
+		if strings.TrimSpace(item.Text) == "" {
+			return errors.New("Введите текст пункта.")
+		}
+		if t.Done && !item.Done {
+			return errors.New("Остался пункт «" + item.Text + "».")
+		}
+	}
+	if t.Done {
+		var title string
+		e := tx.QueryRow("SELECT title FROM personal_tasks WHERE parent=? AND done=0 LIMIT 1", t.ID).Scan(&title)
+		if e == nil {
+			return errors.New("Завершите подзадачу «" + title + "».")
+		}
+		if e != sql.ErrNoRows {
+			return e
+		}
+	}
+	args := []any{t.Title, t.Due, t.Project, t.Started, t.Done, t.Parent, t.Details, t.Assignee, t.Priority, encode(t.Checks), t.Comments, t.Reminder, t.Zone, t.ID}
 	if t.Version == 0 {
-		res, err := s.db.Exec("INSERT INTO personal_tasks(id,title,due,project,started,done) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", t.ID, t.Title, t.Due, t.Project, t.Started, t.Done)
-		if err != nil {
-			return err
+		r, e := tx.Exec("INSERT INTO personal_tasks(title,due,project,started,done,parent,details,assignee,priority,checklist,comments,reminder,zone,id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", args...)
+		if e != nil {
+			return e
 		}
-		n, err := res.RowsAffected()
-		if err != nil || n > 0 {
-			return err
+		if n, _ := r.RowsAffected(); n == 1 {
+			return taskReminder(tx, t)
 		}
-		current, err := s.PersonalTask(t.ID)
-		if err == nil && current.Version == 1 && current.Title == t.Title && current.Due == t.Due && current.Project == t.Project && current.Started == t.Started && current.Done == t.Done {
+		var match bool
+		if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM personal_tasks WHERE title=? AND due=? AND project=? AND started=? AND done=? AND parent=? AND details=? AND assignee=? AND priority=? AND checklist=? AND comments=? AND reminder=? AND zone=? AND id=? AND version=1)", args...).Scan(&match); e != nil {
+			return e
+		}
+		if match {
 			return nil
 		}
 		return ErrPersonalTaskChanged
 	}
-	res, err := s.db.Exec("UPDATE personal_tasks SET title=?,due=?,done=?,project=?,started=?,version=version+1 WHERE id=? AND version=?", t.Title, t.Due, t.Done, t.Project, t.Started, t.ID, t.Version)
-	if err != nil {
-		return err
+	r, e := tx.Exec("UPDATE personal_tasks SET title=?,due=?,project=?,started=?,done=?,parent=?,details=?,assignee=?,priority=?,checklist=?,comments=?,reminder=?,zone=?,version=version+1 WHERE id=? AND version=? AND parent=?", append(args, t.Version, t.Parent)...)
+	if e != nil {
+		return e
 	}
-	return personalTaskResult(res.RowsAffected())
+	if e = personalTaskResult(r.RowsAffected()); e != nil {
+		return e
+	}
+	return taskReminder(tx, t)
+}
+
+// Преобразование использует исходную версию и данные из базы, а не поля клиента.
+func (s *Store) ConvertCheck(id string, version int64, index int, assignee, due string) error {
+	t, e := s.PersonalTask(id)
+	if e != nil || version != t.Version || index < 0 || index >= len(t.Checks) {
+		return ErrPersonalTaskChanged
+	}
+	item := t.Checks[index]
+	child := PersonalTask{ID: rand.Text(), Title: item.Text, Done: item.Done, Parent: id, Project: t.Project, Due: due, Assignee: assignee}
+	t.Checks = append(t.Checks[:index], t.Checks[index+1:]...)
+	return s.workTx(func(tx *sql.Tx) error {
+		if e := writeTask(tx, child); e != nil {
+			return e
+		}
+		return writeTask(tx, t)
+	})
+}
+
+func (s *Store) DuplicateTask(id string, version int64, newID string) error {
+	t, e := s.PersonalTask(id)
+	if e != nil || version != t.Version || newID == "" {
+		return ErrPersonalTaskChanged
+	}
+	t.ID = newID
+	t.Version = 0
+	t.Started = false
+	t.Done = false
+	t.Comments = ""
+	for i := range t.Checks {
+		t.Checks[i].Done = false
+	}
+	return s.SavePersonalTask(t)
 }
 
 func (s *Store) DeletePersonalTask(id string, version int64) error {
-	res, err := s.db.Exec("DELETE FROM personal_tasks WHERE id=? AND version=?", id, version)
-	if err != nil {
-		return err
+	return s.workTx(func(tx *sql.Tx) error {
+		res, e := tx.Exec("DELETE FROM personal_tasks WHERE id=? AND version=?", id, version)
+		if e != nil {
+			return e
+		}
+		if e = personalTaskResult(res.RowsAffected()); e != nil {
+			return e
+		}
+		return taskReminder(tx, PersonalTask{ID: id})
+	})
+}
+
+// В уведомлении нет названия и описания личной задачи.
+func taskReminder(tx *sql.Tx, t PersonalTask) error {
+	key := "personal:" + t.ID
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, e := tx.Exec("UPDATE notifications SET state=?,updated=? WHERE key=? AND state='open'", NotifyReplaced, now, key); e != nil {
+		return e
 	}
-	return personalTaskResult(res.RowsAffected())
+	if t.Reminder == "" || t.Done {
+		return nil
+	}
+	days, ok := map[string]int{"В день срока": 0, "За день": 1, "За неделю": 7}[t.Reminder]
+	zone, e := time.LoadLocation(t.Zone)
+	if e != nil || !ok || t.Due == "" {
+		return errors.New("Укажите срок и часовой пояс для напоминания.")
+	}
+	date, e := time.ParseInLocation(time.DateOnly, t.Due, zone)
+	if e != nil {
+		return e
+	}
+	due := time.Date(date.Year(), date.Month(), date.Day(), 9, 0, 0, 0, zone)
+	remind := due.AddDate(0, 0, -days)
+	if remind.Before(time.Now()) {
+		return nil
+	}
+	_, e = tx.Exec("INSERT INTO notifications(key,source,title,due,remind_at,ref,created,updated) VALUES(?,'core','Срок личной задачи',?,?,?,?,?)", key, due.UTC().Format(time.RFC3339), remind.UTC().Format(time.RFC3339), "tasks:personal~edit:"+t.ID, now, now)
+	return e
 }
 
 func personalTaskResult(n int64, err error) error {
@@ -105,7 +230,10 @@ func personalTaskResult(n int64, err error) error {
 	return nil
 }
 
-type PersonalProject struct{ ID, Name string }
+type PersonalProject struct {
+	ID, Name, Code, Goal, Details, Owner, Lead, Members, Deadline, Phase string
+	Version                                                              int64
+}
 
 func (s *Store) CreatePersonalProject(id, name string) error {
 	name = strings.TrimSpace(name)
@@ -127,7 +255,7 @@ func (s *Store) CreatePersonalProject(id, name string) error {
 }
 
 func (s *Store) PersonalProjects() ([]PersonalProject, error) {
-	rows, err := s.db.Query("SELECT id,name FROM personal_projects ORDER BY name")
+	rows, err := s.db.Query("SELECT id,name,code,goal,details,owner,lead,members,deadline,phase,version FROM personal_projects ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +263,7 @@ func (s *Store) PersonalProjects() ([]PersonalProject, error) {
 	var list []PersonalProject
 	for rows.Next() {
 		var p PersonalProject
-		if err := rows.Scan(&p.ID, &p.Name); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Code, &p.Goal, &p.Details, &p.Owner, &p.Lead, &p.Members, &p.Deadline, &p.Phase, &p.Version); err != nil {
 			return nil, err
 		}
 		list = append(list, p)

@@ -571,7 +571,7 @@ const markupTemplate = `
   {{if eq .Kind "черта"}}<hr class="divider">{{end}}
   {{/* «callout» — подсвеченное пояснение над настройками: жирное начало
        (Component.Title) и обычный текст следом */}}
-  {{if eq .Kind "текст"}}{{if eq .Style "callout"}}<div class="callout">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Text}}</div>{{else}}<div class="{{if eq .Style "secondary"}}caption{{else if eq .Style "day"}}feed-day{{else if eq .Style "error"}}error{{else if eq .Style "mail-empty"}}letter-empty{{else if eq .Style "wiki-body"}}wiki-body{{else}}paragraph{{end}}">{{.Text}}</div>{{end}}{{end}}
+  {{if eq .Kind "текст"}}{{if eq .Style "wiki-body"}}<div class="wiki-body wiki-markdown">{{wikiMarkdown .Text}}</div>{{else if eq .Style "callout"}}<div class="callout">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Text}}</div>{{else}}<div class="{{if eq .Style "secondary"}}caption{{else if eq .Style "day"}}feed-day{{else if eq .Style "error"}}error{{else if eq .Style "mail-empty"}}letter-empty{{else}}paragraph{{end}}">{{.Text}}</div>{{end}}{{end}}
 
   {{if eq .Kind "граф"}}
   <div class="memory-diagram">
@@ -807,7 +807,9 @@ const markupTemplate = `
   {{end}}
 
   {{if eq .Kind "раздел"}}
-  {{if or (eq .Style "calendar-week") (eq .Style "calendar-month")}}
+  {{if eq .Style "work-board"}}
+  <div class="work-board">{{range .Children}}<div data-work-column="{{.ID}}">{{template "block" .}}</div>{{end}}</div>
+  {{else if or (eq .Style "calendar-week") (eq .Style "calendar-month")}}
   <section class="calendar-grid {{.Style}}" aria-label="{{.Title}}">
     {{range .Columns}}<span class="calendar-heading">{{.}}</span>{{end}}
     {{range .Children}}
@@ -826,7 +828,7 @@ const markupTemplate = `
     {{end}}
   </section>
   {{else}}
-  <div class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}{{if eq .Style "undo"}} undo{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
+  <div {{if eq .Style "work-card"}}draggable="true" data-work-card {{end}}class="section {{if eq .Style "thread"}}thread-quote{{end}}{{if eq .Style "sticky"}}pinned-bar{{end}}{{if eq .Style "danger"}} danger{{end}}{{if eq .Style "stack"}} stack{{end}}{{if eq .Style "undo"}} undo{{end}}"{{if .ID}} id="sec-{{.ID}}" data-hl="s:{{.ID}}"{{end}}>
     {{if .Fragment}}
       {{/* содержимое приедет при раскрытии: тело пустое, поле поиска и
            кнопка «ещё» просят у сервера часть, а не весь экран */}}
@@ -861,6 +863,7 @@ const markupTemplate = `
           <span role="heading" aria-level="2">{{.Title}}</span>
           {{if or (eq .ID "agents-how") (eq .ID "gateway-how")}}{{template "desk-fold-state"}}{{end}}
         </summary>
+        {{if eq .Style "work-card"}}<div class="caption">{{.Caption}}</div>{{end}}
         {{if .Children}}<div class="{{if eq .Style "thread"}}rail{{else}}section-card{{end}}">
           {{if .Buttons}}<div class="section-actions">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
           {{range .Children}}{{template "block" .}}{{end}}
@@ -873,6 +876,7 @@ const markupTemplate = `
         {{if .Buttons}}<div class="right-side">{{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}</div>{{end}}
       </div>
       {{end}}
+      {{if eq .Style "work-card"}}<div class="caption">{{.Caption}}</div>{{end}}
       {{if .Children}}<div class="{{if eq .Style "thread"}}rail{{else}}section-card{{end}}">
         {{range .Children}}{{template "block" .}}{{end}}
       </div>{{end}}

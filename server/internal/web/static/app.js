@@ -4695,3 +4695,55 @@ try {
   document.body.addEventListener('htmx:after:swap', install);
   install();
 })();
+
+// Перенос выполняет ту же кнопку, что доступна с клавиатуры.
+// Карточка остаётся в исходной колонке до успешного ответа сервера.
+{
+  let draggedTask = null;
+  document.addEventListener('dragstart', event => {
+    draggedTask = event.target.closest('.work-board [data-work-card]');
+    if (!draggedTask) return;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', '');
+  });
+  document.addEventListener('dragend', () => { draggedTask = null; });
+  document.addEventListener('dragover', event => {
+    if (draggedTask && event.target.closest('[data-work-column]')) event.preventDefault();
+  });
+  document.addEventListener('drop', event => {
+    const column = event.target.closest('[data-work-column]');
+    if (!column || !draggedTask || !draggedTask.isConnected ||
+        draggedTask.closest('.work-board') !== column.closest('.work-board')) return;
+    event.preventDefault();
+    const card = draggedTask;
+    draggedTask = null;
+    const action = 'knowledge_' + column.dataset.workColumn;
+    for (const button of card.querySelectorAll('button[hx-vals]')) {
+      if (JSON.parse(button.getAttribute('hx-vals')).action === action) {
+        button.click();
+        break;
+      }
+    }
+  });
+}
+
+// Входящие материалы читаются у источника. При потере связи или уходе
+// со страницы прежний ответ не остаётся доступным в ленте.
+{
+  const sharedScreen = () => document.querySelector(
+    '#screen[data-screen^="tasks:personal~hub:incoming:"],#screen[data-screen^="tasks:personal~hub:shared"]'
+  );
+  const clearShared = () => {
+    const feed = sharedScreen()?.querySelector('#feed');
+    if (feed) feed.replaceChildren('Для просмотра нужна повторная проверка доступа.');
+  };
+  addEventListener('offline', clearShared);
+  addEventListener('pagehide', clearShared);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearShared();
+    else if (sharedScreen()) htmx.trigger(sharedScreen(), 'sema:refresh');
+  });
+  setInterval(() => {
+    if (!document.hidden && sharedScreen()) htmx.trigger(sharedScreen(), 'sema:refresh');
+  }, 15000);
+}
