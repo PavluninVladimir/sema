@@ -236,6 +236,13 @@ async function checkWorkspace() {
     },
     async inbox(doc) {
       const q = sel => doc.querySelector(sel);
+      if (doc.documentElement.clientWidth > 720) {
+        const compose = q('#desk-context [data-mail-compose-launch]');
+        assert(visible(compose) && compose.matches('.primary[aria-keyshortcuts="C"]'), 'Нет основной команды «Написать»');
+        const style = doc.defaultView.getComputedStyle(compose);
+        assert(style.backgroundColor === style.borderTopColor && style.color !== style.backgroundColor &&
+          style.justifyContent === 'space-between', 'Нет акцента или подсказка клавиши смещена');
+      }
       q('[data-mail-section="day"]').click();
       q('[data-mail-day-tab="tasks"]').click();
       const link = '.mail-day-row[href*="demo-task-1"]';

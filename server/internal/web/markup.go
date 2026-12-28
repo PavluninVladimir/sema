@@ -459,7 +459,7 @@ const markupTemplate = `
 {{end}}
 
 {{define "mail-compose-launch"}}
-  <button type="button" class="action mail-compose-launch" data-mail-compose-launch aria-keyshortcuts="C"
+  <button type="button" class="action primary mail-compose-launch" data-mail-compose-launch aria-keyshortcuts="C"
     title="Написать (C)" {{attrs .}}>{{.Name}} <kbd aria-hidden="true">C</kbd></button>
 {{end}}
 

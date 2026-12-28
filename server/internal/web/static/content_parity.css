@@ -131,7 +131,7 @@
   .desk-mail-context-chevron[aria-expanded="false"] { transform: rotate(-90deg); }
   #desk-mail-folders[hidden] { display: none; }
   .desk-mail-context-compose { padding: 0 12px 9px; }
-  .desk-mail-context-compose .mail-compose-launch { width: 100%; }
+  .desk-mail-context-compose .mail-compose-launch { width: 100%; justify-content: space-between; }
   .desk-mail-local-label { padding: 12px 8px 4px; color: var(--text-muted); font-size: var(--fs-meta); }
   html:not([data-desk-sidebar="closed"]):has(#desk-mail-folders:not([hidden])) #screen[data-mail-workspace] .mail-folder-tabs,
   html:not([data-desk-sidebar="closed"]):has(#desk-context.desk-mail-context .mail-compose-launch) #screen[data-mail-workspace] .mail-compose-reader {
