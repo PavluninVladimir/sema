@@ -53,7 +53,7 @@ func timeoutOptions(current int) []string {
 // rolesTab — «Роли».
 func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.ModelCard, roles []engine.Role) {
 	labels, label := s.modelLabels(cards)
-	if doc.desk {
+	if doc.desk || doc.pwaLive {
 		// Different local servers can offer the same model. Keep the opaque
 		// model name as the value and show only the provider host, never its URL.
 		baseLabel := label
@@ -70,6 +70,11 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 				return name + " · API · " + host
 			}
 			return baseLabel(name)
+		}
+		if doc.pwaLive {
+			for i, value := range labels {
+				labels[i] = label(modelName(value))
+			}
 		}
 	}
 	// наборы вариантов отдаются один раз на документ, а не повторяются в каждой
@@ -95,11 +100,18 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 		if r.Name == engine.RoleFilter {
 			row.Subtitle = mailClassifierTitle
 			row.Caption = "Определяет, спам ли входящее письмо"
-			if !doc.desk {
+			if !doc.desk && !doc.pwaLive {
 				row.Cells[0] = Cell{Action: Action{Action: "$goto", Target: mailClassifierScreen, Label: "Выбрать модель"}}
 			} else {
 				row.Cells[0].Select.OptionsRef = "запасные"
-				row.Children = []Component{{Type: "row", Subtitle: "Параметры классификации", Actions: []Action{{Action: "$goto", Target: mailClassifierScreen, Label: "Настроить"}}}}
+				settings := Action{Action: "$goto", Target: mailClassifierScreen, Label: "Настроить классификатор писем"}
+				if doc.pwaLive {
+					settings.Style = "plain"
+					row.Actions = []Action{settings}
+				} else {
+					settings.Label = "Настроить"
+					row.Children = []Component{{Type: "row", Subtitle: "Параметры классификации", Actions: []Action{settings}}}
+				}
 			}
 		}
 		rows = append(rows, row)
@@ -120,10 +132,25 @@ func (s *Server) rolesTab(doc *Document, add func(Component), cards []engine.Mod
 		}
 		return
 	}
-	add(Component{Type: "table", ID: "roles-table",
+	table := Component{Type: "table", ID: "roles-table",
 		Title:    "Кто отвечает, когда Сёме нужна модель · основная · запасная · сколько секунд ждём",
 		Columns:  []string{"Роль", "Основная", "Запасная", "Ждём", "Последний ответ"},
-		Children: rows})
+		Children: rows}
+	if doc.pwaLive {
+		table.Title = ""
+		table.Columns[3] = "Ожидание"
+		for i := range rows {
+			if sel := rows[i].Cells[0].Select; sel != nil && sel.OptionsRef == "модели" {
+				sel.OptionsRef = "запасные"
+			}
+			for j, field := range []string{"основная модель", "запасная модель", "ожидание"} {
+				if sel := rows[i].Cells[j].Select; sel != nil {
+					sel.Label = rows[i].Subtitle + " — " + field
+				}
+			}
+		}
+	}
+	add(table)
 	add(courtNote(s))
 	if n := searchingCount(cards); n > 0 {
 		add(Component{Type: "text", Style: "secondary",

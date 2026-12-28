@@ -126,8 +126,54 @@
 #screen[data-content-parity="wiki"] #feed .section .row .caption {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+#screen > .files-filters {
+  flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 8px; padding-block-end: 8px;
+}
+.files-search {
+  display: flex; align-items: center; gap: 6px; width: min(100%, 620px);
+}
+#screen .files-filters .files-search .search-box { flex: 1 1 0; min-width: 0; }
+.files-search .search {
+  width: 100%; min-width: 0; height: var(--control-h); padding-inline: 10px;
+  border-color: var(--border);
+}
+.files-search [data-content-clear] { flex: none; border-color: transparent; background: transparent; }
+.files-search [data-content-clear]:hover { background: var(--surface); }
+/* Use the explicit clear action alongside the search field. */
+.files-search .search::-webkit-search-cancel-button { display: none; }
+#screen:is([data-content-parity="files"], [data-memory-content]) #feed .empty {
+  align-items: flex-start; padding: 14px; text-align: start;
+}
+#screen:is([data-content-parity="files"], [data-memory-content]) #feed .empty .caption { max-width: none; }
+#screen:is([data-content-parity="files"], [data-memory-content]) #feed .empty .icon { display: none; }
+#screen[data-content-parity="files"] #feed .column > .empty { padding-inline: 0; }
+#screen[data-memory-content] #feed .column > .section:not(:has(> .fold)) {
+  border: 1px solid var(--border); border-radius: 10px; background: var(--card);
+}
+#screen[data-memory-content] #feed .section-header {
+  border-bottom: 1px solid var(--border-subtle); padding: 12px 14px; margin: 0;
+}
+#screen[data-memory-content] #feed .section-header h2 { font-size: 13px; line-height: 17px; margin: 0; }
+#screen[data-memory-content] #feed .section-card .row { padding: 11px 14px; }
+#screen .memory-return-page { margin-block-end: 4px; }
+#panel .memory-return-panel { margin: 0 14px 6px; }
+#middle [data-memory-return][hidden], #middle .memory-return-panel,
+#screen .files-wide-action, .centre-launch-labelled > span { display: none; }
 .letter-split[hidden] { display: none; }
 @media (min-width: 721px) {
+  #middle .memory-return-panel:not([hidden]) { display: inline-flex; }
+  html:not([data-desk-sidebar="closed"]) #screen .memory-return-page { display: none; }
+  #screen > .files-filters { padding-inline: var(--desk-page-pad); }
+  #screen .files-wide-action { display: inline-flex; }
+  #screen :is(.files-narrow-menu, .files-narrow-action) { display: none; }
+  #screen > .header:has(> .centre-launch-labelled) {
+    padding-inline-end: calc(var(--desk-page-pad) + 116px);
+  }
+  #screen .centre-launch-labelled {
+    display: inline-flex; justify-content: center; gap: 5px;
+    inline-size: 108px; font-size: var(--fs-meta); white-space: nowrap;
+  }
+  .centre-launch-labelled > span { display: inline; }
   #screen[data-content-parity="wiki"] #feed .section-card .row.clickable { padding-inline-end: 30px; }
   #screen[data-content-parity="wiki"] #feed .section-card .row.clickable::after {
     position: absolute; inset-inline-end: 14px; align-self: center; content: '›'; color: var(--text-faint);
@@ -149,6 +195,7 @@
   #screen[data-content-parity="mail"] #feed iframe { width:100%; max-width:100%; }
 }
 @media (max-width:720px) {
+  .files-search .search { height: max(44px, var(--control-h)); font-size: 16px; }
   #panel.mail .letter .item { min-height: 78px; }
   #panel.mail .page .item { min-height: 44px; }
   .letter-search .action { min-width: 44px; min-height: 44px; }
@@ -158,4 +205,34 @@
   .letter-thread-toggle { min-width: 44px; min-height: 44px; bottom: 12px; }
   #panel.mail .letter:has(> .letter-thread-toggle) .letter-preview { padding-inline-end: 54px; }
   #screen[data-content-parity="wiki"] textarea[name="body"] { font-size:16px; }
+}
+
+/* Список уведомлений и сообщения в тех же рамках, что у Desk. */
+#screen[data-content-parity="notifications"] #feed .section:has(.row.notify) {
+  border-radius: 9px; border: 1px solid var(--border); background: var(--card); margin-bottom: 12px;
+}
+#screen[data-content-parity="notifications"] #feed .section:has(.row.notify) > .section-header {
+  padding: 11px 14px; border-bottom: 1px solid var(--border-subtle); margin: 0;
+}
+#screen:is([data-content-parity="notifications"],[data-content-parity="tasks"]) .section-heading::after { content: none; }
+#screen[data-content-parity="notifications"] #feed .section-header h2 { font-size: 13px; font-weight: 500; margin: 0; }
+#screen[data-content-parity="notifications"] #feed .row.notify { padding: 10px 14px; }
+#screen[data-content-parity="notifications"] #feed .row.notify .title { font-size: 13px; font-weight: 500; }
+#screen[data-content-parity="notifications"] #feed .row.offer { background: transparent; padding-inline: 14px; }
+#screen[data-content-parity="chat"] #feed .feed-day { text-align: start; color: var(--text); font-size: 13px; margin-block: 9px 12px; }
+#screen[data-content-parity="chat"] #feed .bubble .text { border-radius: 12px; padding: 10px 12px; }
+#screen[data-content-parity="chat"] #feed .bubble.сёма .text { background: var(--card); border: 1px solid var(--border); }
+#screen[data-content-parity="chat"] #feed .bubble.свой .text { background: var(--accent-bg); border-color: var(--accent-bg); }
+@media (min-width: 721px) {
+  #screen[data-content-parity="chat"] #feed .bubble .text { font-size: 13px; line-height: 19px; }
+  #screen[data-content-parity="chat"] #feed .bubble { margin-block: 4px; }
+  #screen[data-content-parity="chat"] #feed .meta { font-size: 11px; margin: 0 10px 12px; }
+  #screen[data-content-parity="chat"] .composer { padding: 12px 28px; gap: 7px; }
+  #screen[data-content-parity="chat"] .composer textarea { border-radius: 7px; min-height: 32px; padding: 6px 10px; font-size: 14px; line-height: 19px; }
+  #screen[data-content-parity="chat"] .composer .send {
+    width: auto; flex: none; border-radius: 6px; padding-inline: 11px;
+    background: var(--desk-primary); color: var(--desk-primary-ink); font-size: 13px;
+  }
+  #screen[data-content-parity="chat"] .composer .send-icon { display: none; }
+  #screen[data-content-parity="chat"] .composer .send::after { content: attr(aria-label); }
 }

@@ -205,3 +205,69 @@
 .cp-editor-lookup { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
 .cp-lookup-result { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px; }
 .cp-lookup-result > p { margin:2px; }
+
+/* Сохраняем видимое название даже у события, в которое помещается одна строка. */
+.cp-timetable .cp-event { align-content: center; padding-block: 0; }
+.cp-timetable .cp-event-name { font-size: 12px; line-height: 15px; min-width: 0; }
+.cp-timetable .cp-event-time { line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-timetable .cp-event[data-size="short"] .cp-event-time { display: none; }
+.cp-timetable .cp-event:is([data-size="tall"],[data-size="long"]) .cp-event-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
+}
+.cp-timetable .cp-event[data-size="long"] .cp-event-name { -webkit-line-clamp: 3; }
+.cp-event:is([data-response="NoResponseReceived"], [data-response="Tentative"]) { border: 1px dashed var(--cp-rule); }
+.cp-event[data-response="NoResponseReceived"] { background: var(--cp-card); }
+.cp-event[data-response="Decline"] { opacity: .6; }
+.cp-focus-day .cp-work-hours { background: color-mix(in srgb, var(--cp-accent) 7%, var(--cp-card)); }
+.cp-pending { color: var(--warn); font-size: 11px; }
+.cp-gaps { padding-block-start: 7px; font-size: 12px; line-height: 19px; }
+.cp-gaps p { margin: 0 0 4px; }
+.cp-create .cp-shortcut {
+  margin-inline-start: auto; font: inherit; font-size: 11px; border: 1px solid #ffffff50; border-radius: 5px; padding: 2px 6px;
+}
+.cp-pinned > span { align-self: center; padding-inline: 1px; white-space: nowrap; font-size: 11px; }
+.cp-pinned .cp-event { color: var(--cp-text); }
+.cp-today-event.cp-button { font-weight: 500; }
+.cp-today-details { gap: 3px; }
+.cp-today-row { padding-block: 7px; border-color: var(--border-subtle); }
+.cp-side .cp-manage { justify-content: center; }
+@media (min-width: 801px) {
+  .cp-timetable .cp-pinned { min-height: 30px; }
+  .cp-pinned .cp-event { min-height: 20px; }
+  .cp-day-head { min-height: 48px; }
+  .cp-planner-head { padding: 10px 14px; }
+  .cp-quick-row { margin-block-start: 6px; }
+  .cp-quick input, .cp-quick-submit, .cp-plan-toggle { min-height: 26px; padding-block: 3px; }
+  .cp-modes > .cp-button { min-height: 26px; padding-block: 2px; }
+  .cp-side { gap: 13px; }
+  .cp-side .cp-mini-cell { min-height: 26px; padding-block: 2px; }
+  .cp-side .cp-mini-grid { row-gap: 2px; column-gap: 0; }
+  .cp-side .cp-mini-cell.cp-selected { border-radius: 0; }
+  .cp-side .cp-mini-heading strong, .cp-month-title { font-weight: 500; }
+  .cp-toolbar { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); }
+  .cp-tools { justify-self: end; }
+  .cp-period { flex-wrap: nowrap; }
+  .cp-period > .cp-button { flex: none; }
+  .cp-planner { min-height: 100%; }
+}
+@container cp-main (max-width: 980px) {
+  .cp-toolbar { display: flex; }
+}
+@media (max-width: 800px) {
+  .cp-shortcut { display: none; }
+  .cp-pinned .cp-event-menu { min-height: 44px; min-width: 44px; }
+}
+#screen[data-content-parity="tasks"] #feed .column > .section {
+  border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin-block: 14px;
+}
+#screen[data-content-parity="tasks"] #feed .section-header { border-bottom: 1px solid var(--border-subtle); padding: 12px 14px; margin: 0; }
+#screen[data-content-parity="tasks"] #feed .section-header h2 { font-size: 13px; line-height: 17px; margin: 0; font-weight: 500; }
+#screen[data-content-parity="tasks"] #feed .section-card .row { padding: 11px 14px; }
+#screen[data-content-parity="tasks"] #feed .section-card .row-link { font-size: 13px; font-weight: 500; }
+@media (min-width: 721px) {
+  #screen[data-content-parity="tasks"] #feed .section-card .row.clickable { padding-inline-end: 32px; }
+  #screen[data-content-parity="tasks"] #feed .section-card .row.clickable::after {
+    position: absolute; inset-inline-end: 14px; align-self: center; content: '›'; color: var(--text-faint);
+  }
+  #screen[data-content-parity="tasks"] #feed .section-card .row.clickable button.plain[hx-get*="personal~edit"] { display: none; }
+}

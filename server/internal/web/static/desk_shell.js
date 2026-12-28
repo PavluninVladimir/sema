@@ -163,9 +163,21 @@
     if (!sameAddress) return null;
     if (previous.id) return scope.querySelector('#' + CSS.escape(previous.id));
     const action = previous.getAttribute('data-centre-hx-vals');
-    if (!action || !previous.matches('select')) return null;
-    return Array.from(scope.querySelectorAll('select[data-centre-hx-vals]'))
-      .find((item) => item.name === previous.name && item.getAttribute('data-centre-hx-vals') === action);
+    if (action) {
+      return Array.from(scope.querySelectorAll('[data-centre-hx-vals]'))
+        .find((item) => item.tagName === previous.tagName && item.name === previous.name &&
+          item.getAttribute('data-centre-hx-vals') === action);
+    }
+    if (previous.matches('button[type="submit"][name]')) {
+      return Array.from(scope.querySelectorAll('button[type="submit"][name]'))
+        .find((item) => item.name === previous.name && item.value === previous.value);
+    }
+    return null;
+  }
+
+  function settingsError(fragment) {
+    // /do may return the same screen with a validation error and HTTP 200.
+    return fragment.querySelector('.feed > .column > .error:first-child')?.textContent.trim();
   }
 
   function setupCentre() {
@@ -176,6 +188,7 @@
     const body = find('[data-centre-document]');
     const catalog = find('.desk-settings-catalog');
     const profile = find('.centre-profile');
+    const agenda = find('[data-centre-agenda]');
     const list = find('[data-centre-list]');
     const searchForm = find('[data-centre-search]');
     const search = searchForm.querySelector('input');
@@ -188,7 +201,7 @@
     const background = document.getElementById('window');
     const viewport = window.visualViewport;
     let launch, address = 'settings', request, loading = false, writing = false, scrollPosition = 0;
-    let searchTimer, lastRetry, highlight;
+    let searchTimer, screenSearchTimer, lastRetry, highlight, lastFocus;
     const partRequests = new WeakMap();
     const partSearchTimers = new WeakMap();
 
@@ -200,9 +213,11 @@
 
     function fit() {
       if (panel.hidden) return;
+      agenda.hidden = !background.querySelector('[data-centre-has-agenda]');
       const contextPanel = !!background.querySelector('#panel') || !!background.querySelector('.desk-context');
       root.toggleAttribute('data-desk-centre-panel', contextPanel);
       const overlay = compactCentre.matches || (contextPanel && compactWithPanel.matches);
+      const recapture = overlay && !background.inert && background.contains(document.activeElement);
       background.inert = overlay;
       if (overlay) panel.setAttribute('role', 'dialog');
       else panel.removeAttribute('role');
@@ -212,6 +227,7 @@
       const fitViewport = overlay && viewport?.scale === 1;
       panel.style.top = fitViewport ? viewport.offsetTop + 'px' : '';
       panel.style.maxHeight = fitViewport ? viewport.height + 'px' : '';
+      if (recapture) focusCentre();
       const active = document.activeElement;
       if (!fitViewport || !scroller.contains(active)) return;
       const clip = scroller.getBoundingClientRect();
@@ -223,6 +239,7 @@
     function showCatalog(focus = false) {
       address = 'settings';
       highlight = '';
+      lastFocus = null;
       body.hidden = true;
       catalog.hidden = false;
       profile.hidden = false;
@@ -294,7 +311,7 @@
         ids.set(old, node.id);
       }
       for (const node of [fragment, ...fragment.querySelectorAll('*')]) {
-        for (const name of ['for', 'aria-controls', 'aria-labelledby', 'aria-describedby']) {
+        for (const name of ['for', 'aria-controls', 'aria-labelledby', 'aria-describedby', 'aria-errormessage']) {
           if (node.hasAttribute(name)) {
             const tokens = node.getAttribute(name).split(/\s+/).map((token) => ids.get(token) || token);
             node.setAttribute(name, tokens.join(' '));
@@ -463,11 +480,17 @@
         const doc = new DOMParser().parseFromString(result, 'text/html');
         const fragment = doc.getElementById('screen');
         if (!fragment || !settingsAddress(fragment.dataset.screen)) throw new Error('Раздел настроек недоступен.');
+        const failure = writing && settingsError(fragment);
+        if (failure) throw new Error(failure);
         let options = {};
         try { options = JSON.parse(doc.getElementById('option-sets')?.textContent || '{}'); } catch { /* Список остаётся с текущим значением. */ }
         const changedAddress = address !== fragment.dataset.screen;
         address = fragment.dataset.screen;
         highlight = fragment.dataset.highlight || '';
+        if (address === 'settings:models~list') {
+          const searchBox = doc.querySelector('#panel .panel-search');
+          if (searchBox) fragment.querySelector('.filters-bar')?.prepend(searchBox);
+        }
         fragment.removeAttribute('id');
         fragment.removeAttribute('data-highlight');
         fragment.classList.add('desk-settings-document');
@@ -475,7 +498,10 @@
         sema.registerSettingsOptions(fragment, options || {});
         sema.closeSettingsPicker(panel);
         prepareDocument(fragment);
-        const focus = document.activeElement;
+        sema.labelSettingsOptions(fragment);
+        const active = document.activeElement;
+        const hadFocus = panel.contains(active);
+        const focus = hadFocus ? active : lastFocus;
         if (writing && !changedAddress) keepDrafts(fragment);
         body.replaceChildren(fragment);
         body.hidden = false;
@@ -486,10 +512,9 @@
         heading.textContent = 'Настройки';
         show(writing ? 'Настройки сохранены' : '');
         if (changedAddress) scroller.scrollTop = 0;
-        if (!panel.hidden && !highlight) {
-          const next = settingsFocus(body, focus, !changedAddress);
-          (next || (changedAddress ? body.querySelector('h1') : null))?.focus({ preventScroll: true });
-        }
+        const next = settingsFocus(body, focus, !changedAddress);
+        lastFocus = next || body.querySelector('h1');
+        if (!panel.hidden && !highlight && hadFocus) focusCentre();
         body.querySelectorAll('details.fragment[open]').forEach((details) => loadPart(details));
         revealSetting();
         updateSaveBar();
@@ -502,6 +527,7 @@
 
     async function navigate(target, url) {
       clearTimeout(searchTimer);
+      clearTimeout(screenSearchTimer);
       if (writing || (dirty() && !await sema.confirm('В этом разделе остались несохранённые изменения.', 'Перейти без сохранения', true))) return;
       if (target === 'settings') {
         sema.closeSettingsPicker(panel);
@@ -511,6 +537,12 @@
         return;
       }
       await openDocument(url || ownURL('/ui?' + new URLSearchParams({ screen: target }), 'GET'));
+    }
+
+    function focusCentre() {
+      const target = lastFocus?.isConnected && !lastFocus.matches(':disabled, [aria-disabled="true"]') &&
+        lastFocus.getClientRects().length ? lastFocus : (body.hidden ? search : close);
+      target.focus({ preventScroll: true });
     }
 
     function open(origin) {
@@ -530,7 +562,7 @@
         if (!loading && body.hidden && !list.firstElementChild) catalogRequest();
         return;
       }
-      if (!panel.hidden) { if (body.hidden) search.focus(); else close.focus(); return; }
+      if (!panel.hidden) { focusCentre(); return; }
       launch = origin;
       launch.setAttribute('aria-expanded', 'true');
       find('[data-centre-owner-label]').textContent = origin.dataset.centreOwner ? ' · ' + origin.dataset.centreOwner : '';
@@ -538,8 +570,7 @@
       panel.hidden = false;
       fit();
       scroller.scrollTop = scrollPosition;
-      if (body.hidden) search.focus({ preventScroll: true });
-      else close.focus({ preventScroll: true });
+      focusCentre();
       revealSetting();
       const visibleScreen = document.getElementById('screen');
       if (!loading && body.hidden && !dirty() && visibleScreen?.dataset.contentParity === 'memory') {
@@ -562,6 +593,10 @@
       const target = launch?.isConnected ? launch : background.querySelector('[data-centre-open]');
       target?.focus({ preventScroll: true });
     }
+
+    panel.addEventListener('focusin', (event) => {
+      if (body.contains(event.target) || event.target === search) lastFocus = event.target;
+    });
 
     function collect(source, form, submitter) {
       const data = form ? new FormData(form, submitter || undefined) : new FormData();
@@ -623,10 +658,24 @@
       if (target === close) { hide(); return; }
       if (target === retry) { lastRetry?.(); return; }
       if (target === back) { navigate('settings'); return; }
+      if (target === agenda && !agenda.hidden) {
+        event.preventDefault();
+        hide();
+        openScreen('agenda');
+        return;
+      }
       if (target.dataset.centreRoute) { event.preventDefault(); navigate(target.dataset.centreRoute); return; }
       if (!body.contains(target)) return;
       const clickRoute = target.getAttribute('data-centre-data-goto') ||
         (target.hash?.startsWith('#screen=') ? new URLSearchParams(target.hash.slice(1)).get('screen') : '');
+      const url = ownURL(target.getAttribute('data-centre-hx-get'), 'GET');
+      const next = url?.searchParams.get('screen');
+      if (settingsAddress(next)) {
+        event.preventDefault();
+        event.stopPropagation();
+        navigate(next, url);
+        return;
+      }
       if (settingsAddress(clickRoute)) {
         event.preventDefault();
         event.stopPropagation();
@@ -665,14 +714,6 @@
         updateSaveBar();
         return;
       }
-      const url = ownURL(target.getAttribute('data-centre-hx-get'), 'GET');
-      if (url) {
-        event.preventDefault();
-        event.stopPropagation();
-        const next = url.searchParams.get('screen');
-        if (settingsAddress(next)) navigate(next, url);
-        return;
-      }
       if (target.hasAttribute('data-centre-hx-post')) {
         event.preventDefault();
         event.stopPropagation();
@@ -683,6 +724,17 @@
       const field = event.target;
       if (!body.contains(field)) return;
       updateSaveBar();
+      if (field.matches('.filters-bar .panel-search input') && !writing) {
+        const url = ownURL(field.getAttribute('data-centre-hx-get'), 'GET');
+        if (!url || url.searchParams.get('screen') !== address) return;
+        url.searchParams.set('search', field.value.trim());
+        request?.abort();
+        clearTimeout(screenSearchTimer);
+        screenSearchTimer = setTimeout(() => {
+          if (body.contains(field)) openDocument(url);
+        }, 350);
+        return;
+      }
       if (!field.matches('.fragment-search input')) return;
       const details = field.closest('details.fragment');
       if (!details) return;

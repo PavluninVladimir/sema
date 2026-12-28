@@ -10,6 +10,7 @@ type deskNavigation struct {
 	Roots    []deskNavItem
 	Bell     *deskNavItem
 	Settings *deskNavItem
+	Agenda   bool
 	Title    string
 	Add      *Button
 	Context  []Item
@@ -54,6 +55,8 @@ func deskShellNavigation(scr Screen) deskNavigation {
 			out.Bell = &item
 		case "settings":
 			out.Settings = &item
+		case "agenda":
+			out.Agenda = route == "agenda"
 		default:
 			out.Roots = append(out.Roots, item)
 		}

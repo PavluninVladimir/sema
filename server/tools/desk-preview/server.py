@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/compare":
             # В отличие от файлов приложения ресурсы сверки не имеют номера релиза.
             stamp = str((TOOLS / "compare.js").stat().st_mtime_ns).encode()
-            raw = raw.replace(b"compare.js?v=preview4", b"compare.js?v=" + stamp)
+            raw = raw.replace(b"compare.js?v=preview7", b"compare.js?v=" + stamp)
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "

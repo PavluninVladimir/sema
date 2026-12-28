@@ -1,6 +1,6 @@
 'use strict';
 // Страница существует только на локальном стенде. Сравнение использует живой
-// макет PWA и эталон того же экрана GPUI при 1680 × 914 в логических пикселях.
+// макет PWA и эталон того же экрана GPUI в одинаковых логических размерах.
 const screens = {
   'calendar:week':'Календарь', 'agenda':'Все пространства', 'inbox':'Почта',
   'tasks:personal':'Задачи', 'tasks:personal~wiki':'Вики', 'chat:1':'Чат',
@@ -8,22 +8,37 @@ const screens = {
   'health':'Здоровье', 'notifications':'Уведомления'
 };
 const sizes = [[1680,914],[1280,820],[900,640],[430,932],[390,844],[320,640]];
+// Дополнительное окно GPUI не меняет матрицу автоматических проверок.
+const referenceSizes = [sizes[0], [1291,915]];
+const options = [...referenceSizes,...sizes.slice(1)];
 const more = ['mail-client:received~0~1~','mail-client:new','mail-client:folders','mail-client:drafts',
   'calendar:month','calendar:year','calendar:new','calendar:event~demo-meeting-1','tasks:personal~new',
   'tasks:personal~wiki:view:demo-wiki','tasks:personal~wiki:edit:demo-wiki','memory:graph','memory~areas',
   'settings:models~list','settings:models~providers','settings:agents~gateway','settings:access',
   'settings:system~monitor','scripts','modules','skills','queue','setup','settings'];
 const el = id => document.getElementById(id);
-const section = el('section'), size = el('size'), stage = el('stage'), preview = el('preview');
+const theme = el('theme'), section = el('section'), size = el('size'), stage = el('stage'), preview = el('preview');
 const params = new URLSearchParams(location.search);
+const referenceVersion = Date.now();
+// В режиме снимка обе версии занимают одну и ту же область, без панелей стенда.
+const capture = ['pwa','desk'].includes(params.get('capture')) ? params.get('capture') : '';
+if (capture) document.body.classList.add('capture');
 for (const [id,label] of Object.entries(screens)) section.add(new Option(label,id));
-for (const [w,h] of sizes) size.add(new Option(w+' × '+h, w));
+for (const [w,h] of options) size.add(new Option(w+' × '+h, w));
 if (Object.hasOwn(screens, params.get('screen'))) section.value = params.get('screen');
-if (sizes.some(s => s[0] === Number(params.get('width')))) size.value = params.get('width');
-function dimensions() {return sizes[size.selectedIndex];}
+let matchDesk = !options.some(s => s[0] === Number(params.get('width')));
+if (!matchDesk) size.value = params.get('width');
+// Только этот отдельный origin стенда. Используем штатный выбор темы PWA.
+function applyTheme() {
+  try { localStorage.setItem('sema.desk.theme', theme.value); } catch {}
+}
+if (['light','dark','night','system'].includes(params.get('theme'))) theme.value = params.get('theme');
+applyTheme();
+theme.onchange = () => {applyTheme(); display();};
+function dimensions() {return options[size.selectedIndex];}
 function scaleStage() {
   const [w,h] = dimensions();
-  const scale = Math.min(1, document.querySelector('main').clientWidth / w);
+  const scale = Math.min(1, document.querySelector('main').clientWidth / w, capture ? innerHeight / h : 1);
   el('display').style.width = w * scale + 'px';
   el('display').style.height = h * scale + 'px';
   stage.style.width = w + 'px';
@@ -33,6 +48,7 @@ function scaleStage() {
 function blend(percent) {
   el('blend').value = percent;
   el('desk').style.opacity = percent / 100;
+  el('desk').style.visibility = percent > 0 ? 'visible' : 'hidden';
   preview.inert = percent > 0;
   el('native').setAttribute('aria-pressed',String(percent === 100));
   el('web').setAttribute('aria-pressed',String(percent === 0));
@@ -42,17 +58,28 @@ function loadFrame(frame, id, pair) {
   frame.src = '/preview-frame?w='+pair[0]+'&section='+encodeURIComponent(id)+'#screen='+encodeURIComponent(id);
 }
 function display() {
-  const id = section.value, pair = dimensions();
-  const reference = pair[0] === 1680;
-  el('blend').disabled = el('native').disabled = !reference;
-  el('desk').hidden = !reference;
-  el('desk').style.display = reference ? 'block' : 'none';
-  el('desk').src = '/reference/'+id.replaceAll(':','-').replaceAll('~','_')+'.png';
-  el('hint').textContent = reference ? 'Наложение доступно для начального экрана раздела.' : 'Снимки Desk сделаны при 1680 × 914.';
-  el('screen-link').href = '/#screen='+encodeURIComponent(id);
+  const id = section.value, desk = el('desk');
   blend(0);
+  el('blend').disabled = el('native').disabled = true;
+  el('hint').textContent = 'Загружаю снимок Desk…';
+  desk.onload = () => {
+    const ref = referenceSizes.find(([w,h]) => [1,2].some(k => desk.naturalWidth === w*k && desk.naturalHeight === h*k));
+    if (!ref) {el('hint').textContent = 'Размер снимка Desk не поддерживается.'; return;}
+    if (matchDesk && dimensions() !== ref) {
+      size.value = String(ref[0]);
+      scaleStage();
+      loadFrame(preview, id, ref);
+    }
+    [desk.width,desk.height] = ref;
+    const available = dimensions() === ref;
+    el('blend').disabled = el('native').disabled = !available;
+    el('hint').textContent = available ? 'Наложение доступно для начального экрана раздела.' : 'Для наложения выберите '+ref.join(' × ')+'.';
+    blend(capture === 'desk' && available ? 100 : 0);
+  };
+  desk.src = '/reference/'+id.replaceAll(':','-').replaceAll('~','_')+'.png?v='+referenceVersion;
+  el('screen-link').href = '/#screen='+encodeURIComponent(id);
   scaleStage();
-  loadFrame(preview, id, pair);
+  loadFrame(preview, id, dimensions());
 }
 function describe(target) {
   const short = (target.getAttribute('aria-label') || target.getAttribute('title') || target.textContent.trim()).slice(0,20);
@@ -166,7 +193,8 @@ async function check() {
   await Promise.all(Array.from({length:5},worker));
   el('run').disabled = false;
 }
-section.onchange = size.onchange = display;
+section.onchange = display;
+size.onchange = () => {matchDesk = false; display();};
 el('desk').onerror = () => {blend(0);el('native').disabled = el('blend').disabled = true;el('hint').textContent='Нет снимка для этого раздела.';};
 el('blend').oninput = () => blend(+el('blend').value);
 el('native').onclick = () => blend(100);
@@ -174,4 +202,4 @@ el('web').onclick = () => blend(0);
 el('run').onclick = check;
 window.addEventListener('resize',scaleStage);
 display();
-if (['all','mobile','more','full'].includes(params.get('check'))) check();
+if (!capture && ['all','mobile','more','full'].includes(params.get('check'))) check();

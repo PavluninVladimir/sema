@@ -2920,6 +2920,25 @@ const optionSets = () => {
 const settingsOptionSets = new WeakMap();
 sema.registerSettingsOptions = (screen, options) => settingsOptionSets.set(screen, options);
 
+const settingsOptionLabel = (picker, value) => {
+  if (value !== '' && value !== 'нет') return value;
+  const action = picker.getAttribute('hx-vals') ?? picker.getAttribute('data-centre-hx-vals');
+  if (action?.includes('"action":"set_role_model"')) return 'Не назначена';
+  if (action?.includes('"action":"set_role_spare"') || action?.includes('"action":"set_default_spare"')) return 'Без запасной';
+  return value;
+};
+sema.labelSettingsOptions = (scope) => {
+  for (const picker of scope.querySelectorAll('select[data-option-set]')) {
+    for (const option of picker.options) option.textContent = settingsOptionLabel(picker, option.value);
+  }
+};
+const labelScreenOptions = () => {
+  const scope = document.querySelector('#screen[data-content-parity="models"]');
+  if (scope) sema.labelSettingsOptions(scope);
+};
+document.addEventListener('DOMContentLoaded', labelScreenOptions);
+document.body.addEventListener('htmx:after:swap', labelScreenOptions);
+
 let pickerFor = null;
 const closePicker = () => {
   const win = document.getElementById('set-picker');
@@ -2956,7 +2975,7 @@ const openPicker = (picker) => {
       row.className = 'option' + (v === currentValue ? ' selected' : '');
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', v === currentValue ? 'true' : 'false');
-      row.textContent = v;
+      row.textContent = settingsOptionLabel(picker, v);
       row.addEventListener('click', () => choose(picker, v));
       listBox.appendChild(row);
     });
@@ -2970,13 +2989,13 @@ const openPicker = (picker) => {
   draw(set);
   field.addEventListener('input', () => {
     const words = field.value.trim().toLowerCase();
-    draw(words ? set.filter((v) => v.toLowerCase().includes(words)) : set);
+    draw(words ? set.filter((v) => settingsOptionLabel(picker, v).toLowerCase().includes(words) || v.toLowerCase().includes(words)) : set);
   });
   field.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') return;
     if (ev.key === 'Enter') {
       const first = listBox.querySelector('.option');
-      if (first) { ev.preventDefault(); choose(picker, first.textContent); }
+      if (first) { ev.preventDefault(); first.click(); }
       return;
     }
     if (ev.key === 'ArrowDown') {
@@ -3013,7 +3032,7 @@ const openPicker = (picker) => {
 // событием, каким он отдавал выбор из выпадашки
 const choose = (picker, value) => {
   if (![...picker.options].some((o) => o.value === value)) {
-    picker.add(new Option(value, value));
+    picker.add(new Option(settingsOptionLabel(picker, value), value));
   }
   picker.value = value;
   closePicker();

@@ -7,6 +7,13 @@
   const requestTimeout = 10000;
   const refreshInterval = 30000;
   const visibilities = ['hidden','busy','details'];
+  const connectionNotices = {
+    awaiting:'Подтвердите доступ в открывшемся окне пространства.',
+    revoked:'Доступ отозван. В настройках нажмите «Открыть доступ».',
+    closed:'Окно закрыто. В настройках нажмите «Открыть доступ».',
+    blocked:'Браузер заблокировал окно. Разрешите открыть его и повторите.',
+    insecure:'Подключение окна требует защищённого адреса.',
+  };
   function validDate(date) {
     return typeof date==='string' && datePattern.test(date) && Number.isFinite(Date.parse(date)) &&
       new Date(date).toISOString().slice(0,10)===date;
@@ -31,8 +38,10 @@
     return request;
   }
   function expirePeer(peer,now=Date.now()) {
-    if (peer.granted && (!peer.window || peer.window.closed)) {
+    if (peer.window?.closed || peer.granted && !peer.window) {
       peer.granted=false;
+      peer.window=null;
+      peer.connection='closed';
       clearPeer(peer);
       return true;
     }
@@ -50,6 +59,7 @@
       if (m.epoch<=(peer.epoch||0)) return null;
       peer.epoch=m.epoch;
       peer.granted=m.kind==='granted';
+      peer.connection=peer.granted?'':'revoked';
       clearPeer(peer);
       return m.kind;
     }
@@ -368,6 +378,8 @@
       this.meta.append(dateControl,node('span','ap-muted ap-zone',zone),this.coverage);
       this.status=node('div','ap-status');
       this.status.setAttribute('role','status');
+      this.connectionStatus=node('div','ap-connection-status');
+      this.connectionStatus.setAttribute('role','status');
       const columns=node('div','ap-columns');
       this.list=node('section','ap-list');
       this.setting=node('aside','ap-settings'); this.setting.hidden=true;
@@ -375,7 +387,7 @@
       this.manage=node('section','ap-sources');
       this.setting.append(this.preferences,this.manage);
       columns.append(this.list,this.setting);
-      outer.append(heading,this.meta,this.status,columns);
+      outer.append(heading,this.meta,this.status,this.connectionStatus,columns);
       this.el.replaceChildren(outer);
       this.el.closest('#screen')?.classList.add('agenda-enhanced');
       this.sourceSettings();
@@ -439,6 +451,7 @@
         expirePeer(p);
         return [p.name,p.granted && p.result?.date===this.date ? p.result.value : null];
       })],bounds);
+      this.showConnections();
       this.dateLabel.textContent=dates.formatToParts(bounds[0]).filter(p=>p.type!=='literal').map(p=>p.value).join(' ');
       this.coverage.textContent=this.loading && !local ? '' : 'Полные данные · '+result.full+' из '+result.total;
       this.list.replaceChildren();
@@ -465,7 +478,9 @@
           item.allDay ? 'Весь день' : Number.isFinite(item.start) && item.start<item.end ? this.showTime(item.start,item.end,bounds) :
           Number.isFinite(item.at) ? time() : 'Время неизвестно';
         const space=node('span','ap-space');
-        space.append(node('b','ap-badge',item.label.slice(0,1).toUpperCase()),node('span','',item.label));
+        const badge=node('b','ap-badge',item.label.slice(0,1).toUpperCase());
+        badge.setAttribute('aria-hidden','true');
+        space.append(badge,node('span','',item.label));
         row.append(node('span','ap-muted',date),space,node('strong','',item.title));
         rows.append(row);
       }
@@ -483,6 +498,14 @@
     notice(message,error=false) {
       this.status.textContent=message;
       this.status.classList.toggle('ap-error',error);
+    }
+    showConnections() {
+      const entries=[...peers.values()].filter(peer=>peer.connection).map(peer=>[peer.name,peer.connection]);
+      const key=JSON.stringify(entries);
+      if (key===this.connectionNoticesKey) return;
+      this.connectionNoticesKey=key;
+      this.connectionStatus.replaceChildren(...entries.map(([name,state]) =>
+        node('div',state==='blocked' || state==='insecure' ? 'ap-error' : 'ap-muted',name+' · '+connectionNotices[state])));
     }
     renderSettings() {
       const group=this.preferences;
@@ -616,7 +639,9 @@
       section.append(form);
     }
     connect(peer) {
-      if (typeof crypto.randomUUID !== 'function') { this.notice('Подключение окна требует защищённого адреса.',true); return; }
+      if (typeof crypto.randomUUID !== 'function') {
+        peer.connection='insecure'; this.draw(); return;
+      }
       peer.window?.close();
       peer.nonce=crypto.randomUUID();
       peer.granted=false; peer.epoch=0; peer.seq=0;
@@ -625,8 +650,7 @@
       page.searchParams.set('agenda-share','1');
       page.hash=new URLSearchParams({screen:'agenda',viewer:location.origin,nonce:peer.nonce}).toString();
       peer.window=window.open(page,'_blank','popup,width=700,height=560');
-      if (!peer.window) this.notice('Браузер заблокировал окно. Разрешите открыть его и повторите.',true);
-      else this.notice('Подтвердите доступ в открывшемся окне пространства.');
+      peer.connection=peer.window?'awaiting':'blocked';
       this.draw();
     }
   }

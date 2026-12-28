@@ -4,7 +4,7 @@ const deskShellTemplate = `
 {{define "desk-navigation"}}
 <div class="desk-navigation">
   <nav class="desk-rail" aria-label="Основные разделы Сёмы">
-    {{if .Settings}}<button type="button" class="desk-rail-button desk-space" data-desk-space data-centre-owner="{{.Owner}}"
+    {{if .Settings}}<button type="button" class="desk-rail-button desk-space" data-desk-space data-centre-owner="{{.Owner}}"{{if .Agenda}} data-centre-has-agenda{{end}}
       aria-controls="desk-settings" aria-expanded="false" aria-label="Пространства и профили" title="Пространства и профили{{if .Owner}} · {{.Owner}}{{end}}">
       <span aria-hidden="true">{{if .Owner}}{{firstLetter .Owner}}{{else}}С{{end}}</span>
     </button>{{end}}

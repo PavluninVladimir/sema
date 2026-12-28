@@ -36,14 +36,18 @@ th{background:#242933;position:sticky;top:0}
 #samples{position:absolute;left:0;top:0;overflow:hidden;width:1px;height:1px;pointer-events:none;opacity:0}
 #samples iframe{position:absolute;inset:0}
 small{font-size:13px;color:#a6afbf}
+.capture :is(header,footer,.tools,#report,#status){display:none}
+.capture main{margin:0}
+.capture #display{border-radius:0;box-shadow:none}
 </style>
-<script src="/compare.js?v=preview4" defer></script>
+<script src="/compare.js?v=preview7" defer></script>
 </head>
 <body>
 <header>
 <h1><b aria-hidden="true">С</b>Сравнение Desk и PWA</h1>
 <label>Раздел <select id="section"></select></label>
 <label>Размер PWA <select id="size"></select></label>
+<label>Тема PWA <select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="night">Ночная</option><option value="system">Системная</option></select></label>
 <button id="run">Проверить размеры</button>
 </header>
 <main>

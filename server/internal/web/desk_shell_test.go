@@ -118,6 +118,32 @@ func TestDeskShellSharesTheContentContractAcrossSections(t *testing.T) {
 	}
 }
 
+func TestDeskShellOpensAgendaThroughSpace(t *testing.T) {
+	for _, addr := range []string{"calendar:seven", "health", "settings:agents", "tasks:personal", "agenda"} {
+		t.Run(addr, func(t *testing.T) {
+			doc := renderDeskShellTestScreen(t, Screen{Addr: addr, Owner: "Ольга", Items: []Item{
+				{Key: "settings", Addr: "settings", Name: "Настройки"},
+				{Key: "agenda", Addr: "agenda", Name: "Все пространства"},
+			}})
+			separateRail, desktopSpace, mobileEntry := false, false, false
+			visitDeskShellTestNodes(doc, func(node *html.Node) {
+				separateRail = separateRail || deskShellTestAttr(node, "data-desk-root") == "agenda"
+				agenda := false
+				for _, attr := range node.Attr {
+					agenda = agenda || attr.Key == "data-centre-has-agenda"
+				}
+				if agenda {
+					desktopSpace = desktopSpace || strings.Contains(deskShellTestAttr(node, "class"), "desk-space")
+					mobileEntry = mobileEntry || strings.Contains(deskShellTestAttr(node, "class"), "space-picker")
+				}
+			})
+			if separateRail || !desktopSpace || !mobileEntry {
+				t.Fatalf("повестка должна открываться из меню пространства: rail=%t desktop=%t mobile=%t", separateRail, desktopSpace, mobileEntry)
+			}
+		})
+	}
+}
+
 func TestDeskShellVersionedAssetsAndCentreScope(t *testing.T) {
 	handler := Handler()
 	for _, path := range []string{

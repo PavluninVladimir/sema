@@ -24,7 +24,8 @@
 .ap-date-control:focus-within { outline:2px solid var(--accent,#5476df); outline-offset:3px; border-radius:3px; }
 .ap-date { position:absolute; inset:0; width:100%; min-width:0; height:100%; opacity:0; cursor:pointer; }
 .ap-date::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:auto; height:auto; cursor:pointer; }
-.ap-status:empty { display:none; }
+.ap-status:empty, .ap-connection-status:empty { display:none; }
+.ap-connection-status { display:grid; gap:4px; }
 .ap-columns { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:20px; }
 .ap-list { display:grid; gap:12px; min-width:0; }
 .ap-list > p { margin:0; }
@@ -38,8 +39,7 @@
 .ap-row { display:grid; grid-template-columns:140px 152px minmax(0,1fr); gap:10px; align-items:center; border-block-end:1px solid var(--ap-row-line); padding:12px; }
 .ap-space { display:flex; gap:6px; align-items:center; overflow-wrap:anywhere; }
 .ap-row strong { font-size:14px; font-weight:500; overflow-wrap:anywhere; }
-.ap-badge { height:22px; width:22px; flex:none; display:grid; place-items:center; border-radius:9px; color:var(--on-hue,#fff); background:var(--surface,#4a4e5b); }
-:root:not([data-desk-theme="dark"]):not([data-desk-theme="night"]) .ap-badge { background:var(--hue-grey,#686b74); }
+.ap-badge { height:22px; width:22px; flex:none; display:grid; place-items:center; border-radius:9px; color:#fff; background:var(--avatar-bg,#686b74); }
 .ap-settings { padding:16px; display:grid; gap:14px; }
 .ap-settings[hidden] { display:none; }
 .ap-settings h2 { font-size:16px; margin:0 0 8px; }

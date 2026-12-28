@@ -92,7 +92,15 @@
       - (b.text === 'Весь день' ? -1 : range(b.text)?.[0] ?? 1440));
   }
   function scheduleDate(agenda, selected, today) {
-    return agenda?.id <= today && today < agenda?.meta ? today : selected;
+    const focus = agenda?.children?.find(d => d.level === 'selected' && d.style !== 'invitation-day');
+    return focus?.id || (agenda?.id <= today && today < agenda?.meta ? today : selected);
+  }
+  function workGaps(rows, hours, now) {
+    const [start, end] = (hours || '').split('-').map(minute);
+    const earliest = now == null ? 0 : minute(now);
+    if (start == null || end == null || earliest == null || start >= end ||
+        rows.some(item => item.text !== 'Весь день' && !range(item.text))) return [];
+    return gaps(rows, Math.max(start, earliest), end);
   }
   function planTargets(agenda, day, hidden) {
     const rows = agenda?.children?.find(item => item.id === day)?.children || [];
@@ -101,7 +109,7 @@
       .filter(action => action?.action === '$goto' && action.target?.startsWith('calendar:event~'))
       .map(action => action.target))].slice(0,40);
   }
-  if (typeof module !== 'undefined') module.exports = {minute, range, layout, gaps, quickEntry, scheduleRows, scheduleDate, planTargets};
+  if (typeof module !== 'undefined') module.exports = {minute, range, layout, gaps, workGaps, quickEntry, scheduleRows, scheduleDate, planTargets};
   if (typeof document === 'undefined') return;
 
   const modes = new Set(['calendar', 'calendar:day', 'calendar:three', 'calendar:week', 'calendar:work', 'calendar:seven', 'calendar:month', 'calendar:year', 'calendar:agenda']);
@@ -225,11 +233,20 @@
         }));
         if (!this.node.isConnected) return;
         this.key = this.nav?.id || this.screen.split('~')[1]?.slice(0, 10) || '';
+        this.calendarUnavailable = ['loading','error'].includes(this.nav?.level);
+        if (!this.sending) {
+          const status = this.calendarUnavailable ? this.nav.subtitle || 'Проверяю встречи…' : '';
+          this.notice(status,this.nav?.level === 'error');
+        }
         this.render(this.doc);
         const waiting = this.nav?.level === 'loading' || this.doc.components?.some(c => c.style === 'meeting-loading');
         if (waiting) this.timer = setTimeout(() => this.update(true), 2500);
       } catch (e) {
-        if (e.name !== 'AbortError' && this.node.isConnected) this.notice(e.message, true);
+        if (e.name !== 'AbortError' && this.node.isConnected) {
+          this.calendarUnavailable = true;
+          this.node.querySelectorAll('.cp-gaps, .cp-gap').forEach(el => el.remove());
+          this.notice(e.message, true);
+        }
       } finally {
         this.busy = false;
         if (this.refreshPending && this.node.isConnected) {
@@ -470,6 +487,9 @@
           event.preventDefault();
           this.openNewEvent(newEvent);
         });
+        const shortcut = dom('kbd','cp-shortcut','C');
+        shortcut.setAttribute('aria-hidden','true');
+        create.append(shortcut);
         side.append(create);
       }
       if (prefs.invites) {
@@ -694,6 +714,7 @@
         pinned.append(allDay);
         const column = dom('div','cp-hour-column');
         if ([0,6].includes(new Date(day.id+'T12:00:00Z').getUTCDay())) column.classList.add('cp-weekend');
+        if (day.level === 'selected' || day.id === this.nav.id) column.classList.add('cp-focus-day');
         const work = dom('div','cp-work-hours');
         work.style.setProperty('--cp-start',(start ?? 540) / 14.4 + '%');
         work.style.setProperty('--cp-duration',((end ?? 1080)-(start ?? 540)) / 14.4 + '%');
@@ -706,7 +727,8 @@
           }
           column.append(hour);
         }
-        for (const [a,b] of (canCreate ? gaps(entries,start ?? 540,end ?? 1080) : [])) {
+        const available = canCreate && !this.calendarUnavailable && !this.hidden.size;
+        for (const [a,b] of (available ? workGaps(entries,grid.meta,day.style === 'today' ? this.nav.meta : null) : [])) {
           const gap = link('Свободно','calendar:new~'+day.id+'T'+time(a),'cp-gap');
           gap.title = time(a)+' – '+time(b);
           gap.style.top = a / 14.4 + '%';
@@ -715,6 +737,8 @@
         }
         for (const slot of layout(entries)) {
           const card = this.eventRow(slot.row,day.id);
+          const height = (slot.end-slot.start) * 0.8;
+          card.dataset.size = height < 34 ? 'short' : height < 45 ? 'normal' : height < 64 ? 'tall' : 'long';
           card.style.top = slot.start / 14.4 + '%';
           card.style.height = (slot.end-slot.start) / 14.4 + '%';
           card.style.left = slot.lane / slot.lanes * 100 + '%';
@@ -804,12 +828,23 @@
           const item = dom('li','cp-today-row');
           const when = dom('span','cp-today-time',row.text?.split('–')[0] || '');
           const details = dom('div','cp-today-details');
+          if (row.tint === 'NoResponseReceived') details.append(dom('span','cp-pending','Нет ответа'));
           details.append(this.eventLink(row,'cp-today-event'));
           if (row.caption) details.append(dom('div','cp-muted',row.caption));
           item.append(when,details);
           list.append(item);
         }
         box.append(list);
+      }
+      if (!this.calendarUnavailable && !this.hidden.size && day?.level === 'selected') {
+        const free = workGaps(rows,this.grid?.meta,date === today ? this.nav.meta : null);
+        if (free.length) {
+          const section = dom('div','cp-gaps');
+          const note = rows.some(row => row.text === 'Весь день') ? ' без учёта событий на весь день' : '';
+          section.append(dom('p','cp-muted','Окна от 15 минут'+note),
+            dom('p','',free.map(([a,b]) => time(a)+'–'+time(b)).join(', ')));
+          box.append(section);
+        }
       }
       return box;
     }
@@ -832,7 +867,9 @@
       const event = row.actions?.[0];
       const label = event?.target?.startsWith('calendar:event~') ? this.eventLink(row,'cp-event-name')
         : event ? this.action(event,row.title || row.subtitle,'cp-event-name') : dom('strong','cp-event-name',row.title);
-      card.append(dom('span','cp-event-time',(withDate ? day+' · ' : '') + (row.text || '')), label);
+      const response = {NoResponseReceived:'Нет ответа',Tentative:'Возможно',Decline:'Не пойду'}[row.tint];
+      if (response) card.dataset.response = row.tint;
+      card.append(dom('span','cp-event-time',(withDate ? day+' · ' : '') + (response && !withDate ? response : row.text || '')), label);
       card.title = [row.text,row.title,row.caption].filter(Boolean).join(' · ');
       const hasMenu = !!(row.menu?.length || row.level || row.style === 'invitation' || row.id && event);
       if (hasMenu) {

@@ -226,6 +226,7 @@
 
 @media (max-width: 720px) {
   #menu .phone-theme { display: flex; justify-content: flex-end; }
+  #menu .space-picker { min-width: 44px; min-height: 44px; border: 0; cursor: pointer; }
   /* Внутри прокручиваемой ленты выступающий за границы кнопки псевдоэлемент
      обрезается. Вся область нажатия должна помещаться в самой вкладке. */
   #screen .segment, #panel .segment, .desk-settings .segment {
@@ -284,6 +285,7 @@
 .desk-settings .centre-profile [data-centre-address] { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .desk-settings .centre-profile [data-centre-address] label { min-width: 0; flex: 1; }
 .desk-settings .centre-profile [data-centre-address] input { display: block; width: 100%; }
+.desk-settings .centre-agenda:not([hidden]) { display: inline-flex; align-items: center; margin-block-start: 10px; }
 [data-desk-settings-document] { min-width: 0; }
 [data-desk-settings-document] .header { background: var(--bg); }
 [data-desk-settings-document] .feed { overflow: visible; }
@@ -294,8 +296,66 @@
 @media (max-width: 720px) {
   .desk-settings-top form { flex-basis: 100%; }
   .desk-settings-top input { font-size: 16px; min-height: 44px; }
-  .desk-settings-top button, .desk-settings-catalog a, .desk-settings .centre-profile :is(summary,button,input) { min-height: 44px; }
+  .desk-settings-top button, .desk-settings-catalog a, .desk-settings .centre-profile :is(summary,button,input,.centre-agenda) { min-height: 44px; }
   [data-desk-settings-document] :is(.segment, .table select) { min-height: 44px; }
+}
+@media (min-width: 721px) {
+  #middle > #panel:has(~ #screen[data-personal-parity]) .panel-row .item {
+    min-height: 34px; padding-block: 4px; align-items: center;
+  }
+  #middle > #panel:has(~ #screen[data-personal-parity]) .panel-row .counter { align-self: center; }
+}
+
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .section:has(> .section-card > .empty),
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold,
+#screen[data-content-parity="health"] .feed > .column > .section:not(:has(> .cards)) {
+  border: 1px solid var(--border); border-radius: 9px; background: var(--card);
+}
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .section:has(> .section-card > .empty) .section-header,
+#screen[data-content-parity="health"] .section > :is(.section-header, h2.section-heading) {
+  padding: 8px 14px; border-bottom: 1px solid var(--border-subtle);
+}
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .section:has(> .section-card > .empty) .section-heading,
+#screen[data-content-parity="health"] .section > :is(.section-header, h2.section-heading) .section-heading,
+#screen[data-content-parity="health"] .section > h2.section-heading { margin: 0; }
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .section-heading::after,
+#screen[data-content-parity="health"] .section-heading::after { content: none; }
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold > summary.section-heading,
+#screen[data-content-parity="health"] .fold > summary.section-heading { margin: 0; padding: 8px 14px; }
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px;
+  align-items: center; padding: 12px 14px; text-align: start;
+}
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty > .icon { display: none; }
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty > :is(.title, .caption) {
+  grid-column: 1; margin: 0; max-width: none;
+}
+:is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty > .action {
+  grid-column: 2; grid-row: 1 / span 2; margin: 0;
+}
+#screen[data-content-parity="health"] .section-card > :is(.paragraph, .caption) { margin: 0; padding: 8px 14px; }
+#screen[data-content-parity="health"] .cards .value-large { font-size: var(--fs-title); font-weight: 500; }
+#screen[data-content-parity="health"] .table-empty { padding-inline: 14px; }
+:is(#screen, [data-desk-settings-document])[data-content-parity="models"] tr[data-hl^="r:role-"] .select-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%);
+}
+:is(#screen, [data-desk-settings-document])[data-content-parity="models"] tr[data-hl^="r:role-"] td.controls .action {
+  white-space: normal; overflow-wrap: anywhere;
+}
+@media (min-width: 960px) {
+  #screen[data-content-parity="models"] .table-scroll:has(tr[data-hl^="r:role-"]) {
+    border: 1px solid var(--border); border-radius: 9px; background: var(--card);
+  }
+  #screen[data-content-parity="models"] tr[data-hl^="r:role-"] > .who { padding-inline-start: 14px; }
+  #screen[data-content-parity="models"] tr[data-hl^="r:role-"] > .who small { max-width: 36ch; }
+  #screen[data-content-parity="models"] tr[data-hl^="r:role-"] .has-select:has(select[data-option-set]) select { min-width: 0; }
+}
+@media (max-width: 720px) {
+  :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty { grid-template-columns: minmax(0, 1fr); }
+  :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .empty > .action {
+    grid-column: 1; grid-row: auto; justify-self: start;
+  }
+  :is(#screen, [data-desk-settings-document])[data-content-parity="agents"] .fold > summary.section-heading { min-height: 44px; flex-wrap: wrap; }
 }
 @container desk-settings (max-width: 600px) {
   [data-desk-settings-document][data-content-parity="models"] .table {
@@ -306,6 +366,16 @@
   [data-desk-settings-document][data-content-parity="models"] .table td.table-cell.has-select select {
     width: 100%;
     min-width: 0;
+  }
+  [data-desk-settings-document][data-content-parity="models"] .table:has(tr[data-hl^="r:role-"]) :is(tbody, tr, td) {
+    display: block; width: 100%; min-width: 0;
+  }
+  [data-desk-settings-document][data-content-parity="models"] .table:has(tr[data-hl^="r:role-"]) thead { display: none; }
+  [data-desk-settings-document][data-content-parity="models"] tr[data-hl^="r:role-"] td.table-cell[data-label] {
+    display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); align-items: center; gap: 8px;
+  }
+  [data-desk-settings-document][data-content-parity="models"] tr[data-hl^="r:role-"] td[data-label]::before {
+    content: attr(data-label); color: var(--text-faint); font-size: var(--fs-meta);
   }
 }
 @media (min-width: 1430px) {

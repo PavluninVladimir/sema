@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { runInNewContext } = require('node:vm');
-const { scheduleRows, scheduleDate, quickEntry, planTargets } = require('../../internal/web/static/calendar_parity.js');
+const { scheduleRows, scheduleDate, quickEntry, planTargets, workGaps } = require('../../internal/web/static/calendar_parity.js');
 
 const day = '2026-12-27';
 const earlier = '2026-12-21';
@@ -79,6 +79,28 @@ planner.doc = { toolbarActions: [] };
 assert.equal(findLinks(planner.hours(grid, agenda)).some(href => href.includes('calendar%3Anew')), false);
 planner.doc.toolbarActions.push({ action: '$goto', target: 'calendar:new~' + day });
 assert.equal(findLinks(planner.hours(grid, agenda)).some(href => href.includes('calendar%3Anew')), true);
+const focused = { ...agenda, children: [{id:earlier, level:'selected',children:[]}, ...agenda.children] };
+assert.equal(scheduleDate(focused, earlier, day), earlier);
+assert.deepEqual(workGaps(items, grid.meta, '09:50'), [[645,690],[750,900],[930,1080]]);
+assert.deepEqual(workGaps(items, grid.meta, '18:30'), []);
+assert.deepEqual(workGaps(items, 'недоступно', '11:00'), []);
+assert.deepEqual(workGaps([{text:'неизвестно'}], grid.meta, '11:00'), []);
+const calendar = Object.assign(Object.create(scope.Calendar.prototype), {
+  grid, agenda: {...agenda, children:[{id:day,level:'selected',children:items}]},
+  nav:{id:day, meta:'10:20'}, hidden:new Set(), today:()=>day, doc:planner.doc,
+});
+const free=calendar.todayPanel().querySelector('.cp-gaps');
+assert.match(free.children[0].textContent,/без учёта событий на весь день/);
+assert.equal(free.children[1].textContent,'10:45–11:30, 12:30–15:00, 15:30–18:00');
+const allNodes = el => [el, ...el.children.flatMap(allNodes)];
+const cards = allNodes(calendar.hours(grid, calendar.agenda)).filter(el => el.dataset.size);
+assert.ok(cards.some(el => el.dataset.size === 'short' && el.querySelector('.cp-event-name').textContent === 'Позднее событие'));
+calendar.hidden.add('ews:work');
+assert.equal(calendar.todayPanel().querySelector('.cp-gaps'), null);
+calendar.hidden.clear();
+calendar.calendarUnavailable=true;
+assert.equal(calendar.todayPanel().querySelector('.cp-gaps'),null);
+assert.equal(calendar.hours(grid, calendar.agenda).querySelector('.cp-gap'), null);
 const dock = new Element('div');
 planner.renderDock(dock);
 assert.equal(dock.children[0].className, 'cp-today');

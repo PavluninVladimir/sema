@@ -40,6 +40,8 @@ def main():
     parser.add_argument("desk", type=Path)
     parser.add_argument("server", type=Path)
     parser.add_argument("--screen", default="calendar:week")
+    parser.add_argument("--size", choices=("1680x914", "1291x915"), default="1680x914",
+                        help="Logical window size for the GPUI reference")
     parser.add_argument("--screenshot", type=Path, help="PNG from a debug build with gpui-kit/driver")
     args = parser.parse_args()
     if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
@@ -65,7 +67,7 @@ def main():
         command = ["/usr/bin/sandbox-exec", "-p", policy, str(desk)]
         if not args.screenshot:
             return subprocess.run(command, cwd=home, env=env).returncode
-        env.update(GPUI_KIT_DRIVER="stdin", GPUI_KIT_DRIVER_SIZE="1680x914")
+        env.update(GPUI_KIT_DRIVER="stdin", GPUI_KIT_DRIVER_SIZE=args.size)
         png = Path(home) / "reference.png"
         # Общая повестка открывается переключателем пространств поверх документа.
         commands = ["wait 2350", "windows"]
@@ -78,8 +80,9 @@ def main():
         if len(replies) != len(commands) or not all(item.get("ok") for item in replies) or not png.is_file():
             raise RuntimeError("GPUI не подтвердил снимок " + str([r for r in replies if not r.get("ok")]))
         shot = replies[-2]
-        if (shot["width"], shot["height"]) != (1680 * shot["scale"], 914 * shot["scale"]):
-            raise RuntimeError("Размер окна Desk изменился")
+        actual = (shot["width"] / shot["scale"], shot["height"] / shot["scale"])
+        if actual != tuple(map(int, args.size.split("x"))):
+            raise RuntimeError(f"Окно Desk имеет размер {actual[0]:g}x{actual[1]:g}, ожидался {args.size}")
         with args.screenshot.open("xb") as target, png.open("rb") as source:
             shutil.copyfileobj(source, target)
         print(args.screenshot, shot["width"], shot["height"], shot["scale"])

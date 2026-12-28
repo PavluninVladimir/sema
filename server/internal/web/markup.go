@@ -7,13 +7,16 @@ const markupTemplate = `
 <aside id="menu" aria-label="Разделы"
   hx-get="/ui?screen={{.Addr | urlquery}}" hx-select="#menu" hx-target="#menu" hx-swap="outerHTML" hx-trigger="sema:menu"
   data-waiting="{{.Waiting}}">
-  {{template "desk-navigation" (deskNav .)}}
+  {{$navigation := deskNav .}}
+  {{template "desk-navigation" $navigation}}
   <!-- ручка и шапка видны только на телефоне: там меню приезжает снизу
        шторкой, и ей нужно за что тянуть и чем представиться -->
   <div class="grabber" aria-hidden="true"><span></span></div>
-  {{if .Owner}}
+  {{if or .Owner $navigation.Agenda}}
   <div class="menu-header">
-    <span class="face" aria-hidden="true">{{firstLetter .Owner}}</span>
+    {{if $navigation.Agenda}}<button type="button" class="face space-picker" data-desk-space data-centre-has-agenda data-centre-owner="{{.Owner}}"
+      aria-controls="desk-settings" aria-expanded="false" aria-label="Пространства и профили">{{if .Owner}}{{firstLetter .Owner}}{{else}}С{{end}}</button>
+    {{else}}<span class="face" aria-hidden="true">{{firstLetter .Owner}}</span>{{end}}
     <span class="owner">{{.Owner}}</span>
     <button class="icon-action" aria-label="Настройки"
             hx-get="/ui?screen=settings" hx-target="#window" hx-swap="innerHTML">{{icon "gearshape" "icon-18"}}</button>
@@ -57,6 +60,9 @@ const markupTemplate = `
 <main id="middle">
 {{$mailPanel := eq .PanelKind "mail"}}
 {{$mailSearch := and .Search $mailPanel}}
+{{$memoryPage := deskAddress .Addr "memory"}}
+{{$memoryReturn := false}}
+{{if $memoryPage}}{{range .Panel}}{{if and (eq .Addr "memory") .Selected}}{{$memoryReturn = true}}{{end}}{{end}}{{end}}
 {{if or .Panel .PanelTitle}}
 {{$sections := eq .PanelKind "sections"}}
 <div id="panel"{{if .PanelKind}} class="{{.PanelKind}}"{{end}}{{if $mailPanel}} data-mail-folder="{{.Tab}}"{{else}} data-desk-collapsible{{end}}{{if $sections}} role="navigation" aria-label="Группы настроек"{{end}}>
@@ -67,6 +73,7 @@ const markupTemplate = `
     <div class="title">{{.PanelTitle}}</div>
     {{with .PanelAdd}}<button class="action" {{attrs .}}>+</button>{{end}}
   </div>
+  {{if $memoryReturn}}<button class="action memory-return-panel" type="button" data-memory-return hidden></button>{{end}}
   {{if $mailSearch}}
   <div class="letter-search">
     <input class="search" id="search" type="search" name="search" placeholder="Поиск по почте" aria-label="Поиск по почте" autocomplete="off" value="{{.SearchQuery}}"
@@ -139,7 +146,8 @@ const markupTemplate = `
 <script id="option-sets" type="application/json">{{optionSets .OptionSets}}</script>
 {{end}}
 {{$contentKind := deskKind .}}
-<section id="screen" class="screen" data-content-parity="{{$contentKind}}"{{if deskAddress .Addr "tasks:personal"}} data-personal-parity{{end}}
+{{$files := eq $contentKind "files"}}
+<section id="screen" class="screen" data-content-parity="{{$contentKind}}"{{if deskAddress .Addr "tasks:personal"}} data-personal-parity{{end}}{{if $memoryPage}} data-memory-content{{end}}
   data-screen="{{.Addr}}" data-limit="{{.Limit}}" data-filter="{{.Filter}}"
   data-poll="{{.PollSec}}" data-poll-wired="{{.PollSecWired}}"
   data-prefetch="{{.Prefetch}}" data-prefetch-ms="{{.PrefetchMs}}"
@@ -167,6 +175,7 @@ const markupTemplate = `
       data-act="panel">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
     <div class="heading">
       {{if not (and (eq .PanelKind "sections") .Search)}}{{template "phone-bell" .}}{{end}}
+      {{if $memoryReturn}}<button class="action memory-return-page" type="button" data-memory-return hidden></button>{{end}}
       {{if or .Breadcrumb .Here}}
       <nav class="crumbs" aria-label="Где мы находимся">
         {{range .Breadcrumb}}<button class="crumb" {{attrs .}}>{{.Name}}</button><svg class="crumb-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.2 4 4 4-4 4"></path></svg>{{end}}
@@ -201,11 +210,16 @@ const markupTemplate = `
       </select></label>
       {{end}}
       {{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}
+      {{$storagesOnly := false}}
+      {{if $files}}{{range .MenuButtons}}{{if and (eq .Action "$goto") (eq .Target "settings:storages")}}
+      <button class="action {{.Kind}} files-wide-action" {{attrs .}}>{{.Name}}</button>
+      {{$storagesOnly = eq (len $.MenuButtons) 1}}
+      {{end}}{{end}}{{end}}
       {{if .MenuButtons}}
-      <details class="row-menu">
+      <details class="row-menu{{if $storagesOnly}} files-narrow-menu{{end}}">
         <summary class="more" aria-label="Ещё действия"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></summary>
         <div class="dropdown">
-          {{range .MenuButtons}}<button class="menu-item {{if eq .Kind "destructive"}}danger{{end}}" {{attrs .}}>{{.Name}}</button>{{end}}
+          {{range .MenuButtons}}<button class="menu-item {{if eq .Kind "destructive"}}danger{{end}}{{if and $files (eq .Action "$goto") (eq .Target "settings:storages")}} files-narrow-action{{end}}" {{attrs .}}>{{.Name}}</button>{{end}}
         </div>
       </details>
       {{else if or .Buttons .Selects}}
@@ -228,22 +242,24 @@ const markupTemplate = `
   {{end}}
 
   {{if or .Filters (and .Search (ne .PanelKind "sections") (not $mailSearch))}}
-  <div class="filters-bar">
+  <div class="filters-bar{{if $files}} files-filters{{end}}">
     {{if and .Search (ne .PanelKind "sections") (not $mailSearch)}}
+    {{if $files}}<div class="files-search">{{end}}
     <label class="search-box">
-      {{if ne $contentKind "wiki"}}{{icon "magnifyingglass" "search-icon"}}{{end}}
+      {{if and (ne $contentKind "wiki") (not $files)}}{{icon "magnifyingglass" "search-icon"}}{{end}}
       <input class="search" id="search" type="search" name="search" placeholder="{{if eq $contentKind "files"}}Поиск по файлам{{else if eq $contentKind "wiki"}}Поиск по названию и тексту{{else if .SearchHint}}{{.SearchHint}}{{else}}Поиск{{end}}" aria-label="{{if eq $contentKind "files"}}Поиск по файлам{{else if eq $contentKind "wiki"}}Поиск по названию и тексту{{else if .SearchHint}}{{.SearchHint}}{{else}}Поиск по экрану{{end}}" value="{{.SearchQuery}}"
-             hx-get="/ui?screen={{.Addr}}{{if .Filter}}&filter={{.Filter}}{{end}}" hx-target="#window" hx-swap="innerHTML"
+             hx-get="/ui?screen={{.Addr | urlquery}}{{if .Filter}}&amp;filter={{.Filter | urlquery}}{{end}}" hx-target="#window" hx-swap="innerHTML"
              hx-trigger="{{if or (eq $contentKind "wiki") (eq $contentKind "files")}}content-find{{else}}input changed delay:350ms, search{{end}}">
     </label>
     {{if or (eq $contentKind "wiki") (eq $contentKind "files")}}<button class="action" type="button" data-content-find>Найти</button>
     {{if or .SearchQuery (eq $contentKind "files")}}<button class="action" type="button" data-content-clear aria-label="Очистить поиск">×</button>{{end}}{{end}}
+    {{if $files}}</div>{{end}}
     {{end}}
     {{if .Filters}}
     <div class="segments" role="tablist">
       {{$filter := .Filter}}{{range .Filters}}
       <a class="segment {{if eq .Addr $filter}}selected{{end}}" href="#screen={{$.Addr}}" hx-push-url="false" role="tab" aria-selected="{{if eq .Addr $filter}}true{{else}}false{{end}}"
-         hx-get="/ui?screen={{$.Addr}}&filter={{.Addr}}{{if $.SearchQuery}}&search={{$.SearchQuery}}{{end}}" hx-target="#window" hx-swap="innerHTML">{{.Name}}</a>
+         hx-get="/ui?screen={{$.Addr | urlquery}}&amp;filter={{.Addr | urlquery}}{{if $.SearchQuery}}&amp;search={{$.SearchQuery | urlquery}}{{end}}" hx-target="#window" hx-swap="innerHTML">{{.Name}}</a>
       {{end}}
     </div>
     {{end}}
@@ -404,8 +420,9 @@ const markupTemplate = `
 
 {{define "centre-launch"}}
     {{with (deskNav .).Settings}}
-    <button class="centre-launch icon-action" type="button" aria-label="Настройки" aria-controls="desk-settings" aria-expanded="false"
-      title="Настройки" data-centre-owner="{{$.Owner}}" data-centre-open>{{icon "gearshape" "icon-18"}}</button>
+    {{$labelled := or (deskAddress $.Addr "files") (deskAddress $.Addr "memory")}}
+    <button class="centre-launch icon-action{{if $labelled}} centre-launch-labelled{{end}}" type="button" aria-label="Настройки" aria-controls="desk-settings" aria-expanded="false"
+      title="Настройки" data-centre-owner="{{$.Owner}}" data-centre-open>{{icon "gearshape" "icon-18"}}{{if $labelled}}<span aria-hidden="true">Настройки</span>{{end}}</button>
     {{end}}
 {{end}}
 
@@ -581,6 +598,9 @@ const markupTemplate = `
              значением. Первая колонка — название строки, ячейки идут со второй */}}
         {{$cols := .Columns}}
         {{range .Children}}
+          {{if eq .Kind "текст"}}
+          <tr><td class="table-empty" colspan="{{len $cols}}">{{.Text}}</td></tr>
+          {{else}}
           <tr{{if .Level}} class="table-row {{.Level}}"{{end}}{{if .ID}} data-hl="r:{{.ID}}"{{end}}>
             <td class="who">
               <span class="title">{{.Name}}{{range .Pills}}<span class="pill {{.Level}}">{{.Text}}</span>{{end}}</span>
@@ -599,6 +619,7 @@ const markupTemplate = `
             </td>
             {{end}}
           </tr>
+          {{end}}
         {{end}}
         </tbody>
       </table>

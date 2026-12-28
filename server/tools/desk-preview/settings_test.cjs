@@ -18,6 +18,7 @@ const panel = { contains(node) { return node === centreSelect; }, appendChild(no
 const scopedDocument = { closest: () => panel };
 const makeSelect = (scope) => ({
   dataset: { optionSet: 'models' }, options: [{ value: 'Сохранённая' }], value: 'Сохранённая',
+  getAttribute(name) { return name === 'hx-vals' ? this.action : null; },
   closest() { return scope; }, getBoundingClientRect() { return { left: 10, top: 50, bottom: 80, width: 140 }; },
   focus() { focused = this; }, add(option) { this.options.push(option); },
   dispatchEvent(event) { this.dispatched = event.type; },
@@ -72,6 +73,15 @@ assert.equal(centreSelect.dispatched, 'change');
 assert.equal(mainSelect.value, 'Сохранённая');
 assert.equal(focused, centreSelect);
 assert.equal(popup, null);
+centreSelect.action = '{"action":"set_role_spare","target":"Чаты"}';
+sandbox.sema.registerSettingsOptions(scopedDocument, { models: ['Сохранённая', 'нет'] });
+sandbox.openPicker(centreSelect);
+field.value = 'запасной';
+field.handlers.input();
+assert.deepEqual(optionsList.children.map(option => option.textContent), ['Без запасной']);
+field.handlers.keydown({ key: 'Enter', preventDefault() {} });
+assert.equal(centreSelect.value, 'нет', 'display labels must never be submitted as model identifiers');
+assert.equal(centreSelect.options.at(-1).label, 'Без запасной');
 assert.equal(sandbox.openPicker(mainSelect), true);
 assert.deepEqual(optionsList.children.map(option => option.textContent), ['Модель фона']);
 sandbox.openPicker(centreSelect);
@@ -103,7 +113,7 @@ assert.equal(changedField.dataset.revision, '41', 'an older response cannot rese
 
 const location = { origin: 'http://127.0.0.1:8765' };
 const focusSelection = (action) => ({
-  name: 'value', matches: selector => selector === 'select',
+  name: 'value', tagName: 'SELECT', matches: selector => selector === 'select',
   getAttribute: name => name === 'data-centre-hx-vals' ? action : null,
 });
 const mainModel = focusSelection('{"action":"set_role_model","target":"Чаты"}');
@@ -119,17 +129,43 @@ const scope = {
 const routes = [];
 const navigation = {
   location, URL, URLSearchParams, sema: { closeSettingsPicker() {} },
-  panel: {}, writing: false, searchTimer: null, clearTimeout() {}, dirty: () => false,
+  panel: {}, writing: false, searchTimer: null, screenSearchTimer: null, clearTimeout() {}, dirty: () => false,
   openDocument: async (url) => routes.push(url.searchParams.get('screen')),
   body: { replaceChildren() {} }, showCatalog: focus => routes.push(focus ? 'catalog-focus' : 'catalog'),
   catalogRequest: async () => {},
 };
 runInNewContext(shellBlock('  const settingsAddress', '  function setupCentre') +
   shellBlock('    async function navigate', '    function open(origin)') +
-  'globalThis.settingsFocus = settingsFocus; globalThis.navigate = navigate;', navigation);
+  'globalThis.settingsFocus = settingsFocus; globalThis.settingsError = settingsError; globalThis.navigate = navigate;', navigation);
 assert.equal(navigation.settingsFocus(scope, savedFocus, true), spareModel);
 assert.equal(navigation.settingsFocus(scope, savedFocus, false), null);
 assert.equal(navigation.settingsFocus(scope, previousTab, false), activeTab);
+const invite = {
+  name: '_кнопка', value: 'invite_agent|agent-a', getAttribute: () => null,
+  matches: selector => selector === 'button[type="submit"][name]',
+};
+const inviteAgain = { ...invite };
+assert.equal(navigation.settingsFocus({ contains: () => false,
+  querySelectorAll: () => [{ ...invite, value: 'invite_agent|agent-b' }, inviteAgain] }, invite, true), inviteAgain);
+assert.equal(navigation.settingsError({ querySelector(selector) {
+  assert.equal(selector, '.feed > .column > .error:first-child');
+  return { textContent: '  Проверьте имя агента  ' };
+} }), 'Проверьте имя агента');
+
+const refused = { dataset: { screen: 'settings:agents@new' },
+  querySelector() { return { textContent: 'Имя уже занято' }; } };
+const errorStates = [];
+const agentDraft = { name: 'агент с черновиком' };
+const rejectedWrite = {
+  AbortController, address: refused.dataset.screen, screenHeaders() {}, loading: false, writing: false, request: null,
+  show: message => errorStates.push(message),
+  centreFetch: async () => ({ status: 200, text: async () => 'error fragment' }),
+  DOMParser: class { parseFromString() { return { getElementById: () => refused }; } },
+  body: { replaceChildren() { delete agentDraft.name; } },
+};
+runInNewContext(shellBlock('  const settingsAddress', '  function setupCentre') +
+  shellBlock('    async function openDocument', '    async function navigate') +
+  'globalThis.openDocument = openDocument;', rejectedWrite);
 
 const requests = [];
 const form = { elements: [{ name: 'listen', value: 'new', defaultValue: 'old' }] };
@@ -169,6 +205,9 @@ runInNewContext(shellBlock('  const settingsAddress', '  function connectionAddr
   'globalThis.loadPart = loadPart; globalThis.syncSavedRevisions = syncSavedRevisions;',
   partsMock);
 (async () => {
+  await rejectedWrite.openDocument(new URL('/do', location.origin), 'POST');
+  assert.deepEqual(errorStates, ['Сохраняю…', 'Имя уже занято']);
+  assert.equal(agentDraft.name, 'агент с черновиком', 'HTTP 200 validation error must keep the original form');
   await navigation.navigate('settings:models@provider:на этой машине');
   await navigation.navigate('settings:agents~gateway');
   await navigation.navigate('settings');
@@ -202,11 +241,11 @@ const badge = {
 };
 const disclosure = { hidden: true, open: false, querySelector() { return { focus() { focused = disclosure; } }; } };
 const direct = {
-  body: fields, profile: disclosure, panel: { hidden: false }, root: {dataset: {}, removeAttribute() {}},
+  body: fields, profile: disclosure, panel: { hidden: false, addEventListener() {} }, root: {dataset: {}, removeAttribute() {}},
   background: { querySelectorAll: () => [] }, scrollPosition: 0, scroller: { scrollTop: 164 },
-  sema: { closeSettingsPicker() {} }, fit() {}, loading: false, find: () => ({}), launch: null,
+  sema: { closeSettingsPicker() {} }, fit() {}, loading: false, find: () => ({}), launch: null, revealSetting() {},
 };
-runInNewContext(shellBlock('    function open(origin)', '    function collect(') +
+runInNewContext(shellBlock('    function focusCentre()', '    function collect(') +
   'globalThis.open = open; globalThis.hide = hide;', direct);
 direct.open(badge);
 assert.equal(focused, disclosure);
@@ -219,3 +258,11 @@ assert.equal(disclosure.hidden, true);
 assert.equal(fields.draft, 'изменение');
 assert.equal(focused, badge);
 assert.equal(badge['aria-expanded'], 'false');
+
+const editor = { isConnected: true, matches: () => false, getClientRects: () => [{}],
+  focus() { focused = editor; } };
+const settings = { ...badge, hasAttribute: () => false };
+direct.document = { getElementById() { return null; } };
+direct.lastFocus = editor;
+direct.open(settings);
+assert.equal(focused, editor, 'reopening settings restores the draft field');

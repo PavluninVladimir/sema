@@ -5,10 +5,11 @@ const { runInNewContext } = require('node:vm');
 
 const script = require.resolve('../../internal/web/static/content_parity.js');
 
-function loadMailList(fetch) {
+function loadMailList(fetch, ajax) {
   const handlers = new Map();
   const bodyHandlers = new Map();
   let screen = null;
+  let backButtons = [];
   const scope = {
     document: {
       body: { addEventListener(name, callback) { bodyHandlers.set(name, callback); } },
@@ -16,11 +17,13 @@ function loadMailList(fetch) {
       createElement: button,
       getElementById: () => screen,
       querySelector: () => null,
-      querySelectorAll: () => [],
+      querySelectorAll: selector => selector === '[data-memory-return]' ? backButtons : [],
     },
     AbortController,
     Event,
+    URLSearchParams,
     fetch,
+    htmx: { ajax },
     localStorage: {},
     matchMedia: () => ({ addEventListener() {} }),
     ResizeObserver: class { disconnect() {} },
@@ -30,7 +33,10 @@ function loadMailList(fetch) {
   );
   runInNewContext(source, scope, { filename: script });
   assert.equal(typeof scope.testBind, 'function');
-  return { bind: scope.testBind, handlers, bodyHandlers, setScreen(value) { screen = value; } };
+  return {
+    bind: scope.testBind, handlers, bodyHandlers,
+    setScreen(value, buttons = []) { screen = value; backButtons = buttons; },
+  };
 }
 
 function button() {
@@ -141,8 +147,77 @@ test('Enter отправляет поиск, Escape очищает поле и �
   assert.deepEqual(requests, [['content-find', 'Сверка & отчёт'], ['content-find', '']]);
 });
 
+test('Кнопки поиска файлов отправляют текущее и очищенное значение', () => {
+  const {handlers} = loadMailList();
+  const requests = [];
+  const input = {
+    value: 'Сверка & отчёт',
+    dispatchEvent(event) { requests.push([event.type, this.value]); },
+  };
+  for (const clear of [false, true]) {
+    const control = {
+      hasAttribute: attribute => clear && attribute === 'data-content-clear',
+      closest(selector) {
+        if (selector === '[data-content-find], [data-content-clear]') return this;
+        if (selector === '.filters-bar, .letter-search') return {querySelector: () => input};
+        return null;
+      },
+    };
+    handlers.get('click')({target: control});
+  }
+  assert.deepEqual(requests, [['content-find', 'Сверка & отчёт'], ['content-find', '']]);
+});
+
+test('Из памяти можно вернуться к прежнему проекту и применённому поиску', () => {
+  const requests = [];
+  const ui = loadMailList(undefined, (...args) => requests.push(args));
+  const arrive = (address, defaults, canReturn = false) => {
+    const buttons = canReturn ? [button(), button()] : [];
+    for (const control of buttons) {
+      control.hidden = true;
+      control.closest = selector => selector === '[data-memory-return]' ? control : null;
+    }
+    ui.setScreen({
+      dataset: {screen: address},
+      querySelector: selector => selector === '#search' && defaults ?
+        {defaultValue: defaults, value: 'ещё не отправлено'} : null,
+    }, buttons);
+    ui.bodyHandlers.get('htmx:after:swap')();
+    return buttons;
+  };
+  const click = target => ui.handlers.get('click')({target});
+  const project = 'tasks:personal~wiki@проект';
+  const query = 'Итоги & + доп.';
+  arrive(project, query);
+  const first = arrive('memory', '', true);
+  assert.ok(first.every(control => !control.hidden));
+  assert.equal(first[0].textContent, '‹ К проекту');
+  const second = arrive('memory:graph', '', true);
+  assert.ok(second.every(control => !control.hidden));
+  assert.equal(requests.length, 0);
+  click(second[0]);
+  assert.equal(requests.length, 1);
+  const [method, path, options] = requests[0];
+  assert.equal(method, 'GET');
+  const url = new URL(path, 'https://sema.example.test');
+  assert.equal(url.pathname, '/ui');
+  assert.equal(url.searchParams.get('screen'), project);
+  assert.equal(url.searchParams.get('search'), query);
+  assert.equal(options.source, second[0]);
+  assert.equal(options.target, '#window');
+
+  arrive('files');
+  const direct = arrive('memory', '', true);
+  assert.ok(direct.every(control => control.hidden));
+  click(direct[1]);
+  assert.equal(requests.length, 1);
+  arrive(project, query);
+  assert.deepEqual(arrive('memory:sessions'), []);
+  assert.equal(requests.length, 1);
+});
+
 function senderCard(address, { exchange = true } = {}) {
-  const screen = { dataset: { screen: address } };
+  const screen = { dataset: { screen: address }, querySelector: () => null };
   const name = { textContent: 'Анна Образцова', hidden: false };
   const email = { textContent: 'anna@example.test' };
   const status = { textContent: '', hidden: true };

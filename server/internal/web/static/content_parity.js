@@ -8,6 +8,7 @@
   let folder = '', mailFilter = 'all';
   const expanded = new Set();
   let sender = null;
+  let lastContent = null, memoryOrigin = null;
   try {
     const saved = Number(localStorage.getItem(key));
     if (saved >= 248 && saved <= 620) chosen = saved;
@@ -234,7 +235,34 @@
       void fetchSender(sender, 'sender_photo');
     }
   }
+  function syncMemoryReturn() {
+    const screen = document.getElementById('screen');
+    const address = screen?.dataset.screen || '';
+    const buttons = document.querySelectorAll('[data-memory-return]');
+    const memory = buttons.length > 0 && /^memory(?:$|[:@~/])/.test(address);
+    if (!memory) {
+      memoryOrigin = null;
+    } else if (lastContent && !lastContent.memory) {
+      const {address: from, search, filter} = lastContent;
+      if (/^tasks:personal(?:$|[:@~/])/.test(from) && (from !== 'tasks:personal~wiki' || search)) {
+        memoryOrigin = {address: from, search, filter};
+      }
+    }
+    lastContent = {
+      address, memory,
+      search: screen?.querySelector('#search')?.defaultValue || '',
+      filter: screen?.dataset.filter || '',
+    };
+    for (const button of buttons) {
+      button.hidden = !memoryOrigin;
+      if (memoryOrigin) {
+        button.textContent = memoryOrigin.address.includes('@') ? '‹ К проекту'
+          : memoryOrigin.address.startsWith('tasks:personal~wiki') ? '‹ Назад в Вики' : '‹ К задачам';
+      }
+    }
+  }
   function attach() {
+    syncMemoryReturn();
     if (sender && (sender.card.hidden || !senderIsCurrent(sender))) closeSender();
     for (const avatar of document.querySelectorAll('.letter-avatar:not([data-tone])')) {
       const title = avatar.parentElement.querySelector('.letter-name .title, strong');
@@ -323,6 +351,17 @@
   });
   document.body.addEventListener('htmx:after:swap', attach);
   document.addEventListener('click', event => {
+    const back = event.target.closest('[data-memory-return]');
+    if (back) {
+      if (!back.hidden && memoryOrigin && lastContent?.memory) {
+        const {address, search, filter} = memoryOrigin;
+        const params = new URLSearchParams({screen: address});
+        if (search) params.set('search', search);
+        if (filter) params.set('filter', filter);
+        htmx.ajax('GET', '/ui?' + params, {source: back, target: '#window', swap: 'innerHTML'});
+      }
+      return;
+    }
     const senderButton = event.target.closest('[data-sender-toggle], [data-sender-close]');
     if (senderButton) {
       const disclosure = senderButton.closest('.letter-sender-disclosure');
