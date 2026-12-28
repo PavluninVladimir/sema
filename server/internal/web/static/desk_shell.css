@@ -251,6 +251,15 @@
   #screen .segment, #panel .segment, .desk-settings .segment {
     min-width: 44px; min-height: 44px; height: auto; justify-content: center;
   }
+  /* Минимум для касания не заменяет ширину текста. В длинной полосе
+     прокручиваем вкладки целиком, не сжимая подписи до 44 пикселей. */
+  :is(#screen, #panel, .desk-settings) :is(.tabs-bar, .subtabs-bar, .filters-bar) .segments > .segment {
+    flex-shrink: 0;
+  }
+  :is(#screen, .desk-settings) .setting-control .field-segments { flex-wrap: wrap; }
+  :is(#screen, .desk-settings) .setting-control .field-segments > .segment {
+    flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere;
+  }
   #screen .segment::after, #panel .segment::after, .desk-settings .segment::after { content: none; }
   .row a.row-link, .shelf a.row-link {
     display: inline-flex; align-items: center; min-height: 44px;

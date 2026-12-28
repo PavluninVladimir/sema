@@ -421,10 +421,29 @@ test('021 и 022 · вкладка отправителей не сдвигае�
       });
       const after = await tab.boundingBox();
       expect(Math.round(after.x)).toBe(Math.round(before.x));
-      expect(Math.round(after.x)).toBe(66);
+      expect(Math.round(after.x)).toBe(39);
+      expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     } finally {
       release();
       await page.close();
+    }
+  }
+});
+
+test('091–095 и 107 · подписи вкладок почты и режимов расшифровки не перекрываются', async ({page}) => {
+  for (const id of ['091','092','093','094','095','107']) {
+    const address = pages.find(p => p.id === id).screen;
+    await page.setViewportSize({width:390,height:844});
+    await page.goto('/#screen='+encodeURIComponent(address));
+    const screen = page.locator('#screen');
+    await expect(screen).toHaveAttribute('data-screen',address);
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [390,320]) {
+      await page.setViewportSize({width,height:844});
+      const tabs = screen.locator('.segments > .segment:visible');
+      const sizes = await tabs.evaluateAll(items => items.map(el => [el.clientWidth, el.scrollWidth]));
+      expect(sizes.length).toBeGreaterThanOrEqual(5);
+      expect(sizes.filter(([width,required]) => required > width + 1),id+' · '+width).toEqual([]);
     }
   }
 });

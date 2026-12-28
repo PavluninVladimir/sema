@@ -3413,7 +3413,6 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
   }
   #screen:is([data-mail-workspace], [data-screen^="inbox"]) .header:has(.tabs-bar) {
     .tabs-bar { flex: 1 1 100%; }
-    .mail-folder-tabs .segment { flex: none; }
     .controls { flex-basis: 100%; }
   }
 }
