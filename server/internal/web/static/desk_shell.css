@@ -223,6 +223,9 @@
   #screen :is(.field, .field.setting), [data-desk-settings-document] :is(.field, .field.setting) {
     padding-block: 5px; row-gap: 4px;
   }
+  #screen .form > .form-actions, [data-desk-settings-document] .form > .form-actions {
+    margin-block-start: 11px;
+  }
   #screen .field[hidden], [data-desk-settings-document] [hidden] { display: none; }
 }
 
@@ -446,4 +449,8 @@
 .role-preference-fields label.select select { max-width: 100%; }
 @media (max-width: 720px) {
   .role-preferences > summary { min-height: 44px; min-width: 44px; }
+  /* Даже полный адрес модели не должен растягивать карточку. */
+  #screen .table td.table-cell.has-select select {
+    width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis;
+  }
 }

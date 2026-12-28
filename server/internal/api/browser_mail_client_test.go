@@ -59,7 +59,7 @@ func TestBrowserMailClientDraft(t *testing.T) {
 		!strings.Contains(draft.Content.Text, "Текст для проверки") {
 		t.Fatalf("черновик сохранён частично: %+v", draft)
 	}
-	mailClick(t, ctx, `#desk-mail-folders a[hx-get="/ui?screen=mail-client%3Adrafts"]`)
+	mailClick(t, ctx, `#desk-context a[hx-get="/ui?screen=mail-client%3Adrafts"]`)
 	waitScreen(t, ctx, mailClientScreen+"drafts")
 	mailClick(t, ctx, `//a[normalize-space(.)='Проверка черновика'] | //a[normalize-space(.)='Открыть']`)
 	waitScreen(t, ctx, mailClientScreen+"draft~"+d[0].ID)

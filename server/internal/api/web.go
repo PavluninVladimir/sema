@@ -188,8 +188,14 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	if !s.allowAction(w, r, req) {
 		return
 	}
-	if req.Action == "desk_wiki_save" || req.Action == "personal_project" ||
-		req.Action == "refresh" && req.Screen == deskFoldersPage {
+	if req.Action == "desk_mail_signature" && (r.Header.Get("X-Sema-Prefetch") == "1" || r.URL.Query().Get("snapshot") == "1") {
+		http.Error(w, "Откройте настройки подписей", http.StatusForbidden)
+		return
+	}
+	composeEdit := req.Action == "mail_draft_save" || req.Action == "mail_draft_send"
+	if req.Action == "desk_wiki_save" || req.Action == "personal_project" || req.Action == "desk_mail_signature" ||
+		req.Action == "refresh" && req.Screen == deskFoldersPage ||
+		composeEdit && (composeForm || r.Form.Has("format") || r.Form.Has("signature")) {
 		if !s.pwaOwner(w, r) {
 			return
 		}
@@ -1384,7 +1390,8 @@ func toField(поле Field) web.Field {
 	п := web.Field{Revision: поле.Revision,
 		Kind: поле.Type, Name: поле.Name, Label: поле.Label, Hint: поле.Hint,
 		Value: поле.Value, Options: поле.Options, OptionLabels: поле.OptionLabels, ShowSelection: поле.ShowSelection, Unit: поле.Unit,
-		Immediate: поле.Instant, Min: поле.Min, Max: поле.Max, Step: поле.Step,
+		Signatures: поле.Signatures,
+		Immediate:  поле.Instant, Min: поле.Min, Max: поле.Max, Step: поле.Step,
 		Tones: поле.Tones, Disabled: поле.Disabled, More: поле.More, Group: поле.Group,
 	}
 	if поле.Default != nil {

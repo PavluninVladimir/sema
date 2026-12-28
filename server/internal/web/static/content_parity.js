@@ -486,9 +486,290 @@
     event.preventDefault();
     compose.click();
   }
+  const mailFonts = ['Arial, sans-serif', 'Georgia, serif', '"Courier New", monospace'];
+  function mailJSON(raw) {
+    try { return JSON.parse(raw) || {}; } catch { return {}; }
+  }
+  function mailOffsets(text, bytesToIndex) {
+    let index = 0, bytes = 0;
+    const offsets = new Map([[0, 0]]);
+    for (const char of text) {
+      const code = char.codePointAt(0);
+      index += char.length;
+      bytes += code < 128 ? 1 : code < 2048 ? 2 : char.length === 2 ? 4 : 3;
+      offsets.set(bytesToIndex ? bytes : index, bytesToIndex ? index : bytes);
+    }
+    return offsets;
+  }
+  function pushMailRun(runs, start, end, mask) {
+    if (!mask || start >= end) return;
+    const last = runs.at(-1);
+    if (last?.end === start && last.mask === mask) last.end = end;
+    else runs.push({start, end, mask});
+  }
+  function readMailFormat(raw, text) {
+    const saved = mailJSON(raw);
+    const runs = [];
+    if (Array.isArray(saved.runs) && saved.runs.length) {
+      const offsets = mailOffsets(text, true);
+      for (const run of saved.runs) {
+        const start = offsets.get(run?.start), end = offsets.get(run?.end), mask = run?.mask;
+        if (start >= (runs.at(-1)?.end || 0) && end > start && Number.isInteger(mask) && mask > 0 && mask <= 127)
+          pushMailRun(runs, start, end, mask);
+      }
+    }
+    return {runs, size: Number.isInteger(saved.size) && saved.size >= 9 && saved.size <= 32 ? saved.size : 12,
+      face: [0, 1, 2].includes(saved.face) ? saved.face : 0, priority: [0, 1, 2].includes(saved.priority) ? saved.priority : 0};
+  }
+  function writeMailFormat(format, text) {
+    const {runs, size, face, priority} = format;
+    if (!runs.length && size === 12 && !face && !priority) return '';
+    const offsets = runs.length ? mailOffsets(text, false) : new Map();
+    return JSON.stringify({size, face, priority, runs: runs.map(({start, end, mask}) => ({start: offsets.get(start), end: offsets.get(end), mask}))});
+  }
+  function replaceMailRuns(runs, start, end, inserted, mask) {
+    const next = [];
+    const change = start + inserted - end;
+    for (const run of runs) pushMailRun(next, run.start, Math.min(run.end, start), run.mask);
+    pushMailRun(next, start, start + inserted, mask);
+    for (const run of runs) pushMailRun(next, Math.max(run.start, end) + change, run.end + change, run.mask);
+    return next;
+  }
+  const mailMaskAt = (runs, index) => runs.find(run => run.start <= index && index < run.end)?.mask || 0;
+  function styleMailRange(runs, start, end, style) {
+    const points = [...new Set([start, end, ...runs.flatMap(run => [run.start, run.end])])].sort((a, b) => a - b);
+    const next = [];
+    let i = 0;
+    for (let j = 0; j + 1 < points.length; j++) {
+      const a = points[j], b = points[j + 1];
+      while (i < runs.length && runs[i].end <= a) i++;
+      const mask = runs[i]?.start <= a ? runs[i].mask : 0;
+      pushMailRun(next, a, b, a >= start && b <= end ? style(mask) : mask);
+    }
+    return next;
+  }
+  function changedMailRange(old, text, before) {
+    const difference = text.length - old.length;
+    if (before) {
+      let {start, end} = before;
+      if (start === end && difference < 0 && before.type.endsWith('Backward')) start = Math.max(0, start + difference);
+      if (start === end && difference < 0 && before.type.endsWith('Forward')) end = Math.min(old.length, end - difference);
+      if (end + difference >= start && old.slice(0, start) === text.slice(0, start) && old.slice(end) === text.slice(end + difference))
+        return {start, end, inserted: end + difference - start};
+    }
+    let start = 0, end = old.length, right = text.length;
+    while (start < end && start < right && old[start] === text[start]) start++;
+    if (start > 0 && /[\uD800-\uDBFF]/.test(old[start - 1]) && /[\uDC00-\uDFFF]/.test(old[start] || '')) start--;
+    while (end > start && right > start && old[end - 1] === text[right - 1]) { end--; right--; }
+    if (/[\uDC00-\uDFFF]/.test(old[end] || '')) { end++; right++; }
+    return {start, end, inserted: right - start};
+  }
+  const signatureText = raw => {
+    const {text} = mailJSON(raw);
+    return typeof text === 'string' && text ? '\n\n' + text.replace(/\r\n?/g, '\n') : '';
+  };
+  function mailSignatureMatches(text, start, signature) {
+    const end = start + signature.length;
+    return text.startsWith(signature, start) && (end === text.length || text[end] === '\n' || signature.endsWith('\n'));
+  }
+  function mailSignatureRange(text, signature, fresh) {
+    if (!signature) return fresh || !text ? {start: 0, end: 0} : null;
+    if (fresh && mailSignatureMatches(text, 0, signature)) return {start: 0, end: signature.length};
+    let range = null;
+    for (let start = text.indexOf(signature); start !== -1; start = text.indexOf(signature, start + 1)) {
+      if (!mailSignatureMatches(text, start, signature)) continue;
+      if (range) return null;
+      range = {start, end: start + signature.length};
+    }
+    return range;
+  }
+  function shiftMailSignature(range, start, end, inserted) {
+    if (!range) return null;
+    if (end <= range.start) {
+      const move = start + inserted - end;
+      return {start: range.start + move, end: range.end + move};
+    }
+    return start >= range.end ? range : null;
+  }
+  function mailListEdits(text, start, end, numbered) {
+    const from = text.lastIndexOf('\n', start - 1) + 1;
+    const nextLine = text.indexOf('\n', end);
+    const to = start !== end && text[end - 1] === '\n' ? end - 1 : nextLine < 0 ? text.length : nextLine;
+    let position = start === 0 ? 0 : from;
+    const lines = text.slice(position, to).split('\n');
+    const pattern = numbered ? /^\d+\. / : /^• /;
+    const remove = lines.every(line => pattern.test(line));
+    return lines.map((line, i) => {
+      const edit = {start: position, end: position + (line.match(/^(?:\d+\. |• )/)?.[0].length || 0),
+        value: remove ? '' : numbered ? `${i + 1}. ` : '• '};
+      position += line.length + 1;
+      return edit;
+    }).reverse();
+  }
+  function attachMailEditor(form) {
+    const tools = form?.querySelector('[data-mail-format-tools][hidden]');
+    const formatField = form?.querySelector('input[type=hidden][name=format]');
+    const signatureField = form?.querySelector('input[type=hidden][name=signature]');
+    const body = form?.querySelector('textarea[name=body]');
+    if (!tools || !formatField || !body) return;
+    const preview = form.querySelector('[data-mail-format-preview]');
+    const output = preview.querySelector('[data-mail-formatted-body]');
+    const status = tools.querySelector('[data-mail-format-status]');
+    const sender = signatureField && form.querySelector('select[data-mail-signatures]');
+    const controls = [...tools.querySelectorAll('[data-mail-mask]')];
+    const brushButton = tools.querySelector('[data-mail-tool=brush]');
+    let text = body.value, format = readMailFormat(formatField.value, text), before, paint, brush;
+    const fresh = !form.closest('#screen')?.dataset.screen.startsWith('mail-client:draft~');
+    let trackedSignature = signatureText(signatureField?.value);
+    let signature = signatureField && mailSignatureRange(text, trackedSignature, fresh);
+    const maskAtCaret = () => paint?.index === body.selectionStart ? paint.mask :
+      mailMaskAt(format.runs, body.selectionStart - (body.selectionStart === body.selectionEnd && body.selectionStart > 0 ? 1 : 0));
+    const updateButtons = () => {
+      const mask = maskAtCaret();
+      controls.forEach(button => button.setAttribute('aria-pressed', String(!!(mask & Number(button.dataset.mailMask)))));
+      brushButton.setAttribute('aria-pressed', String(brush != null));
+      brushButton.setAttribute('aria-label', brush == null ? 'Копировать оформление' : 'Применить скопированное оформление');
+    };
+    function renderPreview() {
+      const fragment = document.createDocumentFragment();
+      let position = 0;
+      for (const {start, end, mask} of format.runs) {
+        fragment.append(text.slice(position, start));
+        const span = document.createElement('span');
+        span.className = ['bold', 'italic', 'underline', 'strike', 'ink', 'mark', 'table']
+          .filter((_, bit) => mask & (1 << bit)).map(name => 'mail-' + name).join(' ');
+        span.textContent = text.slice(start, end);
+        fragment.append(span);
+        position = end;
+      }
+      fragment.append(text.slice(position));
+      output.replaceChildren(fragment);
+    }
+    function sync(show = false) {
+      if (trackedSignature && (!signature || !mailSignatureMatches(text, signature.start, trackedSignature))) {
+        signature = null;
+        trackedSignature = signatureField.value = '';
+      }
+      formatField.value = writeMailFormat(format, text);
+      for (const el of [body, output]) {
+        el.style.fontFamily = mailFonts[format.face];
+        el.style.setProperty('--mail-format-size', format.size + 'pt');
+      }
+      if (show) preview.open = true;
+      if (preview.open) renderPreview();
+      updateButtons();
+    }
+    function edit(start, end, inserted, mask) {
+      format.runs = replaceMailRuns(format.runs, start, end, inserted, mask);
+      signature = shiftMailSignature(signature, start, end, inserted);
+    }
+    body.addEventListener('beforeinput', event => {
+      before = {start: body.selectionStart, end: body.selectionEnd, type: event.inputType || ''};
+    });
+    body.addEventListener('input', () => {
+      if (text !== body.value) {
+        const {start, end, inserted} = changedMailRange(text, body.value, before);
+        const mask = paint?.index === start ? paint.mask : mailMaskAt(format.runs, Math.max(0, start - (end === start ? 1 : 0)));
+        edit(start, end, inserted, mask);
+        if (paint?.index === start) paint.index = start + inserted;
+        else paint = undefined;
+        text = body.value;
+        sync();
+      }
+      before = undefined;
+    });
+    body.addEventListener('select', updateButtons);
+    body.addEventListener('keyup', updateButtons);
+    body.addEventListener('pointerup', updateButtons);
+    preview.addEventListener('toggle', () => { if (preview.open) renderPreview(); });
+    const sizes = tools.querySelector('[data-mail-style=size]');
+    if (![...sizes.options].some(option => Number(option.value) === format.size)) {
+      const option = document.createElement('option');
+      option.value = option.textContent = String(format.size);
+      sizes.append(option);
+    }
+    for (const control of tools.querySelectorAll('[data-mail-style]')) {
+      const key = control.dataset.mailStyle;
+      control.value = String(format[key]);
+      control.addEventListener('change', () => {
+        format[key] = Number(control.value);
+        sync(key !== 'priority');
+        body.dispatchEvent(new Event('input', {bubbles: true}));
+      });
+    }
+    tools.addEventListener('pointerdown', event => {
+      if (event.button === 0 && event.target.closest('button')) event.preventDefault();
+    });
+    tools.addEventListener('click', event => {
+      const tool = event.target.closest('[data-mail-mask], [data-mail-tool]');
+      if (!tool) return;
+      const start = body.selectionStart, end = body.selectionEnd;
+      const mask = maskAtCaret(), bit = Number(tool.dataset.mailMask), op = tool.dataset.mailTool;
+      if (op === 'brush' && brush == null) {
+        brush = mask;
+        updateButtons();
+        return;
+      }
+      if (op === 'bullet' || op === 'number') {
+        for (const change of mailListEdits(text, start, end, op === 'number')) {
+          const inherited = mailMaskAt(format.runs, change.start);
+          edit(change.start, change.end, change.value.length, inherited);
+          body.setRangeText(change.value, change.start, change.end, 'preserve');
+        }
+        text = body.value;
+        paint = undefined;
+      } else if (op === 'table') {
+        const prefix = start && text[start - 1] !== '\n' ? '\n' : '';
+        const table = start === end ? 'Столбец 1\tСтолбец 2\nЯчейка 1\tЯчейка 2' :
+          text.slice(start, end).split('\n').map(line => line.includes('\t') ? line : line + '\t ').join('\n');
+        const value = prefix + table + '\n';
+        edit(start, end, value.length, 64);
+        body.setRangeText(value, start, end, 'select');
+        text = body.value;
+        paint = undefined;
+      } else {
+        const style = value => op === 'clear' ? value & 64 : op === 'brush' ? (value & 64) | (brush & 63) :
+          mask & bit ? value & ~bit : value | bit;
+        if (start === end) paint = {index: start, mask: style(mask)};
+        else format.runs = styleMailRange(format.runs, start, end, style);
+        if (op === 'brush') brush = undefined;
+      }
+      body.focus({preventScroll: true});
+      sync(true);
+      body.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    sender?.addEventListener('change', () => {
+      const raw = sender.selectedOptions[0]?.dataset.mailSignature || '';
+      const old = trackedSignature, next = signatureText(raw);
+      if (!signature || old && !mailSignatureMatches(body.value, signature.start, old)) {
+        signature = null;
+        trackedSignature = signatureField.value = '';
+        status.textContent = old || next ? 'Проверьте подпись после смены ящика.' : '';
+        return;
+      }
+      const {start, end} = signature;
+      if (old !== next) {
+        edit(start, end, next.length, 0);
+        body.setRangeText(next, start, end, 'preserve');
+        text = body.value;
+        signature = {start, end: start + next.length};
+        paint = undefined;
+      }
+      trackedSignature = next;
+      signatureField.value = raw;
+      status.textContent = '';
+      sync();
+      if (old !== next) body.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    body.dataset.mailFormatBound = '';
+    sync();
+    tools.hidden = preview.hidden = false;
+  }
   function attach() {
     syncMemoryReturn();
     syncMailWorkspace();
+    const editor = document.querySelector('#screen form[data-mail-compose]:has(input[type=hidden][name=signature])');
+    if (editor) attachMailEditor(editor);
     for (const viewport of document.querySelectorAll('.graph-viewport:not([data-positioned])')) {
       viewport.dataset.positioned = 'true';
       viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
@@ -627,6 +908,265 @@
     if (event.key === 'Escape') event.target.value = '';
     event.target.dispatchEvent(new Event('content-find', { bubbles: true }));
   });
+  document.addEventListener('sema:format-editor', event => {
+    if (event.target.matches?.('[data-mail-format-host]')) attachMailEditor(event.target);
+  });
   desktop.addEventListener('change', measure);
   attach();
+})();
+
+/* Редактор общей с Desk книги подписей. */
+(() => {
+  'use strict';
+  const maxLogoBytes = 256 * 1024;
+  const maxBookBytes = 2 * 1024 * 1024;
+  const editorSelector = 'form[data-signature-editor]';
+  const fields = ['name', 'text', 'format', 'logo'];
+  const mounted = new WeakSet();
+  const fallbackName = 'Без названия';
+  const removedDefault = (value, removed) => value === removed + 1 ? 0 : value > removed + 1 ? value - 1 : value;
+
+  function readBook(raw) {
+    const book = JSON.parse(raw);
+    if (!Array.isArray(book?.items) || book.items.length > 16) throw Error('Не удалось открыть подписи ящика');
+    const items = book.items.map(item => {
+      if (!item || typeof item !== 'object') throw Error('Не удалось открыть подписи ящика');
+      return Object.fromEntries(fields.map(key => [key, typeof item[key] === 'string' ? item[key] : '']));
+    });
+    const selection = value => Number.isInteger(value) && value >= 1 && value <= items.length ? value : 0;
+    return {items, new: selection(book.new), reply: selection(book.reply)};
+  }
+  function logoURL(encoded) {
+    if (!encoded || encoded.length > Math.ceil(maxLogoBytes / 3) * 4 || encoded.length % 4 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return '';
+    const mime = encoded.startsWith('iVBORw0KGgo') ? 'image/png' : encoded.startsWith('/9j/') ? 'image/jpeg' : '';
+    return mime ? 'data:' + mime + ';base64,' + encoded : '';
+  }
+  async function readLogo(file) {
+    if (file.size > maxLogoBytes) throw Error('Размер логотипа не должен превышать 256 КБ');
+    const url = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(Error('Не удалось прочитать логотип'));
+      reader.readAsDataURL(file);
+    });
+    const encoded = String(url).slice(String(url).indexOf(',') + 1);
+    const safeURL = logoURL(encoded);
+    if (!safeURL) throw Error('Выберите PNG или JPEG');
+    const image = new Image();
+    image.src = safeURL;
+    await image.decode().catch(() => { throw Error('Не удалось прочитать изображение'); });
+    if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth > 2048 || image.naturalHeight > 1200)
+      throw Error('Максимальный размер логотипа 2048 × 1200 пикселей');
+    return encoded;
+  }
+  function mount(form) {
+    if (mounted.has(form)) return;
+    mounted.add(form);
+    const find = name => form.querySelector('[data-signature-' + name + ']');
+    const status = find('status');
+    function show(message = '', error = false) {
+      status.textContent = message;
+      status.hidden = !message;
+      status.toggleAttribute('data-error', error);
+    }
+    let book;
+    try { book = readBook(form.dataset.signatureBook); }
+    catch { show('Не удалось открыть подписи ящика', true); return; }
+    form.removeAttribute('data-signature-book');
+    const controls = find('controls');
+    const list = find('list');
+    const empty = find('empty');
+    const title = find('name');
+    const add = find('add');
+    const remove = find('remove');
+    const rename = find('rename');
+    const format = find('format');
+    const formatTemplate = find('format-template');
+    const logo = find('logo');
+    const file = find('file');
+    const preview = find('image');
+    const logoLabel = find('logo-label');
+    const clearLogo = find('clear-logo');
+    const save = form.querySelector('button[type="submit"]');
+    const defaults = [...form.querySelectorAll('[data-signature-default]')];
+    const pending = new Map();
+    let selected = book.items.length ? 0 : -1;
+    let saving = false;
+    let editor;
+    const selectedItem = () => book.items[selected];
+    const label = item => item.name.trim() || fallbackName;
+
+    function stash() {
+      if (!editor) return;
+      const {item, body, data, initialText, initialFormat} = editor;
+      item.name = title.value;
+      if (body.value !== initialText || data.value !== initialFormat) {
+        item.text = body.value;
+        item.format = data.value;
+      }
+    }
+    function updateLogo() {
+      const src = logoURL(selectedItem()?.logo);
+      logoLabel.textContent = src ? 'Заменить логотип' : 'Добавить логотип';
+      clearLogo.hidden = !selectedItem()?.logo;
+      preview.hidden = !src;
+      if (src) preview.src = src;
+      else preview.removeAttribute('src');
+    }
+    function updatePending() { save.disabled = pending.size > 0; }
+    function render() {
+      list.replaceChildren(...book.items.map((item, index) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'action';
+        row.setAttribute('aria-pressed', String(index === selected));
+        row.textContent = label(item);
+        row.addEventListener('click', () => {
+          if (index === selected) return;
+          stash();
+          selected = index;
+          render();
+          list.children[index]?.focus();
+        });
+        return row;
+      }));
+      for (const select of defaults) {
+        select.replaceChildren(new Option('Без подписи', '0'),
+          ...book.items.map((item, index) => new Option(label(item), String(index + 1))));
+        select.value = String(book[select.dataset.signatureDefault]);
+        select.disabled = !book.items.length;
+      }
+      const item = selectedItem();
+      empty.hidden = !!item;
+      title.hidden = !item;
+      logo.hidden = !item;
+      add.disabled = book.items.length >= 16;
+      remove.disabled = rename.disabled = !item;
+      title.value = item?.name || '';
+      file.value = '';
+      updateLogo();
+      updatePending();
+      editor = null;
+      format.replaceChildren();
+      if (!item) return;
+      const host = formatTemplate.content.firstElementChild.cloneNode(true);
+      const body = host.querySelector('textarea[name="body"]');
+      const data = host.querySelector('input[name="format"]');
+      body.value = item.text;
+      data.value = item.format;
+      format.append(host);
+      host.dispatchEvent(new Event('sema:format-editor', {bubbles: true}));
+      const priority = host.querySelector('[data-mail-style="priority"]');
+      if (priority) priority.closest('label').hidden = true;
+      editor = {item, body, data, initialText: body.value, initialFormat: data.value};
+    }
+
+    title.addEventListener('input', () => {
+      const item = selectedItem();
+      if (!item) return;
+      item.name = title.value;
+      list.children[selected].textContent = label(item);
+      for (const select of defaults) select.options[selected + 1].textContent = label(item);
+    });
+    for (const select of defaults) {
+      select.addEventListener('change', () => { book[select.dataset.signatureDefault] = Number(select.value); });
+    }
+    add.addEventListener('click', () => {
+      stash();
+      let n = 1, name;
+      do { name = ['Новое письмо', 'Ответ на письмо'][n - 1] || 'Подпись ' + n; n++; }
+      while (book.items.some(item => item.name.trim().toLowerCase() === name.toLowerCase()));
+      selected = book.items.push({name, text: '', format: '', logo: ''}) - 1;
+      render();
+      title.focus();
+      title.select();
+    });
+    rename.addEventListener('click', () => { title.focus(); title.select(); });
+    remove.addEventListener('click', () => {
+      stash();
+      pending.delete(selectedItem());
+      book.items.splice(selected, 1);
+      book.new = removedDefault(book.new, selected);
+      book.reply = removedDefault(book.reply, selected);
+      selected = Math.min(selected, book.items.length - 1);
+      render();
+      (list.children[selected] || add).focus();
+    });
+    clearLogo.addEventListener('click', () => {
+      const item = selectedItem();
+      if (!item) return;
+      pending.delete(item);
+      item.logo = '';
+      updateLogo();
+      updatePending();
+      file.focus();
+    });
+    file.addEventListener('change', async () => {
+      const item = selectedItem();
+      const picked = file.files?.[0];
+      file.value = '';
+      if (!item || !picked) return;
+      const upload = readLogo(picked);
+      pending.set(item, upload);
+      updatePending();
+      try {
+        const encoded = await upload;
+        if (pending.get(item) !== upload) return;
+        item.logo = encoded;
+        if (item === selectedItem()) updateLogo();
+        show();
+      } catch (error) {
+        if (pending.get(item) === upload) show(error.message, true);
+      } finally {
+        if (pending.get(item) === upload) pending.delete(item);
+        updatePending();
+      }
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (saving || pending.size) return;
+      stash();
+      const raw = JSON.stringify(book);
+      if (new TextEncoder().encode(raw).length > maxBookBytes) {
+        show('Общий размер подписей превышает 2 МБ', true);
+        return;
+      }
+      saving = true;
+      controls.disabled = true;
+      show('Сохраняю…');
+      try {
+        const response = await fetch('/do', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+          headers: {'HX-Request': 'true', 'X-Sema-Save': '1'},
+          body: new URLSearchParams({action: 'desk_mail_signature', screen: form.dataset.signatureScreen,
+            target: form.dataset.signatureAccount, book: raw}),
+        });
+        if (!response.ok) {
+          show(response.status === 401 || response.status === 403 ? 'Нет доступа к подписям этого ящика' : 'Не удалось сохранить подписи', true);
+          return;
+        }
+        const result = await response.json();
+        if (result?.ок === true) show('Подписи сохранены');
+        else show(typeof result?.ошибка === 'string' ? result.ошибка : 'Не удалось сохранить подписи', true);
+      } catch { show('Не удалось сохранить подписи', true); }
+      finally {
+        controls.disabled = saving = false;
+      }
+    });
+    render();
+    controls.disabled = false;
+  }
+
+  if (typeof MutationObserver === 'undefined') return;
+  for (const form of document.querySelectorAll(editorSelector)) mount(form);
+  const observer = new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.nodeType !== 1) continue;
+      if (node.matches(editorSelector)) mount(node);
+      for (const form of node.querySelectorAll(editorSelector)) mount(form);
+    }
+  });
+  observer.observe(document.body, {childList: true, subtree: true});
 })();

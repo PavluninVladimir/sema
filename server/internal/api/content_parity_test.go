@@ -246,7 +246,10 @@ func TestPWAOwnerMemoryAndHealth(t *testing.T) {
 		{"/api/ui?screen=settings", "catalog-settings:memory", ""},
 		{"/ui?screen=health", "Долгие запросы", "Мониторинг и обслуживание"},
 		{"/ui?screen=settings:system", "Мониторинг и обслуживание", ""},
-		{"/ui?screen=settings:system~monitor", "Мониторинг и обслуживание", "Долгие запросы"},
+		// Владелец раскрывает историю на обоих экранах. Сводка за период
+		// остаётся только на «Здоровье», в настройках нет её второй копии.
+		{"/ui?screen=settings:system~monitor", "Мониторинг и обслуживание", "Время обработки на сервере за выбранный период"},
+		{"/ui?screen=settings:system~monitor", "Долгие запросы", `id="sec-api-history"`},
 	} {
 		r := serve(s, asBrowser("GET", test.path, "", session))
 		body := r.Body.String()

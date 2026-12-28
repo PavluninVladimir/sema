@@ -1027,7 +1027,9 @@ const markupTemplate = `
   {{end}}
 
   {{if eq .Kind "форма"}}
-  {{if .Deferred}}
+  {{if and (eq .ID "signature-editor") (eq .Style "pwa-signatures")}}
+  {{template "signature-editor" .}}
+  {{else if .Deferred}}
   {{/* форму сохраняет нижняя полоса экрана: своей кнопки нет, а действие
        лежит скрытым полем — полоса отправляет ровно то же, что отправила
        бы кнопка. hx-post тут не нужен: полоса шлёт форму сама и ждёт «да
@@ -1259,7 +1261,25 @@ const markupTemplate = `
      редко. Раскладка — строками настройки или обычными полями */}}
 {{define "form-fields"}}
   {{$rows := eq .Style "rows"}}
-  {{range plainFields .Fields}}{{if $rows}}{{template "field-row" .}}{{else}}{{template "field" .}}{{end}}{{end}}
+  {{$mail := eq .Style "mail-compose"}}
+  {{$rich := false}}{{if $mail}}{{range .Fields}}{{if eq .Kind "mail-format"}}{{$rich = true}}{{end}}{{end}}{{end}}
+  {{range plainFields .Fields}}
+    {{if and $mail (eq .Kind "mail-format")}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+    {{else if $rows}}{{template "field-row" .}}
+    {{else if and $rich (eq .Name "body")}}
+      {{template "mail-format-tools"}}
+      <div class="field wide-field">
+        <label for="fld-{{.AnchorID}}">{{.Label}}</label>
+        <textarea id="fld-{{.AnchorID}}" class="prose" name="body" rows="8">
+{{.Value}}</textarea>
+        <details class="mail-format-preview" data-mail-format-preview hidden>
+          <summary>Предпросмотр оформления</summary>
+          <div class="mail-formatted-body" data-mail-formatted-body></div>
+        </details>
+      </div>
+    {{else}}{{template "field" .}}
+    {{end}}
+  {{end}}
   {{with moreFields .Fields}}
   <details class="more-fields">
     <summary>Ещё {{moreWord (len .)}}</summary>
@@ -1275,6 +1295,84 @@ const markupTemplate = `
       {{range .Fields}}{{if $rows}}{{template "field-row" .}}{{else}}{{template "field" .}}{{end}}{{end}}
     </div>
   </details>
+  {{end}}
+{{end}}
+
+{{define "mail-format-tools"}}
+  <div class="mail-format-editor wide-field" data-mail-format-tools hidden>
+    <div class="mail-format-toolbar" role="group" aria-label="Оформление письма">
+      <label class="mail-format-select"><span class="sr-only">Шрифт</span><select data-mail-style="face">
+        <option value="0">Arial</option><option value="1">Georgia</option><option value="2">Courier New</option>
+      </select></label>
+      <label class="mail-format-select"><span class="sr-only">Размер шрифта в пунктах</span><select data-mail-style="size">
+        <option value="10">10</option><option value="12">12</option><option value="14">14</option><option value="16">16</option><option value="18">18</option>
+      </select></label>
+      <button type="button" class="action" data-mail-mask="1" aria-label="Полужирный" title="Полужирный" aria-pressed="false"><b aria-hidden="true">Ж</b></button>
+      <button type="button" class="action" data-mail-mask="2" aria-label="Курсив" title="Курсив" aria-pressed="false"><i aria-hidden="true">К</i></button>
+      <button type="button" class="action" data-mail-mask="4" aria-label="Подчёркнутый" title="Подчёркнутый" aria-pressed="false"><u aria-hidden="true">Ч</u></button>
+      <button type="button" class="action" data-mail-mask="8" aria-label="Зачёркнутый" title="Зачёркнутый" aria-pressed="false"><s aria-hidden="true">З</s></button>
+      <button type="button" class="action" data-mail-mask="16" aria-label="Синий текст" title="Синий текст" aria-pressed="false"><span class="mail-ink" aria-hidden="true">А</span></button>
+      <button type="button" class="action" data-mail-mask="32" aria-label="Выделить жёлтым" title="Выделить жёлтым" aria-pressed="false"><span class="mail-mark" aria-hidden="true">А</span></button>
+      <button type="button" class="action" data-mail-tool="clear">Снять оформление</button>
+      <button type="button" class="action" data-mail-tool="brush" aria-pressed="false">Кисть</button>
+      <button type="button" class="action" data-mail-tool="bullet" aria-label="Маркированный список" title="Маркированный список">•</button>
+      <button type="button" class="action" data-mail-tool="number" aria-label="Нумерованный список" title="Нумерованный список">1.</button>
+      <button type="button" class="action" data-mail-tool="table">Таблица</button>
+      <label class="mail-format-select"><span class="sr-only">Важность письма</span><select data-mail-style="priority">
+        <option value="0">Обычная важность</option><option value="1">Высокая важность</option><option value="2">Низкая важность</option>
+      </select></label>
+    </div>
+    <p class="mail-format-status" role="status" data-mail-format-status></p>
+  </div>
+{{end}}
+
+{{define "signature-editor"}}
+  {{$editor := .}}
+  {{with index .Buttons 0}}
+  <form class="signature-editor" data-signature-editor data-signature-screen="{{$editor.Meta}}"
+        data-signature-account="{{.Target}}" data-signature-book="{{$editor.Output}}">
+    <fieldset class="signature-controls" data-signature-controls disabled>
+      <section class="signature-card" aria-label="Подписи ящика">
+        <div class="signature-list" role="group" aria-label="Список подписей" data-signature-list></div>
+        <p class="signature-empty" data-signature-empty>Добавьте подпись для этого ящика</p>
+        <div class="signature-toolbar">
+          <button type="button" class="action" data-signature-add aria-label="Добавить подпись" title="Добавить подпись">{{icon "desk-plus" "icon-16"}}</button>
+          <button type="button" class="action" data-signature-remove aria-label="Удалить подпись" title="Удалить подпись">−</button>
+          <button type="button" class="action" data-signature-rename aria-label="Переименовать подпись" title="Переименовать подпись">
+            <svg class="icon-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="m18.7 2.8 2.5 2.5-9 9-3.5.8.8-3.5 9.2-8.8Z"/></svg>
+          </button>
+          <input type="text" data-signature-name aria-label="Название подписи" placeholder="Название подписи" maxlength="200" hidden>
+        </div>
+        <div data-signature-format></div>
+        <div class="signature-logo" data-signature-logo hidden>
+          <label class="action signature-logo-picker">
+            <span data-signature-logo-label>Добавить логотип</span>
+            <input type="file" class="sr-only" accept="image/png,image/jpeg" data-signature-file>
+          </label>
+          <img alt="Логотип подписи" width="150" height="48" data-signature-image hidden>
+          <button type="button" class="action" data-signature-clear-logo hidden>Удалить логотип</button>
+        </div>
+      </section>
+      <h2 class="signature-defaults-label">Подписи по умолчанию</h2>
+      <div class="signature-card signature-defaults">
+        <label><span>Для новых писем</span><select data-signature-default="new"><option value="0">Без подписи</option></select></label>
+        <label><span>Для ответов и пересылок</span><select data-signature-default="reply"><option value="0">Без подписи</option></select></label>
+      </div>
+      <div class="signature-save"><button type="submit" class="action primary">{{.Name}}</button></div>
+    </fieldset>
+    <p class="signature-status" data-signature-status role="status" aria-live="polite" hidden></p>
+    <template data-signature-format-template>
+      <div class="signature-format" data-mail-format-host>
+        <input type="hidden" name="format">
+        {{template "mail-format-tools"}}
+        <label class="signature-text"><span class="sr-only">Текст подписи</span><textarea name="body" rows="5"></textarea></label>
+        <details class="mail-format-preview" data-mail-format-preview hidden>
+          <summary>Предпросмотр оформления</summary>
+          <div class="mail-formatted-body" data-mail-formatted-body></div>
+        </details>
+      </div>
+    </template>
+  </form>
   {{end}}
 {{end}}
 
@@ -1314,8 +1412,8 @@ const markupTemplate = `
       {{else if eq .Kind "file"}}
         <input id="fld-{{.AnchorID}}" type="file" name="{{.Name}}" multiple>
       {{else if eq .Kind "picker"}}
-        <select id="fld-{{.AnchorID}}" name="{{.Name}}" {{if .Immediate}}hx-post="/do" hx-target="#window" hx-swap="innerHTML" hx-include="closest form"{{end}}>
-          {{$val := .Value}}{{$labels := .OptionLabels}}{{range $i, $opt := .Options}}<option value="{{$opt}}" {{if eq $opt $val}}selected{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}</option>{{end}}
+        <select id="fld-{{.AnchorID}}" name="{{.Name}}" {{if .Signatures}}data-mail-signatures{{end}} {{if .Immediate}}hx-post="/do" hx-target="#window" hx-swap="innerHTML" hx-include="closest form"{{end}}>
+          {{$val := .Value}}{{$labels := .OptionLabels}}{{$signatures := .Signatures}}{{range $i, $opt := .Options}}<option value="{{$opt}}" {{if eq $opt $val}}selected{{end}}{{if $signatures}} data-mail-signature="{{at $signatures $i}}"{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}</option>{{end}}
         </select>
       {{else if eq .Kind "toggle"}}
         <input id="fld-{{.AnchorID}}" class="hidden-checkbox" type="checkbox" name="{{.Name}}" value="true" {{if or (eq .Value "on") (eq .Value "true")}}checked{{end}}>

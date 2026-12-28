@@ -415,6 +415,7 @@ type Field struct {
 	Value        string
 	Options      []string
 	OptionLabels []string
+	Signatures   []string
 	// Тона — цвет выбранного варианта сегментного переключателя по
 	// порядку вариантов: ok, warn, alert. Цвет только у выбранного: три
 	// раскрашенных кнопки сразу кричали бы, а человеку нужно видеть ответ

@@ -1156,6 +1156,9 @@ func cutUnexcluded(doc *Document) {
 // Не хранимый по умолчанию: хранимо только названное в storableScreens, а у
 // письма своя, точная проверка — по ящику именно этого письма и его классу.
 func (s *Server) canStoreScreen(screen string) bool {
+	if section, _, tab := splitEntity(screen); section == mailScreen && tab == "signatures" {
+		return false
+	}
 	// Письмо: msg:<id>[~<развёрнутые>]. Ящик скопом здесь не судья — одно
 	// письмо открытого ящика хранимо, даже когда соседний ящик закрыт.
 	if strings.HasPrefix(screen, "msg:") {

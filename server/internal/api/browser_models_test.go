@@ -43,7 +43,10 @@ const modelsState = `(() => {
   const tableRows = table ? Array.from(table.querySelectorAll('tbody tr')).map((tr) => ({
     id: tr.dataset.hl,
     who: (tr.querySelector('td.who .title') || {}).textContent || '',
-    lists: tr.querySelectorAll('td select').length,
+    lists: tr.querySelectorAll('td.table-cell select').length,
+    preferences: tr.querySelectorAll('td.who .role-preferences select').length,
+    addModel: !!tr.querySelector('td.table-cell button[hx-get*="models"]'),
+    classifier: !!tr.querySelector('td.who .role-options-link'),
     block: getComputedStyle(tr).display,
     labels: Array.from(tr.querySelectorAll('td[data-label]')).map((td) => td.getAttribute('data-label')),
   })) : [];
@@ -78,11 +81,14 @@ type modelsRow struct {
 }
 
 type modelsTableRow struct {
-	ID     string   `json:"id"`
-	Who    string   `json:"who"`
-	Lists  int      `json:"lists"`
-	Block  string   `json:"block"`
-	Labels []string `json:"labels"`
+	ID          string   `json:"id"`
+	Who         string   `json:"who"`
+	Lists       int      `json:"lists"`
+	Preferences int      `json:"preferences"`
+	AddModel    bool     `json:"addModel"`
+	Classifier  bool     `json:"classifier"`
+	Block       string   `json:"block"`
+	Labels      []string `json:"labels"`
 }
 
 type modelsChip struct {
@@ -154,9 +160,32 @@ const mailClassifierRow = `#feed tr[data-hl="r:role-Фильтр писем"]`
 
 func checkRolePickers(t *testing.T, row modelsTableRow) {
 	t.Helper()
-	want := 3
-	if row.ID == hlRow(roleRowID(engine.RoleFilter)) {
+	// Основные списки живут в ячейках, параметры распознавания и рисования
+	// находятся внутри «Настроить» и не заменяют выбор основной модели.
+	want, preferences := 3, 0
+	switch row.ID {
+	case hlRow(roleRowID(engine.RoleFilter)):
+		if !row.Classifier {
+			t.Error("у классификатора нет перехода к настройкам")
+		}
+	case hlRow(roleRowID(engine.RoleVision)):
+		preferences = 2
+	case hlRow(roleRowID(engine.RoleTranscribe)):
+		preferences = 1
+	case hlRow("embed-model"):
+		want = 0
+		if !row.AddModel {
+			t.Error("нет перехода к подключению эмбеддингов")
+		}
+	case hlRow("default-model"):
 		want = 2
+	case hlRow("image-model"):
+		want, preferences = 1, 1
+	case hlRow("decision-model"):
+		want = 1
+	}
+	if row.Preferences != preferences {
+		t.Errorf("у роли %q дополнительных списков %d, ожидали %d", row.Who, row.Preferences, preferences)
 	}
 	if row.Lists != want {
 		t.Errorf("у роли %q списков %d, ожидали %d", row.Who, row.Lists, want)

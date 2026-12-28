@@ -100,6 +100,8 @@ class Handler(BaseHTTPRequestHandler):
                 key = "cal:" + addr.split("~", 1)[0]
         elif path == "/api/pwa/agenda":
             key = "agenda-share" if query.get("share") == ["1"] else "agenda"
+        elif path == "/api/ui" and addr == "tasks:personal":
+            key = "mail-tasks"
         elif path == "/api/ui" and addr == "settings":
             key = "settings:" + query.get("search", [""])[0].strip().lower()
             if key not in data:

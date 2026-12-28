@@ -208,6 +208,7 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 		"tasks:personal", "tasks:personal~working", "tasks:personal~done", "tasks:personal@" + project, "tasks:personal~working@" + project,
 		"tasks:personal~new", "tasks:personal~edit:demo-task-1@" + project, "tasks:personal~project",
 		"chat:" + strconv.FormatInt(chat, 10), "mail-client:new", "mail-client:folders", "mail-client:drafts", "mail-client:sent", "senders", "settings:profile",
+		entityAddr(mailScreen, "проба", "signatures"),
 		"calendar", "calendar:day", "calendar:three", "calendar:week", "calendar:work", "calendar:seven",
 		"calendar:month", "calendar:year", "calendar:agenda", "calendar:new", "calendar:new~" + day,
 		"calendar:hours", "calendar:colors", "calendar:google", "calendar:event~demo-meeting-1", "calendar:event~demo-meeting-2",
@@ -255,6 +256,7 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 	agenda := "/api/pwa/agenda?date=" + day + "&tz=" + url.QueryEscape(zone.String())
 	get("agenda", agenda, false)
 	get("agenda-share", agenda+"&share=1", false)
+	get("mail-tasks", "/api/ui?screen=tasks%3Apersonal", false)
 	// База этого теста одноразовая. Убираем вымышленный ящик после снимков рабочих экранов.
 	check(st.SaveAccounts(nil))
 	get("desk:setup", "/ui?screen=setup", false)
@@ -264,7 +266,7 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 		get("desk:"+screen, "/ui?screen="+url.QueryEscape(screen), false)
 		get("cal:"+screen, "/api/pwa/calendar?screen="+url.QueryEscape(screen), false)
 	}
-	for _, key := range []string{"/", "/desk_shell.css", "/calendar_parity.js", "desk:inbox", "phone:inbox", "desk:tasks:personal~wiki", "desk:agenda", "cal:calendar:day", "agenda", "agenda-share", "desk:setup", "settings:"} {
+	for _, key := range []string{"/", "/desk_shell.css", "/calendar_parity.js", "desk:inbox", "phone:inbox", "desk:tasks:personal~wiki", "desk:agenda", "cal:calendar:day", "agenda", "agenda-share", "mail-tasks", "desk:setup", "settings:"} {
 		if len(result[key].Body) == 0 {
 			t.Errorf("fixture missing %q", key)
 		}

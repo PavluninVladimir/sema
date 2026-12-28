@@ -60,6 +60,43 @@ func ParseSignature(raw string) (Signature, error) {
 	return sig, sig.Validate()
 }
 
+// TextLF is the same signature text as represented by a browser textarea.
+func (s Signature) TextLF() string {
+	return strings.ReplaceAll(strings.ReplaceAll(s.Text, "\r\n", "\n"), "\r", "\n")
+}
+
+// TextRange returns byte offsets in the submitted body. The stored text and
+// its style offsets stay intact when the browser normalizes line endings.
+func (s Signature) TextRange(body string) (int, int) {
+	start, end := signatureTextRange(body, s.Text)
+	if strings.ContainsRune(s.Text, '\r') {
+		normalStart, normalEnd := signatureTextRange(body, s.TextLF())
+		if normalStart >= 0 && (start < 0 || normalStart < start) {
+			return normalStart, normalEnd
+		}
+	}
+	return start, end
+}
+
+func signatureTextRange(body, text string) (int, int) {
+	if text == "" {
+		return -1, -1
+	}
+	marker := "\n\n" + text
+	for offset := 0; offset < len(body); {
+		prefix, suffix, found := strings.Cut(body[offset:], marker)
+		if !found {
+			break
+		}
+		start := offset + len(prefix) + 2
+		if suffix == "" || suffix[0] == '\n' || strings.HasPrefix(suffix, "\r\n") || strings.HasSuffix(text, "\n") {
+			return start, start + len(text)
+		}
+		offset = start
+	}
+	return -1, -1
+}
+
 // Preserve the typed text and the quoted message around an untouched signature.
 func (m *Message) ApplySignature(raw, format string) error {
 	if raw == "" {
@@ -69,11 +106,10 @@ func (m *Message) ApplySignature(raw, format string) error {
 	if err != nil {
 		return err
 	}
-	i := strings.Index(m.Text, "\n\n"+sig.Text)
-	if i < 0 {
+	start, end := sig.TextRange(m.Text)
+	if start < 0 {
 		return nil
 	}
-	i += 2
 	var f draftStyle
 	if _, _, err := DraftHTML(m.Text, format); err != nil {
 		return err
@@ -100,11 +136,11 @@ func (m *Message) ApplySignature(raw, format string) error {
 		html, _, err := draftHTML(m.Text[begin:end], string(data), true)
 		return html, err
 	}
-	before, err := span(0, i)
+	before, err := span(0, start)
 	if err != nil {
 		return err
 	}
-	after, err := span(i+len(sig.Text), len(m.Text))
+	after, err := span(end, len(m.Text))
 	if err != nil {
 		return err
 	}

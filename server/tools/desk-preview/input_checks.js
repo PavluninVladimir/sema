@@ -208,3 +208,87 @@ async function checkCancel() {
   el('status').textContent = 'Готово';
 }
 if (params.get('check') === 'cancel') checkCancel();
+
+// Открываем только страницы локальной вымышленной базы. Формы не отправляем.
+async function checkWorkspace() {
+  const panel = el('samples'), log = document.createElement('pre');
+  panel.inert = false;
+  el('report').replaceChildren(log);
+  const assert = (ok, message) => {if (!ok) throw new Error(message);};
+  const visible = node => node?.getClientRects().length > 0;
+  const checks = {
+    'calendar:week'(doc) {
+      if (doc.documentElement.clientWidth > 720) return;
+      const box = doc.querySelector('#screen .header .phone-bell')?.getBoundingClientRect();
+      assert(box?.width >= 44 && box.height >= 44, 'Нет кнопки уведомлений 44 × 44');
+    },
+    'notifications'(doc) {
+      const text = doc.querySelector('#screen').innerText;
+      const second = text.indexOf('Проверьте заметки к встрече');
+      assert(text.includes('Запросы') && text.includes('История') && second >= 0 &&
+        text.indexOf('Запланирована демонстрация') > second, 'Вкладки или порядок запросов');
+    },
+    'settings:models'(doc) {
+      for (const id of ['decision-model','default-model']) {
+        const row = doc.querySelector('[data-hl="r:'+id+'"]');
+        assert(visible(row?.querySelector('select')), 'Нет выбора '+id);
+      }
+    },
+    async inbox(doc) {
+      const q = sel => doc.querySelector(sel);
+      q('[data-mail-section="day"]').click();
+      q('[data-mail-day-tab="tasks"]').click();
+      const link = '.mail-day-row[href*="demo-task-1"]';
+      for (let i=0; i<50 && !q(link); i++) await new Promise(resolve => setTimeout(resolve, 50));
+      assert(visible(q(link)) && q(link).textContent.includes('Подготовить заметки'), 'Нет открытой задачи');
+      q('[data-mail-day-close]').click();
+      assert(!visible(q(link)), 'Панель не закрылась');
+    },
+    'settings:mail@проба~signatures'(doc) {
+      const editor = doc.querySelector('[data-signature-editor]');
+      assert(editor && doc.querySelector('#screen').dataset.storable === '0', 'Книга доступна офлайн');
+      editor.querySelector('[data-signature-add]').click();
+      const body = editor.querySelector('textarea[name="body"]');
+      assert(visible(body), 'Не открылся редактор подписи');
+      body.value = 'Тестовая подпись';
+      body.dispatchEvent(new doc.defaultView.Event('input', {bubbles:true}));
+      const select = editor.querySelector('[data-signature-default="new"]');
+      select.value = '1';
+      select.dispatchEvent(new doc.defaultView.Event('change', {bubbles:true}));
+      editor.querySelector('[data-signature-add]').click();
+      editor.querySelector('[data-signature-list] button').click();
+      assert(editor.querySelector('textarea[name="body"]').value === 'Тестовая подпись' &&
+        select.value === '1' && editor.querySelector('[data-signature-default="reply"]').value === '0',
+        'Потерян текст или раздельное назначение подписей');
+      assert(editor.scrollWidth <= editor.clientWidth + 1, 'Подпись выходит за край');
+    },
+    'mail-client:new'(doc) {
+      const form = doc.querySelector('form[data-mail-compose]');
+      const body = form.querySelector('textarea[name="body"]');
+      body.value = 'План 🚀';
+      body.dispatchEvent(new doc.defaultView.Event('input', {bubbles:true}));
+      body.focus();
+      body.setSelectionRange(0,body.value.length);
+      const bold = form.querySelector('[data-mail-mask="1"]');
+      assert(visible(bold), 'Нет кнопки оформления');
+      bold.click();
+      const run = JSON.parse(form.elements.format.value || '{}').runs?.[0];
+      assert(run?.mask === 1 && run.start === 0 && run.end === new TextEncoder().encode(body.value).length,
+        'Потеряно выделение с кириллицей и эмодзи');
+    }
+  };
+  let total = 0, passed = 0;
+  for (const [id,exercise] of Object.entries(checks)) {
+    for (const pair of [[1291,915],[390,844],[320,640]]) {
+      if (id === 'calendar:week' && pair[0] > 720) continue;
+      let result = 'OK';
+      try {await sample(id,pair,exercise); passed++;}
+      catch (error) {result = error.message;}
+      log.textContent += [id,pair[0],result].join('\t')+'\n';
+      el('status').textContent = 'Пройдено '+passed+' из '+(++total);
+    }
+  }
+  panel.inert = true;
+  el('status').textContent += ' · Готово';
+}
+if (params.get('check') === 'workspace') checkWorkspace();
