@@ -106,6 +106,17 @@ func isIcon(name string) bool {
 	return strings.HasPrefix(name, "icon") && (strings.HasSuffix(name, ".png") || strings.HasSuffix(name, ".svg"))
 }
 
+// Два самых больших ресурса первого экрана сжимаем заранее. Запуск
+// обработчика не ждёт сжатия, а первый запрос разделяет с ним одну работу.
+var warmShell = sync.OnceFunc(func() {
+	go func() {
+		prepare(shellStyleName, shellStyles())
+		if app, err := files.ReadFile("static/app.js"); err == nil {
+			prepare("app.js", app)
+		}
+	}()
+})
+
 // Handler — отдача оболочки. Всё, кроме известных файлов, отвечает
 // index.html: адреса экранов живут в самом клиенте (`/#screen=inbox`), и
 // перезагрузка страницы не должна давать «404».
@@ -115,6 +126,7 @@ func Handler() http.Handler {
 		panic(err) // собранный бинарник без интерфейса — это поломка сборки
 	}
 	fileServer := http.FileServer(http.FS(sub))
+	warmShell()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if name == "" {
@@ -309,12 +321,19 @@ func IsShell(path string) bool { return shellSet[path] }
 // заход вместо 58 (perf-pass 6.1).
 type shellFile struct{ raw, gz, br []byte }
 
-var shellFiles sync.Map // имя → *shellFile
+var shellFiles sync.Map // имя → func() *shellFile, вычисляется один раз
 
 func prepare(name string, b []byte) *shellFile {
 	if v, ok := shellFiles.Load(name); ok {
-		return v.(*shellFile)
+		return v.(func() *shellFile)()
 	}
+	get, _ := shellFiles.LoadOrStore(name, sync.OnceValue(func() *shellFile {
+		return encodeShellFile(name, b)
+	}))
+	return get.(func() *shellFile)()
+}
+
+func encodeShellFile(name string, b []byte) *shellFile {
 	if _, ok := stamped[name]; ok {
 		b = bytes.ReplaceAll(b, []byte(buildMark), []byte(build))
 	}
@@ -337,17 +356,20 @@ func prepare(name string, b []byte) *shellFile {
 		_, _ = zw.Write(b)
 		_ = zw.Close()
 		f.gz = buf.Bytes()
-		// Крупные файлы первого экрана. Уровень 6 ограничивает затраты при
-		// первом обращении, повторные запросы читают уже готовые байты.
+		// Плотное сжатие окупается на двух заранее подготовленных файлах.
+		// Остальные ресурсы готовятся по запросу, без долгого ожидания.
 		if name == shellStyleName || name == "style.css" || strings.HasSuffix(name, ".js") {
 			var out bytes.Buffer
-			writer := brotli.NewWriterLevel(&out, 6)
+			level := 6
+			if name == shellStyleName || name == "app.js" {
+				level = 10
+			}
+			writer := brotli.NewWriterLevel(&out, level)
 			_, _ = writer.Write(b)
 			if writer.Close() == nil && out.Len() < len(f.gz) {
 				f.br = out.Bytes()
 			}
 		}
 	}
-	v, _ := shellFiles.LoadOrStore(name, f)
-	return v.(*shellFile)
+	return f
 }

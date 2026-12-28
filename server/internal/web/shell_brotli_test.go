@@ -36,6 +36,9 @@ func TestShellBrotli(t *testing.T) {
 			if br.Body.Len() >= gz.Body.Len() {
 				t.Fatalf("br %d >= gzip %d", br.Body.Len(), gz.Body.Len())
 			}
+			if (target == "/shell.css" || target == "/app.js") && br.Body.Len() > 36*1024 {
+				t.Errorf("ресурс первого экрана занимает %d байт после Brotli, бюджет 36 КиБ", br.Body.Len())
+			}
 			t.Logf("gzip %d, br %d", gz.Body.Len(), br.Body.Len())
 			decoded, err := io.ReadAll(brotli.NewReader(br.Body))
 			if err != nil || !bytes.Equal(decoded, raw.Body.Bytes()) {

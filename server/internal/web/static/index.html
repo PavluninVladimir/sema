@@ -69,7 +69,7 @@ html, body { background: #FBFAF7; }
   function showFeatureFallback(name) {
     if (name === 'calendar') document.querySelector('[data-calendar-parity]')?.classList.add('cp-fallback');
   }
-  window.semaLoadScreenFeature = function (address) {
+  window.semaLoadScreenFeature = function (address, initial) {
     var match = /^(calendar|agenda)(?:$|[:~])/.exec(address || '');
     if (!match) return;
     var name = match[1];
@@ -77,6 +77,8 @@ html, body { background: #FBFAF7; }
     if (loading.has(name)) return;
     loading.add(name);
     var script = document.createElement('script');
+    // При прямом входе этот скрипт рисует содержимое первого экрана.
+    if (initial) script.fetchPriority = 'high';
     script.src = features[name];
     script.onload = function () { failed.delete(name); };
     script.onerror = function () {
@@ -88,14 +90,14 @@ html, body { background: #FBFAF7; }
     document.head.appendChild(script);
   };
   try {
-    window.semaLoadScreenFeature(screen || new URLSearchParams(location.search).get('section'));
+    window.semaLoadScreenFeature(screen || new URLSearchParams(location.search).get('section'), true);
     var calendar = /^(?:calendar|calendar:(?:day|three|work|seven|week|month|year|agenda|new|event|from-mail|hours|colors|google))(?:~[^#]+)?$/;
     if (screen && calendar.test(screen)) {
       var zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
       var job = new AbortController();
       var timer = setTimeout(function () { job.abort(); }, 10000);
       var response = fetch('/api/pwa/calendar?screen=' + encodeURIComponent(screen), {
-        credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        credentials: 'same-origin', cache: 'no-store', redirect: 'error', priority: 'high',
         headers: {'X-Sema-TZ': zone}, signal: job.signal
       });
       window.semaFirstCalendar = {screen: screen, zone: zone, response: response};
