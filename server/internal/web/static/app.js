@@ -1477,7 +1477,20 @@ const phone = () => window.matchMedia('(max-width: 720px)').matches;
 // стороны это другой экран, а не другая ширина
 (() => {
   let wasPhone = phone();
+  // При появлении клавиатуры область просмотра может стать ниже без смены раскладки.
+  const revealField = () => {
+    const field = document.activeElement;
+    if (!field?.matches('#screen input, #screen textarea, #screen select')) return;
+    const box = field.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop || 0;
+    if (box.bottom <= top || box.top >= top + (viewport?.height || innerHeight)) {
+      field.scrollIntoView({block: 'center', behavior: 'instant'});
+    }
+  };
+  window.visualViewport?.addEventListener('resize', revealField);
   window.addEventListener('resize', () => {
+    revealField();
     if (phone() === wasPhone) return;
     wasPhone = phone();
     // подогретое собрано для прежней раскладки
@@ -1492,7 +1505,12 @@ const phone = () => window.matchMedia('(max-width: 720px)').matches;
     // колонка разделов и поиск в ней или «‹ Настройки» над заголовком, —
     // а перечитывание экрана подменяет только ленту. Поэтому окно
     // перечитывается целиком; несохранённая правка такого права не даёт
-    if (/^settings(:|$)/.test(screenNow()) && !(sema.unsaved && sema.unsaved())) {
+    if (sema.unsaved?.()) {
+      // При обратном повороте возвращаемся к исходной раскладке.
+      if (/^settings(:|$)/.test(screenNow())) el.toggleAttribute('data-await-layout');
+      return;
+    }
+    if (/^settings(:|$)/.test(screenNow())) {
       openScreen(screenNow(), 0, null, true);
       return;
     }
@@ -3138,6 +3156,22 @@ document.body.addEventListener('change', (ev) => {
   // сервере, — и стёрли бы несохранённое прямо под руками. Пока правка
   // не сохранена и не отменена, экран остаётся тем, что видит человек
   sema.unsaved = hasChanges;
+  // У обычной формы нет полосы отложенного сохранения. Оставляем сами
+  // элементы на месте, включая локально выбранные вложения и выделение.
+  const editedForm = () => Array.from(document.querySelectorAll('#feed form.form:not(.deferred)'))
+    .find((form) => controlsOf(form).some((field) => {
+      // При отсутствии selected браузер сам выбирает первый доступный вариант.
+      if (field.tagName === 'SELECT' && !field.multiple && !field.querySelector('[selected]')) {
+        return field.selectedIndex !== Array.from(field.options).findIndex(option => !option.matches(':disabled'));
+      }
+      return touched(field);
+    }));
+  // Новый документ может убрать форму или сузить права. В таком случае
+  // показываем его целиком. Ключ новой записи в значении кнопки меняется
+  // при каждом чтении, поэтому сравниваем команды без номера записи.
+  const formShape = (form) => JSON.stringify(Array.from(form.elements, field =>
+    [field.name, field.type, field.matches(':disabled'), !!field.readOnly,
+      field.type === 'submit' ? field.value.split('|')[0] : '']));
   // Поле поиска в шапке перечитывает экран, и вместе с ним исчезло бы
   // несохранённое: человек выбрал ответы у трёх инструментов, вспомнил про
   // поиск и потерял выбор молча. Пока правка не сохранена и не отменена,
@@ -3448,9 +3482,19 @@ document.body.addEventListener('change', (ev) => {
   // Запрос автоматической перерисовки мог начаться до первого нажатия клавиши.
   document.body.addEventListener('htmx:before:swap', (evt) => {
     const source = evt.detail?.ctx?.sourceElement;
-    if (source?.id === 'screen' && hasChanges() && source.querySelector('.field[data-revision]')) {
+    if (source?.id !== 'screen') return;
+    if (hasChanges() && source.querySelector('.field[data-revision]')) {
       evt.preventDefault();
       scheduleRead(true);
+    } else if (evt.detail.ctx.response?.status === 200) {
+      const form = editedForm();
+      if (!form) return;
+      const tasks = evt.detail.tasks;
+      const index = tasks.findIndex(task => task.type === 'main' && task.target?.id === 'feed');
+      if (index < 0) return;
+      const fresh = tasks[index].fragment.querySelectorAll('form.form:not(.deferred)');
+      // Меню и завершение обновления остаются в штатном цикле htmx.
+      if (Array.from(fresh).some(next => formShape(next) === formShape(form))) tasks.splice(index, 1);
     }
   });
   sema.syncDraftFields = () => scheduleRead(true);
@@ -3528,6 +3572,7 @@ document.body.addEventListener('change', (ev) => {
     lastTag = null;
     scheduleRead(true);
     refresh();
+    if (document.querySelector('#screen[data-await-layout]')) openScreen(screenNow(), 0, null, true);
   };
 
   // ---- уход с несохранённым ----
@@ -4306,6 +4351,7 @@ document.addEventListener('keydown', (evt) => {
 // туда, где он был.
 (() => {
   let dlg = null, input = null, list = null, back = null, hits = [], cur = -1, ctl = null, timer = 0;
+  let selection = null;
   const kindWord = { 'раздел': 'Раздел', 'настройка': 'Настройка', 'чат': 'Чат' };
   const build = () => {
     dlg = document.createElement('dialog');
@@ -4390,6 +4436,8 @@ document.addEventListener('keydown', (evt) => {
     if (!dlg) build();
     if (dlg.open) { input.select(); return; }
     back = document.activeElement;
+    selection = back?.selectionStart == null ? null :
+      [back.selectionStart, back.selectionEnd, back.selectionDirection];
     input.value = ''; hits = []; cur = -1; draw();
     dlg.showModal();
     input.focus();
@@ -4398,7 +4446,11 @@ document.addEventListener('keydown', (evt) => {
     if (!dlg || !dlg.open) return;
     if (ctl) ctl.abort();
     dlg.close();
-    if (back && document.contains(back) && back.focus) back.focus();
+    if (back && document.contains(back) && back.focus) {
+      back.focus();
+      if (selection && back.selectionStart != null) back.setSelectionRange(...selection);
+    }
+    selection = null;
     back = null;
   };
   const typing = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));

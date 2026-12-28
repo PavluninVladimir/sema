@@ -176,7 +176,14 @@ async function check() {
   el('run').disabled = el('test-graph').disabled = true;
   const widths = params.get('check') === 'mobile' ? sizes.filter(s => s[0] <= 430) : sizes;
   const ids = params.get('check') === 'more' ? more : ['all','mobile'].includes(params.get('check')) ? Object.keys(screens) : [...Object.keys(screens),...more];
-  const jobs = ids.flatMap(id => widths.map(pair => ({id,pair})));
+  const selected = params.getAll('only');
+  const jobs = ids.filter(id => !selected.length || selected.includes(id))
+    .flatMap(id => widths.map(pair => ({id,pair})));
+  if (!jobs.length) {
+    el('status').textContent = 'Для выбранных экранов нет проверок.';
+    el('run').disabled = el('test-graph').disabled = false;
+    return;
+  }
   const total = jobs.length;
   const report = el('report'), table = document.createElement('table');
   row(table.createTHead(),['Экран','Ширина','Кнопки и поля','За краем','Меньше 44 × 44 на телефоне','Ширина панелей']);
