@@ -32,7 +32,13 @@ class Element {
     this.children = [];
     this.style = { setProperty() {} };
     this.dataset = {};
-    this.classList = { add: name => { this.className = [this.className, name].filter(Boolean).join(' '); } };
+    const classes = () => (this.className || '').split(' ').filter(Boolean);
+    this.classList = {
+      add: name => { this.className = [...new Set([...classes(), name])].join(' '); },
+      remove: name => { this.className = classes().filter(item => item !== name).join(' '); },
+      contains: name => classes().includes(name),
+      toggle: (name, enabled) => enabled ? this.classList.add(name) : this.classList.remove(name),
+    };
     this.attributes = new Map();
     this.handlers = new Map();
   }
@@ -46,6 +52,8 @@ class Element {
   }
   setAttribute(name, value) { this.attributes.set(name, value); }
   getAttribute(name) { return this.attributes.get(name); }
+  closest() { return this.parent; }
+  querySelectorAll() { return []; }
   querySelector(selector) {
     for (const child of this.children) {
       if (selector.startsWith('.') && child.className?.split(' ').includes(selector.slice(1))) return child;
@@ -66,7 +74,7 @@ const scope = {
     addEventListener() {}, querySelector: () => null,
   },
   location: { hash: '' },
-  AbortController, URLSearchParams,
+  AbortController, URLSearchParams, clearTimeout,
   navigator: {},
 };
 runInNewContext(source, scope);
@@ -209,5 +217,48 @@ assert.equal(side.hidden, true);
   planner.closePlan();
   assert.equal(toggle.focused, true);
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+
+  const css = fs.readFileSync('internal/web/static/calendar_parity.css', 'utf8');
+  const earlyRules = css.match(/@media \(max-width: 800px\) and \(scripting: enabled\) \{([^@]+?)\n\}/)?.[1];
+  assert.match(earlyRules, /\.calendar-parity:not\(\.cp-fallback\)\) > #feed \{ display: none; \}/);
+  assert.match(earlyRules, /\.calendar-parity:not\(\.cp-fallback\) \{ flex: 1; min-height: 0; overflow: auto; \}/);
+
+  const screen = 'calendar:event~demo';
+  const loader = Object.assign(Object.create(scope.Calendar.prototype), {
+    screen, node: new Element('div'), live: new Element('div'), aborter: new AbortController(),
+    detail: () => new Element('article'),
+  });
+  loader.node.isConnected = true;
+  loader.node.parent = new Element('section');
+  assert.equal(loader.node.parent.classList.contains('calendar-enhanced'), false);
+
+  const fetchCalls = [];
+  scope.fetch = async (url, init) => {
+    fetchCalls.push(init.headers['X-Sema-TZ']);
+    return {ok: false, text: async () => 'Календарь недоступен'};
+  };
+  await loader.update();
+  assert.equal(loader.node.classList.contains('cp-fallback'), true);
+  assert.equal(loader.node.parent.classList.contains('calendar-enhanced'), false);
+  assert.equal(loader.live.textContent, 'Календарь недоступен');
+
+  const zone = fetchCalls[0];
+  const ok = {ok: true, json: async () => ({screen, heading: 'Встреча'})};
+  scope.semaFirstCalendar = {screen, zone, response: Promise.resolve(ok)};
+  await loader.update();
+  assert.equal(fetchCalls.length, 1, 'ранний ответ заменяет штатный GET');
+  assert.equal(scope.semaFirstCalendar, undefined);
+  assert.equal(loader.node.classList.contains('cp-fallback'), false);
+  assert.equal(loader.node.parent.classList.contains('calendar-enhanced'), true);
+
+  scope.semaFirstCalendar = {screen, zone, response: Promise.resolve({ok: false})};
+  await loader.update();
+  assert.equal(fetchCalls.length, 2, 'ошибка раннего ответа использует штатный GET');
+  assert.equal(loader.node.classList.contains('cp-fallback'), false, 'уже показанный календарь не скрывается после ошибки обновления');
+
+  scope.semaFirstCalendar = {screen: 'calendar:month', zone, response: Promise.resolve(ok)};
+  await loader.update();
+  assert.equal(fetchCalls.length, 3, 'ответ для другого экрана не используется');
+  assert.equal(scope.semaFirstCalendar, undefined);
   console.log('Weekly calendar, explicit local plan request, selected sources and focus passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

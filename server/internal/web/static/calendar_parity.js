@@ -193,6 +193,23 @@
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify({screen, ...data});
     }
+    const first = !data && globalThis.semaFirstCalendar;
+    if (first) {
+      globalThis.semaFirstCalendar = undefined;
+      if (first.screen === screen && first.zone === headers['X-Sema-TZ']) {
+        try {
+          const response = await first.response;
+          signal?.throwIfAborted();
+          if (response.ok) {
+            const doc = await response.json();
+            signal?.throwIfAborted();
+            if (doc?.screen === screen) return doc;
+          }
+        } catch (error) {
+          if (signal?.aborted) throw error;
+        }
+      }
+    }
     const response = await fetch('/api/pwa/calendar?screen=' + encodeURIComponent(screen), {
       method, credentials: 'same-origin', headers, body, signal, cache: 'no-store', redirect: 'error',
     });
@@ -261,6 +278,7 @@
       } catch (e) {
         if (e.name !== 'AbortError' && this.node.isConnected) {
           this.calendarUnavailable = true;
+          if (!this.node.classList.contains('cp-ready')) this.node.classList.add('cp-fallback');
           this.node.querySelectorAll('.cp-gaps, .cp-gap').forEach(el => el.remove());
           this.notice(e.message, true);
         }
@@ -318,8 +336,6 @@
       const quickFocus = this.node.querySelector('.cp-quick input') === document.activeElement;
       const scroll = this.node.querySelector('.cp-scroll');
       if (scroll) this.position = scroll.scrollTop;
-      this.node.classList.add('cp-ready');
-      this.node.closest('#screen')?.classList.add('calendar-enhanced');
       if (this.nav) {
         previousTimeline = this.screen;
         this.node.replaceChildren(this.live, this.planner());
@@ -327,6 +343,9 @@
         this.bindRailToggle(false);
         this.node.replaceChildren(this.live, this.detail(doc));
       }
+      this.node.classList.add('cp-ready');
+      this.node.classList.remove('cp-fallback');
+      this.node.closest('#screen')?.classList.add('calendar-enhanced');
       const next = this.node.querySelector('.cp-scroll');
       if (next) next.scrollTop = this.position ?? prefs.top ?? Math.max(0, (minute(this.grid?.meta?.split('-')[0]) ?? 540) - 60) * minuteHeight;
       if (quickFocus) this.node.querySelector('.cp-quick input')?.focus({preventScroll:true});
@@ -1348,6 +1367,7 @@
   document.addEventListener('DOMContentLoaded', mount);
   document.addEventListener('htmx:after:swap', mount);
   document.addEventListener('htmx:after:settle', mount);
+  if (document.readyState !== 'loading') mount();
   document.addEventListener('keydown', event => {
     if (!active?.nav || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
         event.target.closest('input, textarea, select, [contenteditable], dialog')) return;

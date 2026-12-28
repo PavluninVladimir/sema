@@ -157,12 +157,13 @@ func TestDeskShellVersionedAssetsAndCentreScope(t *testing.T) {
 		body := response.Body.String()
 		switch path {
 		case "/", "/sw.js":
-			for _, name := range []string{"desk_shell", "calendar_parity", "agenda_parity", "content_parity"} {
-				for _, ext := range []string{".css", ".js"} {
-					if !strings.Contains(body, "/"+name+ext+"?v="+Build()) || !IsShell("/"+name+ext) {
-						t.Errorf("%s: %s%s не подключён к версии оболочки", path, name, ext)
-					}
+			for _, name := range []string{"/shell.css", "/desk_shell.js", "/calendar_parity.js", "/agenda_parity.js", "/content_parity.js"} {
+				if !strings.Contains(body, name+"?v="+Build()) || !IsShell(name) {
+					t.Errorf("%s: %s не подключён к версии оболочки", path, name)
 				}
+			}
+			if path == "/" && (strings.Contains(body, `<script src="/calendar_parity.js`) || strings.Contains(body, `<script src="/agenda_parity.js`)) {
+				t.Error("календари загружаются на любом первом экране")
 			}
 			if path == "/" && !strings.Contains(body, `id="desk-settings"`) {
 				t.Error("нет отдельной области настроек")

@@ -492,6 +492,7 @@ const showMailList = () => {
 document.body.addEventListener('htmx:after:swap', showMailList);
 
 const openScreen = (url, limit, source, withFilter) => {
+  window.semaLoadScreenFeature?.(url);
   rememberInbox(source, url);
   const returning = mailList && mailList.address === url && screenNow().startsWith('msg:');
   let path = returning ? mailList.path : '/ui?screen=' + encodeURIComponent(url);
@@ -1453,6 +1454,9 @@ document.body.addEventListener('htmx:before:request', (evt) => {
   const sect = document.getElementById('screen');
   const req = evt.detail && evt.detail.ctx && evt.detail.ctx.request;
   if (!req || !req.headers) return;
+  if (req.action?.startsWith('/ui?')) {
+    window.semaLoadScreenFeature?.(new URLSearchParams(req.action.slice(4)).get('screen'));
+  }
   if (sect && sect.dataset.screen) {
     // кодируем: в адресе экрана бывает кириллица («…~log:хозяин»), а
     // заголовок HTTP терпит только ISO-8859-1 — иначе браузер роняет
@@ -2331,6 +2335,9 @@ document.body.addEventListener('htmx:after:swap', selectBar);
 document.body.addEventListener('htmx:after:swap', () => {
   // экран сменился — кладём его адрес в хэш, не трогая историю лишний раз
   const currentScreen = screenNow();
+  if (document.querySelector('[data-calendar-parity], [data-agenda-parity]')) {
+    window.semaLoadScreenFeature?.(currentScreen);
+  }
   // в состоянии истории — глубина переходов внутри Сёмы: по ней свайп от
   // края знает, есть ли куда возвращаться (ux-audit-fixes 2.5)
   if (currentScreen && currentScreen !== screenFromHash()) {

@@ -1,37 +1,103 @@
 const {test, expect} = require('@playwright/test');
+const {pages} = require('./screens.json');
+const integrationRules = pages.find(p => p.id === '142').screen;
+const integrationName = decodeURIComponent(pages.find(p => p.id === '141').screen.split('@')[1]);
 
 test('039 и 040 · на телефоне вкладки календаря и действия занимают разные строки', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  const bounds = locator => locator.evaluate(el => {
+    const {x,y,width,height} = el.getBoundingClientRect();
+    return {x:Math.round(x),y:Math.round(y),width:Math.round(width),height:Math.round(height)};
+  });
+  const calendarAPI = url => url.pathname === '/api/pwa/calendar';
+  await page.route(calendarAPI, route => route.fulfill({status:503,body:'Календарь временно недоступен'}));
+  try {
+    await page.goto('/#screen=calendar%3Amonth~2026-12-17');
+    const root = page.locator('#screen[data-screen="calendar:month~2026-12-17"]');
+    await expect(root.locator('.calendar-parity.cp-fallback')).toBeVisible();
+    const tabs = root.locator('.header .tabs-bar .segments');
+    const create = root.locator('.header .controls .primary');
+    await expect(tabs.locator('.segment')).toHaveCount(2);
+    await expect(create).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect.soft(await tabs.evaluate(el => el.scrollWidth-el.clientWidth)).toBe(0);
+    const strip = await bounds(tabs);
+    expect.soft([strip.x,strip.width]).toEqual([16,140]);
+    expect.soft((await bounds(create)).y).toBeGreaterThanOrEqual(strip.y+strip.height);
+    const grid = root.locator('#feed .calendar-grid');
+    const {x,width} = await bounds(grid);
+    expect.soft([x,width]).toEqual([16,358]);
+    const days = await grid.locator('.calendar-day').evaluateAll(nodes => [...new Set(nodes.map(day => Math.round(day.getBoundingClientRect().x)))].sort((a,b) => a-b));
+    expect.soft(days).toEqual([18,69,120,171,223,274,325]);
+    await create.click({trial:true});
+  } finally {
+    await page.unroute(calendarAPI);
+  }
   for (const screen of ['calendar', 'calendar:month~2026-12-17']) {
-    await page.setViewportSize({width:390,height:844});
+    const month = screen.startsWith('calendar:month');
     await page.goto("about:blank");
     await page.goto('/#screen='+encodeURIComponent(screen));
-    const header = page.locator('#screen[data-screen="'+screen+'"] .header');
-    await header.waitFor();
+    const root = page.locator('#screen[data-screen="'+screen+'"]');
+    const calendar = root.locator('.calendar-parity.cp-ready');
+    const toolbar = calendar.locator('.cp-toolbar');
+    await expect(toolbar).toBeVisible();
     await page.evaluate(async () => {
       await document.fonts.ready;
       await Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{})));
     });
-    const strip = header.locator(".tabs-bar .segments");
-    expect(await strip.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
-    expect.soft(await strip.boundingBox()).toEqual({x:16,y:53,width:140,height:40});
-    expect.soft(await strip.locator('.segment').first().boundingBox()).toEqual({x:19,y:55,width:58,height:36});
-    expect.soft(await strip.locator('.segment').nth(1).boundingBox()).toEqual({x:83,y:55,width:52,height:36});
-    const grid = page.locator('.calendar-grid');
-    expect.soft(await grid.boundingBox()).toEqual({x:16,y:162,width:358,height:screen==='calendar'?194:244});
-    const days = await grid.locator('.calendar-day').evaluateAll(nodes=>nodes.map(node=>{
-      const {x,right}=node.getBoundingClientRect();
-      return [Math.round(x),Math.round(right)];
+    const modes = toolbar.locator('.cp-modes');
+    const create = calendar.getByRole('button', {name:'Подробнее',exact:true});
+    const settings = toolbar.getByLabel('Настройки календаря', {exact:true});
+    const list = modes.getByRole('button', {name:'Список',exact:true});
+    const changeMode = modes.getByRole('link', {name:month?'Неделя':'Месяц',exact:true});
+    const header = await bounds(root.locator('.header'));
+    const bar = await bounds(toolbar);
+    const period = await bounds(toolbar.locator('.cp-period'));
+    const tabs = await bounds(modes);
+    const actions = await bounds(toolbar.locator('.cp-tools'));
+    const quick = await bounds(calendar.locator('.cp-quick-row'));
+    const clientWidth = await calendar.evaluate(el => el.clientWidth);
+    const gutter = await modes.evaluate(el => el.offsetHeight-el.clientHeight-2);
+    expect.soft((await bounds(calendar)).width).toBe(390);
+    expect.soft([bar.x,bar.y,bar.width]).toEqual([8,header.y+header.height+8,clientWidth-16]);
+    expect.soft([tabs.x,tabs.width,tabs.height]).toEqual([8,clientWidth-16,50+gutter]);
+    expect.soft(tabs.y-period.y-period.height).toBe(8);
+    expect.soft(actions.y-tabs.y-tabs.height).toBe(8);
+    expect.soft(quick.y-actions.y-actions.height).toBe(8);
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    const grid = calendar.locator(month?'.cp-month':'.cp-day-head');
+    const area = await bounds(grid);
+    expect.soft([area.x,area.width,area.y]).toEqual([0,month?clientWidth:640,quick.y+quick.height+9]);
+    const headers = grid.locator(month?':scope > span':':scope > :not(:first-child)');
+    await expect(headers).toHaveCount(7);
+    const columns = await headers.evaluateAll(nodes => nodes.map(node => {
+      const {x,width} = node.getBoundingClientRect();
+      return [Math.round(x),Math.round(width)];
     }));
-    for (const [left,right] of [[18,65],[69,116],[120,167],[171,218],[223,270],[274,321],[325,372]]) {
-      expect.soft(days).toContainEqual([left,right]);
+    expect.soft(columns).toEqual(Array.from({length:7}, (_,i) => month?[1+i*86,85]:[52+i*84,84]));
+    if (month) await expect(grid.locator('.cp-date > a[href*="calendar%3Aweek~"]')).toHaveCount(31);
+    else {
+      expect.soft(area.height).toBe(48);
+      await expect(calendar.locator('.cp-timed .cp-hour-column')).toHaveCount(7);
     }
-    const tabs = await header.locator('.tabs-bar').boundingBox();
-    const button = await header.locator('.controls .primary').boundingBox();
-    expect(button.y).toBeGreaterThanOrEqual(tabs.y+tabs.height);
-    expect(button.x).toBe(166);
-    expect(button.y).toBe(99);
-    expect(button.height).toBe(32);
-    expect(button.width).toBe(137);
+
+    for (const control of [settings,list,changeMode,create]) {
+      await expect(control).toBeVisible();
+      const size = await bounds(control);
+      expect.soft(size.height).toBeGreaterThanOrEqual(44);
+      expect.soft(size.width).toBeGreaterThanOrEqual(44);
+      await control.click({trial:true});
+    }
+    if (month) {
+      await create.click();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen', /^calendar:new~/);
+      await expect(page.locator('.cp-detail form input[name=title]')).toBeVisible();
+    } else {
+      await changeMode.click();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen', /^calendar:month~/);
+      await expect(page.locator('.calendar-parity .cp-month')).toBeVisible();
+    }
   }
 });
 
@@ -56,7 +122,7 @@ test('001 и 002 · поиск не сужается до ширины икон�
 });
 
 test('142 · пояснение к правилам доступа видно полностью', async ({page}) => {
-  const screen = 'settings:integrations@Singularity~rules';
+  const screen = integrationRules;
   for (const width of [1440,390]) {
     await page.setViewportSize({width,height:920});
     await page.goto('/#screen='+encodeURIComponent(screen));
@@ -67,20 +133,29 @@ test('142 · пояснение к правилам доступа видно п
   }
 });
 
-test('Шапка ПК · 28 px на «Здоровье», остальные 20 px, положение подзаголовка сохранено', async ({page}) => {
+test('Шапка Desk · рельс 52 px, разделы настроек 248 px, панель календаря 288 px', async ({page}) => {
   await page.setViewportSize({width:1440,height:920});
-  for (const [screen,x,y,size='20px'] of [['health',302,12,'28px'],['calendar',302,12],['settings:storages@local',510,40],['settings:integrations@Singularity~rules',510,40]]) {
+  for (const [screen,x,y,size='20px'] of [['health',80,18,'28px'],['settings:storages@local',328,46],[integrationRules,328,46]]) {
     await page.goto('/#screen='+encodeURIComponent(screen));
     const head=page.locator('#screen[data-screen="'+screen+'"] .header h1');
     await head.waitFor();
     await page.evaluate(()=>document.fonts.ready);
     const props=await head.evaluate(h=>{
       const {x,y,height}=h.getBoundingClientRect();
-      return {x,y,height,size:getComputedStyle(h).fontSize};
+      return {x,y,height:Math.round(height),size:getComputedStyle(h).fontSize};
     });
     expect.soft(props,screen).toEqual({x,y,height:screen==='health'?31:26,size});
-    if (screen==='calendar') expect.soft(Math.round((await page.locator('#screen .header .label').boundingBox()).y)).toBe(47);
+    if (screen==='health') expect.soft((await page.locator('#screen .header .label').boundingBox()).y).toBe(53);
+    else expect.soft((await page.locator('#panel.sections').boundingBox()).width,screen).toBe(248);
   }
+  await page.goto('/#screen=calendar');
+  const calendar=page.locator('#screen.calendar-enhanced');
+  await expect(calendar.locator('.cp-month-title')).toBeVisible();
+  await page.evaluate(()=>document.fonts.ready);
+  expect(await calendar.locator('.cp-toolbar').boundingBox()).toEqual({x:354,y:12,width:1072,height:32});
+  await expect(calendar.locator('.cp-month-title')).toHaveCSS('font-size','19px');
+  expect((await calendar.locator('.cp-main').boundingBox()).x).toBe(340);
+  expect(Math.round((await calendar.locator('.cp-day-head').boundingBox()).y)).toBe(90);
 });
 
 test('137 · локальное хранилище в одноразовом контейнере имеет стабильный путь', async ({page}) => {
@@ -103,10 +178,10 @@ test('013–018 и 033–035 · у редактора письма правил�
     await page.evaluate(()=>document.fonts.ready);
     expect.soft(await root.locator('.header h1').innerText(),id).toBe(cases[id]);
     const box=await form.boundingBox();
-    expect.soft([box.x,box.width],id).toEqual([302,1120]);
-    expect.soft((await form.locator('[name=to]').boundingBox()).x,id).toBe(489);
+    expect.soft([box.x,box.width],id).toEqual([308,1112]);
+    expect.soft((await form.locator('[name=to]').boundingBox()).x,id).toBe(491);
     const body=await form.locator('[name=body]').boundingBox();
-    expect.soft([body.x,body.width,Math.round(body.height)],id).toEqual([321,1082,322]);
+    expect.soft([body.x,body.width,Math.round(body.height)],id).toEqual([323,1082,322]);
   }
 });
 
@@ -129,7 +204,7 @@ test('089 · последствия настроек почты видны ср�
 });
 
 test('120–121, 141–143 · в заголовке полное имя модели и подключения', async ({page})=>{
-  const names={'120':'Qwen 3','121':'OpenRouter · Qwen 3','141':'Singularity','142':'Singularity','143':'Singularity'};
+  const names={'120':'Qwen 3','121':'OpenRouter · Qwen 3','141':integrationName,'142':integrationName,'143':integrationName};
   for(const {id,screen} of require('./screens.json').pages.filter(p=>names[p.id])) {
     await page.goto('/#screen='+encodeURIComponent(screen));
     const head=page.locator('#screen[data-screen="'+screen+'"] .header h1');

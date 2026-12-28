@@ -13,11 +13,10 @@ const SNAPSHOTS = 'сёма-снимки';
 // переадресацией, и такой ответ в кэше ломает открытие без сети
 // файлы оболочки — с версией сборки в адресе, как их просит index.html: по
 // такому адресу браузер без работника хранит их год, не спрашивая
-const SHELL_FILES = ['/', '/app.js?v=__СБОРКА__', '/style.css?v=__СБОРКА__', '/fonts.css?v=__СБОРКА__',
-  '/desk_shell.js?v=__СБОРКА__', '/desk_shell.css?v=__СБОРКА__',
-  '/calendar_parity.js?v=__СБОРКА__', '/calendar_parity.css?v=__СБОРКА__',
-  '/agenda_parity.js?v=__СБОРКА__', '/agenda_parity.css?v=__СБОРКА__',
-  '/content_parity.js?v=__СБОРКА__', '/content_parity.css?v=__СБОРКА__',
+const SHELL_FILES = ['/', '/app.js?v=__СБОРКА__', '/shell.css?v=__СБОРКА__',
+  '/desk_shell.js?v=__СБОРКА__', '/calendar_parity.js?v=__СБОРКА__',
+  '/agenda_parity.js?v=__СБОРКА__', '/content_parity.js?v=__СБОРКА__',
+  '/style.css?v=__СБОРКА__', '/fonts.css?v=__СБОРКА__',
   '/htmx.js?v=__СБОРКА__', '/icon-interface.svg?v=__СБОРКА__',
   '/manifest.webmanifest', new Request('/icon.svg', {cache: 'reload'})];
 

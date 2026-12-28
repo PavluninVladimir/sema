@@ -256,6 +256,46 @@
 #screen:is([data-content-parity="files"],[data-content-parity="models"],[data-content-parity="agents"],[data-content-parity="health"]) .row :is(.label,.value,.title) {
   min-width: 0; overflow-wrap: anywhere;
 }
+@media (min-width: 1025px) {
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) { table-layout: fixed; }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > thead th {
+    padding: 8px 10px; height: 30px; background: var(--bg); letter-spacing: 0; white-space: normal;
+  }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > thead th:first-child { width: 26%; padding-inline-start: 14px; }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > thead th:nth-child(4) { width: clamp(84px, 11%, 108px); }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > thead th:nth-child(5) { width: 18%; }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > tbody > tr > td {
+    height: 58px; padding-block: 6px; overflow-wrap: anywhere;
+  }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > tbody > tr > td.who {
+    position: relative; padding-inline-start: 14px;
+  }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > tbody > tr > td.who > small {
+    line-height: 1.28;
+  }
+  #screen[data-content-parity="models"] td.who:has(> .role-preferences) > :is(.title, small) {
+    display: block; padding-inline-end: 32px;
+  }
+  #screen[data-content-parity="models"] td.who .role-preferences > summary {
+    position: absolute; inset-block-start: 50%; inset-inline-end: 8px; translate: 0 -50%;
+    width: 30px; height: 30px; padding: 0; margin: 0; justify-content: center; color: var(--text);
+  }
+  #screen[data-content-parity="models"] td.who .role-preferences[open] > summary { inset-block-start: 8px; translate: none; }
+  #screen[data-content-parity="models"] td.who .role-preferences > summary > span { display: none; }
+  #screen[data-content-parity="models"] td.who > .role-options-link {
+    margin-block-start: 2px; padding-block: 2px; min-height: 24px; white-space: nowrap;
+  }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > tbody > tr > .table-cell > .select > .select-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%);
+  }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > tbody > tr > :is(td:nth-child(2), td:nth-child(3)) > .select > select {
+    width: 100%; min-width: 0; height: 40px; font-size: 13px;
+  }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > tbody > tr > td:nth-child(4) { padding-inline: 7px; }
+  #screen[data-content-parity="models"] .table:has(> tbody > tr[data-hl^="r:role-"]) > tbody > tr > td > .action {
+    max-width: 100%; height: auto; min-height: 40px; white-space: normal; overflow-wrap: anywhere;
+  }
+}
 #screen[data-content-parity="chat"] #feed[role="log"] { scroll-padding-block: 14px; }
 #screen[data-content-parity] #feed :is(.empty,.error) { overflow-wrap: anywhere; }
 #screen[data-content-parity] #feed .empty .caption { max-width: 46ch; }
@@ -416,6 +456,9 @@
   #screen[data-content-parity="mail"] #feed iframe { width:100%; max-width:100%; }
 }
 @media (max-width:720px) {
+  .files-search { flex-wrap: wrap; }
+  #screen .files-filters .files-search .search-box { flex-basis: 100%; }
+  .files-search [data-content-find] { flex: 1 1 auto; }
   .files-search .search { height: max(44px, var(--control-h)); font-size: 16px; }
   #panel.mail .letter .item { min-height: 78px; }
   #panel.mail .page .item { min-height: 44px; }

@@ -3,6 +3,7 @@ package web
 import (
 	"compress/gzip"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 // сборкой — старый клиент после выката не задержится.
 func TestShellAnswersWithBuildETag(t *testing.T) {
 	h := Handler()
-	for _, path := range []string{"/style.css", "/htmx.js", "/app.js", "/index.html"} {
+	for _, path := range []string{"/style.css", "/shell.css", "/htmx.js", "/app.js", "/index.html"} {
 		r := httptest.NewRequest("GET", path, nil)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
@@ -42,6 +43,26 @@ func TestShellAnswersWithBuildETag(t *testing.T) {
 		if w2.Body.Len() != 0 {
 			t.Errorf("%s: 304 не должен нести тело (%d байт)", path, w2.Body.Len())
 		}
+	}
+}
+
+func TestShellStylesPreservesCascade(t *testing.T) {
+	h := Handler()
+	var expected strings.Builder
+	for _, path := range []string{"/fonts.css", "/style.css", "/desk_shell.css", "/calendar_parity.css", "/agenda_parity.css", "/content_parity.css"} {
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s: HTTP %d", path, response.Code)
+		}
+		expected.WriteString(response.Body.String())
+		expected.WriteByte('\n')
+	}
+	bundle := httptest.NewRecorder()
+	h.ServeHTTP(bundle, httptest.NewRequest(http.MethodGet, "/shell.css?v="+Build(), nil))
+	if bundle.Code != http.StatusOK || bundle.Header().Get("Content-Type") != "text/css; charset=utf-8" ||
+		bundle.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || bundle.Body.String() != expected.String() {
+		t.Fatal("общая таблица стилей меняет порядок или содержимое исходных файлов")
 	}
 }
 
@@ -104,7 +125,7 @@ func TestShellVersionedAndPrepared(t *testing.T) {
 		return w
 	}
 	page := get("/", false).Body.String()
-	for _, f := range []string{"/app.js", "/style.css", "/htmx.js", "/fonts.css"} {
+	for _, f := range []string{"/app.js", "/shell.css", "/htmx.js"} {
 		if !strings.Contains(page, f+"?v="+Build()) {
 			t.Errorf("index.html просит %s без версии сборки", f)
 		}

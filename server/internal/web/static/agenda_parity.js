@@ -689,6 +689,7 @@
     active=new Agenda(el);
   }
   document.addEventListener('DOMContentLoaded',mount);
+  if (document.readyState === 'interactive' || document.readyState === 'complete') mount();
   document.addEventListener('htmx:after:swap',mount);
   document.addEventListener('htmx:after:settle',mount);
 })();

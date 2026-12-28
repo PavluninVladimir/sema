@@ -76,6 +76,22 @@ const BuildHeader = "X-Sema-Build"
 // метка в файлах оболочки, на место которой подставляется версия сборки
 const buildMark = "__СБОРКА__"
 
+const shellStyleName = "shell.css"
+
+// Сохраняет порядок каскада первого экрана, объединяя сетевые запросы.
+var shellStyles = sync.OnceValue(func() []byte {
+	var out bytes.Buffer
+	for _, name := range []string{"fonts.css", "style.css", "desk_shell.css", "calendar_parity.css", "agenda_parity.css", "content_parity.css"} {
+		data, err := files.ReadFile("static/" + name)
+		if err != nil {
+			panic(err)
+		}
+		out.Write(data)
+		out.WriteByte('\n')
+	}
+	return out.Bytes()
+})
+
 // stamped — файлы, в которых есть метка версии: они отдаются с подстановкой
 var stamped = map[string]string{"workspace.html": "text/html; charset=utf-8", "sw.js": "text/javascript; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
 	"index.html": "text/html; charset=utf-8"}
@@ -108,7 +124,7 @@ func Handler() http.Handler {
 		if real, ok := iconAliases[r.URL.Path]; ok {
 			name = real
 		}
-		if _, err := fs.Stat(sub, name); err != nil && name != iconSpriteName {
+		if _, err := fs.Stat(sub, name); err != nil && name != iconSpriteName && name != shellStyleName {
 			// не файл, а экран клиента — отдаём оболочку
 			r = r.Clone(r.Context())
 			r.URL.Path = "/"
@@ -146,8 +162,13 @@ func Handler() http.Handler {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		b := iconSprite
-		if name != iconSpriteName {
+		var b []byte
+		switch name {
+		case iconSpriteName:
+			b = iconSprite
+		case shellStyleName:
+			b = shellStyles()
+		default:
 			var readErr error
 			b, readErr = sub.(fs.ReadFileFS).ReadFile(name)
 			if readErr != nil {
@@ -239,7 +260,7 @@ var iconAliases = map[string]string{
 // данных, а страница входа всё равно нужна раньше сессии. Считаются один
 // раз: список просматривается на каждом запросе к Сёме.
 var shellPaths = func() []string {
-	out := []string{"/", "/index.html", "/workspace.html", "/workspace.js", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/sw.js", "/manifest.webmanifest",
+	out := []string{"/", "/index.html", "/workspace.html", "/workspace.js", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/" + shellStyleName, "/sw.js", "/manifest.webmanifest",
 		"/desk_shell.js", "/desk_shell.css", "/calendar_parity.js", "/calendar_parity.css",
 		"/agenda_parity.js", "/agenda_parity.css", "/content_parity.js", "/content_parity.css", "/" + iconSpriteName}
 	// значки приложения — тоже оболочка, и все разом: iPhone просит
@@ -318,7 +339,7 @@ func prepare(name string, b []byte) *shellFile {
 		f.gz = buf.Bytes()
 		// Крупные файлы первого экрана. Уровень 6 ограничивает затраты при
 		// первом обращении, повторные запросы читают уже готовые байты.
-		if name == "style.css" || name == "app.js" || name == "htmx.js" {
+		if name == shellStyleName || name == "style.css" || name == "app.js" || name == "htmx.js" {
 			var out bytes.Buffer
 			writer := brotli.NewWriterLevel(&out, 6)
 			_, _ = writer.Write(b)

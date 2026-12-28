@@ -29,6 +29,15 @@
 :root[data-desk-theme="night"] .calendar-parity { --cp-away: #0d1119; --cp-today-bg: #141c2b; --cp-today-work: #141c2b; }
 #screen.calendar-enhanced > .header, #screen.calendar-enhanced > #feed { display: none; }
 #screen.calendar-enhanced > .calendar-parity { flex: 1; min-height: 0; overflow: auto; }
+/* Серверный маркер резервирует область календаря до ответа API. На узком
+   экране расширенная серверная шапка нужна только при отказе загрузки. */
+@media (max-width: 800px) and (scripting: enabled) {
+  #screen:has(> .calendar-parity:not(.cp-fallback)) > .header :is(.controls,.tabs-bar),
+  #screen:has(> .calendar-parity:not(.cp-fallback)) > .header .heading > :not(.phone-bell,h1),
+  #screen:has(> .calendar-parity:not(.cp-fallback)) > #feed { display: none; }
+  #screen:has(> .calendar-parity:not(.cp-fallback)) > .header .heading { flex: 1; min-width: 0; }
+  #screen > .calendar-parity:not(.cp-fallback) { flex: 1; min-height: 0; overflow: auto; }
+}
 .cp-planner { display: grid; grid-template-columns: auto minmax(0,1fr); min-height: min(80vh, 960px); }
 .cp-side { width: var(--cp-side-width, 288px); position: relative; border-inline-end: 1px solid var(--cp-line); background: var(--cp-menu-bg); display: flex; flex-direction: column; gap: 16px; padding: 10px 14px 14px; align-self: stretch; }
 .cp-side[hidden] { display: none; }

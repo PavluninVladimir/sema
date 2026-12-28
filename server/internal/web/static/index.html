@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Сёма">
+<link rel="preload" as="style" href="/shell.css?v=__СБОРКА__">
 <!-- Заставка рисуется с первого кадра: её цвета и знак живут прямо здесь,
      а не в style.css — до прихода стилей страница была белой даже в тёмной
      теме. Цвета — те же --bg и --text-faint, что в style.css. Подписи
@@ -56,22 +57,57 @@ html, body { background: #FBFAF7; }
     var url = screen ? '/ui?screen=' + encodeURIComponent(screen) : '/ui';
     var headers = { 'HX-Request': 'true', 'HX-Request-Type': 'partial' };
     if (window.matchMedia('(max-width: 720px)').matches) headers['X-Sema-Phone'] = '1';
-    window.semaFirstScreen = { url: url, startedAt: performance.now(), resp: fetch(url, { headers: headers, credentials: 'same-origin' }) };
+    window.semaFirstScreen = { url: url, startedAt: performance.now(), resp: fetch(url, { headers: headers, credentials: 'same-origin', priority: 'high' }) };
     window.semaFirstScreen.resp.catch(function () {});
+  } catch (e) {}
+  var features = {
+    calendar: '/calendar_parity.js?v=__СБОРКА__',
+    agenda: '/agenda_parity.js?v=__СБОРКА__'
+  };
+  var loading = new Set();
+  var failed = new Set();
+  function showFeatureFallback(name) {
+    if (name === 'calendar') document.querySelector('[data-calendar-parity]')?.classList.add('cp-fallback');
+  }
+  window.semaLoadScreenFeature = function (address) {
+    var match = /^(calendar|agenda)(?:$|[:~])/.exec(address || '');
+    if (!match) return;
+    var name = match[1];
+    if (failed.has(name)) showFeatureFallback(name);
+    if (loading.has(name)) return;
+    loading.add(name);
+    var script = document.createElement('script');
+    script.src = features[name];
+    script.onload = function () { failed.delete(name); };
+    script.onerror = function () {
+      loading.delete(name);
+      failed.add(name);
+      script.remove();
+      showFeatureFallback(name);
+    };
+    document.head.appendChild(script);
+  };
+  try {
+    window.semaLoadScreenFeature(screen || new URLSearchParams(location.search).get('section'));
+    var calendar = /^(?:calendar|calendar:(?:day|three|work|seven|week|month|year|agenda|new|event|from-mail|hours|colors|google))(?:~[^#]+)?$/;
+    if (screen && calendar.test(screen)) {
+      var zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      var job = new AbortController();
+      var timer = setTimeout(function () { job.abort(); }, 10000);
+      var response = fetch('/api/pwa/calendar?screen=' + encodeURIComponent(screen), {
+        credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        headers: {'X-Sema-TZ': zone}, signal: job.signal
+      });
+      window.semaFirstCalendar = {screen: screen, zone: zone, response: response};
+      response.then(function () { clearTimeout(timer); }, function () { clearTimeout(timer); });
+    }
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="/fonts.css?v=__СБОРКА__">
-<link rel="stylesheet" href="/style.css?v=__СБОРКА__">
-<link rel="stylesheet" href="/desk_shell.css?v=__СБОРКА__">
-<link rel="stylesheet" href="/calendar_parity.css?v=__СБОРКА__">
-<link rel="stylesheet" href="/agenda_parity.css?v=__СБОРКА__">
-<link rel="stylesheet" href="/content_parity.css?v=__СБОРКА__">
-<script src="/htmx.js?v=__СБОРКА__" defer></script>
-<script src="/app.js?v=__СБОРКА__" defer></script>
+<link rel="stylesheet" href="/shell.css?v=__СБОРКА__">
+<script src="/htmx.js?v=__СБОРКА__" defer fetchpriority="high"></script>
+<script src="/app.js?v=__СБОРКА__" defer fetchpriority="high"></script>
 <script src="/desk_shell.js?v=__СБОРКА__" defer></script>
-<script src="/calendar_parity.js?v=__СБОРКА__" defer></script>
-<script src="/agenda_parity.js?v=__СБОРКА__" defer></script>
 <script src="/content_parity.js?v=__СБОРКА__" defer></script>
 </head>
 <body>

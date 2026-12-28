@@ -184,6 +184,20 @@
   }
   #screen[data-content-parity="mail"] .centre-launch { inset-block-start: 10px; inset-inline-end: 12px; }
   #middle:has(> #screen[data-screen^="settings"]) :is(#screen, #panel) button.centre-launch { display: none; }
+  /* В разделе настроек нет кнопки центра. Колонка действий занимает весь
+     правый край, как в окне Desk, а поиск остаётся доступен с клавиатуры. */
+  #screen[data-screen^="settings"] > .header:has(> .centre-launch) {
+    padding-inline-end: var(--desk-page-pad);
+  }
+  #panel.sections[data-desk-collapsible] {
+    padding: 14px 8px 20px; gap: 2px; border-inline-end: 1px solid var(--border);
+  }
+  #panel.sections[data-desk-collapsible] .panel-header { padding: 2px 8px 6px; }
+  #panel.sections[data-desk-collapsible] .panel-row .item {
+    padding: 0 8px; height: auto; min-height: 32px; color: var(--text); font-weight: 500;
+  }
+  #panel.sections[data-desk-collapsible] .panel-row .item-icon { display: none; }
+  #panel.sections[data-desk-collapsible] .panel-row .item.selected { background: var(--card); font-weight: 600; }
   #screen > .header h1, [data-desk-settings-document] > .header h1 {
     margin: 0; font-size: var(--fs-title); font-weight: 600; line-height: 1.28; letter-spacing: 0;
   }

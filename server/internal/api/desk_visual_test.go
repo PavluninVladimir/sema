@@ -266,7 +266,7 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 		get("desk:"+screen, "/ui?screen="+url.QueryEscape(screen), false)
 		get("cal:"+screen, "/api/pwa/calendar?screen="+url.QueryEscape(screen), false)
 	}
-	for _, key := range []string{"/", "/desk_shell.css", "/calendar_parity.js", "desk:inbox", "phone:inbox", "desk:tasks:personal~wiki", "desk:agenda", "cal:calendar:day", "agenda", "agenda-share", "mail-tasks", "desk:setup", "settings:"} {
+	for _, key := range []string{"/", "/shell.css", "/desk_shell.css", "/calendar_parity.js", "desk:inbox", "phone:inbox", "desk:tasks:personal~wiki", "desk:agenda", "cal:calendar:day", "agenda", "agenda-share", "mail-tasks", "desk:setup", "settings:"} {
 		if len(result[key].Body) == 0 {
 			t.Errorf("fixture missing %q", key)
 		}
