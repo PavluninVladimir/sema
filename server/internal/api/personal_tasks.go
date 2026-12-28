@@ -29,7 +29,16 @@ func personalTarget(t store.PersonalTask) string {
 
 func (s *Server) personalPage(doc *Document, screen string) error {
 	base, project, _ := strings.Cut(screen, "@")
-	_, part, _ := strings.Cut(base, "~")
+	_, address, _ := strings.Cut(base, "~")
+	part, returnView, _ := strings.Cut(address, "~")
+	if strings.HasPrefix(address, "hub:") {
+		// Внутри адреса подтверждения ~ разделяет параметры выдачи.
+		part, returnView = address, ""
+	}
+	if returnView != "" && ((returnView != "working" && returnView != "done") ||
+		(part != "new" && !strings.HasPrefix(part, "edit:"))) {
+		return errors.New("Откройте список дел заново.")
+	}
 	doc.Active, doc.Layout = personalScreen, "read"
 	st := s.eng.Store()
 	projects, err := st.PersonalProjects()
@@ -110,6 +119,9 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		if task.Done {
 			status = "done"
 		}
+		if returnView != "" {
+			back = personalScreen + "~" + returnView
+		}
 		back += suffix
 		doc.Components = []Component{backCrumb(back, "К задачам", doc.Heading), {Type: "form", ID: "personal-task", Fields: []Field{
 			{Type: "text", Name: "title", Label: "Название", Value: task.Title},
@@ -133,7 +145,7 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		}
 		doc.Tabs = append([]Filter{{ID: wikiScreen, Title: "Страницы"}}, doc.Tabs...)
 	}
-	if !doc.deskLive {
+	if !doc.deskLive && !doc.pwaLive {
 		doc.Tabs = append(doc.Tabs, Filter{ID: wikiScreen, Title: "Вики"})
 	}
 	doc.Tabs = append(doc.Tabs, hubTabs(project)...)
@@ -151,7 +163,11 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		}
 		doc.Panel = append(doc.Panel, PanelItem{ID: personalScreen + "~project", Title: "+ Новый проект"})
 	}
-	doc.ToolbarActions = []Action{{Action: "$goto", Target: personalScreen + "~new" + suffix, Label: "Добавить задачу", Style: "primary"}}
+	viewSuffix := ""
+	if part == "working" || part == "done" {
+		viewSuffix = "~" + part
+	}
+	doc.ToolbarActions = []Action{{Action: "$goto", Target: personalScreen + "~new" + viewSuffix + suffix, Label: "Добавить задачу", Style: "primary"}}
 	tasks, err := st.PersonalTasks(done)
 	if err != nil {
 		return err
@@ -205,7 +221,7 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		}
 		caption := strings.Trim(strings.Join([]string{names[t.Project], status, when}, " · "), " ·")
 		section.Children = append(section.Children, Component{Type: "row", Subtitle: t.Title, Caption: caption,
-			Actions: []Action{{Action: "$goto", Target: personalScreen + "~edit:" + t.ID + suffix, Label: "Изменить", Style: "plain"}, action}})
+			Actions: []Action{{Action: "$goto", Target: personalScreen + "~edit:" + t.ID + viewSuffix + suffix, Label: "Изменить", Style: "plain"}, action}})
 	}
 	return nil
 }
@@ -224,9 +240,8 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 	t := store.PersonalTask{ID: id}
 	st := s.eng.Store()
 	if req.Action == "personal_project" {
-
 		parent := personalScreen
-		if req.desk {
+		if req.desk || req.pwa {
 			parent = wikiScreen
 		}
 		if _, ok := req.Params["phase"]; ok {
@@ -245,11 +260,15 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 	} else if req.Action != "personal_save" {
 		return "", store.ErrPersonalTaskChanged
 	}
+	base, project, _ := strings.Cut(req.Screen, "@")
+	workingView := strings.HasSuffix(base, "~working")
 	back := personalScreen
-	if t.Done {
+	if workingView {
+		back += "~working"
+	} else if t.Done {
 		back += "~done"
 	}
-	if _, project, ok := strings.Cut(req.Screen, "@"); ok && project != "" && strings.Trim(project, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == "" {
+	if project != "" && strings.Trim(project, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == "" {
 		back += "@" + project
 	}
 	switch req.Action {
@@ -298,8 +317,11 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 			return "", errors.New("Выберите статус задачи.")
 		}
 		back = personalScreen
-		if t.Done {
+		switch {
+		case t.Done:
 			back += "~done"
+		case t.Started && workingView:
+			back += "~working"
 		}
 		if t.Project != "" {
 			back += "@" + t.Project
@@ -320,4 +342,60 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 		back = taskAddr(t.Parent)
 	}
 	return back, st.SavePersonalTask(t)
+}
+
+// pwaPersonalView разворачивает навигацию личных задач как в Desk.
+// Экраны Вики и формы уже приходят с собственным контекстом.
+func (s *Server) pwaPersonalView(doc *Document) {
+	base, project, _ := strings.Cut(doc.Screen, "@")
+	if base != personalScreen && base != personalScreen+"~working" && base != personalScreen+"~done" {
+		return
+	}
+	doc.Heading = "Задачи"
+	var projects []store.PersonalProject
+	for _, item := range doc.Panel {
+		id, ok := strings.CutPrefix(item.ID, base+"@")
+		if !ok {
+			continue
+		}
+		projects = append(projects, store.PersonalProject{ID: id, Name: item.Title})
+		if id == project {
+			doc.Heading = item.Title
+		}
+	}
+	wiki := wikiScreen
+	if project != "" {
+		wiki += "@" + project
+	}
+	doc.Tabs = append([]Filter{{ID: wiki, Title: "Страницы"}}, doc.Tabs...)
+	wikiNavigation(doc, projects, base, "Все задачи")
+}
+
+func restorePersonalPWAForm(doc *Document, req actionRequest) {
+	var formID string
+	switch req.Action {
+	case "personal_save":
+		formID = "personal-task"
+	case "personal_project":
+		formID = "new-project"
+	case "desk_wiki_save":
+		formID = "wiki-page"
+	default:
+		return
+	}
+	for i := range doc.Components {
+		part := &doc.Components[i]
+		if part.Type != "form" || part.ID != formID || part.Submit == nil {
+			continue
+		}
+		for j := range part.Fields {
+			field := &part.Fields[j]
+			if value, ok := req.Params[field.Name]; ok {
+				field.Value = value
+			}
+		}
+		// Черновик сохраняет ту версию, которую видел человек до ошибки.
+		// Новая версия задачи не становится основанием для перезаписи.
+		part.Submit.Target = req.Target
+	}
 }

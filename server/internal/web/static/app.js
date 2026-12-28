@@ -492,6 +492,7 @@ const showMailList = () => {
 document.body.addEventListener('htmx:after:swap', showMailList);
 
 const openScreen = (url, limit, source, withFilter) => {
+  window.semaLoadScreenFeature?.(url);
   rememberInbox(source, url);
   const returning = mailList && mailList.address === url && screenNow().startsWith('msg:');
   let path = returning ? mailList.path : '/ui?screen=' + encodeURIComponent(url);
@@ -1453,6 +1454,9 @@ document.body.addEventListener('htmx:before:request', (evt) => {
   const sect = document.getElementById('screen');
   const req = evt.detail && evt.detail.ctx && evt.detail.ctx.request;
   if (!req || !req.headers) return;
+  if (req.action?.startsWith('/ui?')) {
+    window.semaLoadScreenFeature?.(new URLSearchParams(req.action.slice(4)).get('screen'));
+  }
   if (sect && sect.dataset.screen) {
     // кодируем: в адресе экрана бывает кириллица («…~log:хозяин»), а
     // заголовок HTTP терпит только ISO-8859-1 — иначе браузер роняет
@@ -1477,7 +1481,20 @@ const phone = () => window.matchMedia('(max-width: 720px)').matches;
 // стороны это другой экран, а не другая ширина
 (() => {
   let wasPhone = phone();
+  // При появлении клавиатуры область просмотра может стать ниже без смены раскладки.
+  const revealField = () => {
+    const field = document.activeElement;
+    if (!field?.matches('#screen input, #screen textarea, #screen select')) return;
+    const box = field.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop || 0;
+    if (box.bottom <= top || box.top >= top + (viewport?.height || innerHeight)) {
+      field.scrollIntoView({block: 'center', behavior: 'instant'});
+    }
+  };
+  window.visualViewport?.addEventListener('resize', revealField);
   window.addEventListener('resize', () => {
+    revealField();
     if (phone() === wasPhone) return;
     wasPhone = phone();
     // подогретое собрано для прежней раскладки
@@ -1492,7 +1509,12 @@ const phone = () => window.matchMedia('(max-width: 720px)').matches;
     // колонка разделов и поиск в ней или «‹ Настройки» над заголовком, —
     // а перечитывание экрана подменяет только ленту. Поэтому окно
     // перечитывается целиком; несохранённая правка такого права не даёт
-    if (/^settings(:|$)/.test(screenNow()) && !(sema.unsaved && sema.unsaved())) {
+    if (sema.unsaved?.()) {
+      // При обратном повороте возвращаемся к исходной раскладке.
+      if (/^settings(:|$)/.test(screenNow())) el.toggleAttribute('data-await-layout');
+      return;
+    }
+    if (/^settings(:|$)/.test(screenNow())) {
       openScreen(screenNow(), 0, null, true);
       return;
     }
@@ -2313,6 +2335,9 @@ document.body.addEventListener('htmx:after:swap', selectBar);
 document.body.addEventListener('htmx:after:swap', () => {
   // экран сменился — кладём его адрес в хэш, не трогая историю лишний раз
   const currentScreen = screenNow();
+  if (document.querySelector('[data-calendar-parity], [data-agenda-parity]')) {
+    window.semaLoadScreenFeature?.(currentScreen);
+  }
   // в состоянии истории — глубина переходов внутри Сёмы: по ней свайп от
   // края знает, есть ли куда возвращаться (ux-audit-fixes 2.5)
   if (currentScreen && currentScreen !== screenFromHash()) {
@@ -2917,6 +2942,27 @@ const optionSets = () => {
   if (!nodeEl) return {};
   try { return JSON.parse(nodeEl.textContent) || {}; } catch (e) { return {}; }
 };
+const settingsOptionSets = new WeakMap();
+sema.registerSettingsOptions = (screen, options) => settingsOptionSets.set(screen, options);
+
+const settingsOptionLabel = (picker, value) => {
+  if (value !== '' && value !== 'нет') return value;
+  const action = picker.getAttribute('hx-vals') ?? picker.getAttribute('data-centre-hx-vals');
+  if (action?.includes('"action":"set_role_model"')) return 'Не назначена';
+  if (action?.includes('"action":"set_role_spare"') || action?.includes('"action":"set_default_spare"')) return 'Без запасной';
+  return value;
+};
+sema.labelSettingsOptions = (scope) => {
+  for (const picker of scope.querySelectorAll('select[data-option-set]')) {
+    for (const option of picker.options) option.textContent = settingsOptionLabel(picker, option.value);
+  }
+};
+const labelScreenOptions = () => {
+  const scope = document.querySelector('#screen[data-content-parity="models"]');
+  if (scope) sema.labelSettingsOptions(scope);
+};
+document.addEventListener('DOMContentLoaded', labelScreenOptions);
+document.body.addEventListener('htmx:after:swap', labelScreenOptions);
 
 let pickerFor = null;
 const closePicker = () => {
@@ -2924,9 +2970,14 @@ const closePicker = () => {
   if (win) win.remove();
   pickerFor = null;
 };
+sema.closeSettingsPicker = (panel) => {
+  if (panel.contains(pickerFor)) closePicker();
+};
 
 const openPicker = (picker) => {
-  const set = optionSets()[picker.dataset['optionSet']] || [];
+  const settings = picker.closest('[data-desk-settings-document]');
+  const sets = settings ? settingsOptionSets.get(settings) : optionSets();
+  const set = sets?.[picker.dataset.optionSet] || [];
   if (!set.length) return false;
   closePicker();
   pickerFor = picker;
@@ -2934,9 +2985,9 @@ const openPicker = (picker) => {
   win.id = 'set-picker';
   win.className = 'set-picker';
   win.innerHTML =
-    '<div class="search-box"><input class="search" type="search" placeholder="Найти" autocomplete="off"></div>' +
-    '<div class="options" role="listbox"></div>';
-  document.body.appendChild(win);
+    '<div class="search-box"><input class="search" type="search" placeholder="Найти" aria-label="Найти вариант" autocomplete="off"></div>' +
+    '<div class="options" role="listbox" aria-label="Варианты"></div>';
+  (settings?.closest('#desk-settings') || document.body).appendChild(win);
 
   const field = win.querySelector('input');
   const listBox = win.querySelector('.options');
@@ -2949,7 +3000,7 @@ const openPicker = (picker) => {
       row.className = 'option' + (v === currentValue ? ' selected' : '');
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', v === currentValue ? 'true' : 'false');
-      row.textContent = v;
+      row.textContent = settingsOptionLabel(picker, v);
       row.addEventListener('click', () => choose(picker, v));
       listBox.appendChild(row);
     });
@@ -2963,13 +3014,13 @@ const openPicker = (picker) => {
   draw(set);
   field.addEventListener('input', () => {
     const words = field.value.trim().toLowerCase();
-    draw(words ? set.filter((v) => v.toLowerCase().includes(words)) : set);
+    draw(words ? set.filter((v) => settingsOptionLabel(picker, v).toLowerCase().includes(words) || v.toLowerCase().includes(words)) : set);
   });
   field.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') { closePicker(); picker.focus(); return; }
+    if (ev.key === 'Escape') return;
     if (ev.key === 'Enter') {
       const first = listBox.querySelector('.option');
-      if (first) { ev.preventDefault(); choose(picker, first.textContent); }
+      if (first) { ev.preventDefault(); first.click(); }
       return;
     }
     if (ev.key === 'ArrowDown') {
@@ -2982,7 +3033,13 @@ const openPicker = (picker) => {
     const i = buttons.indexOf(document.activeElement);
     if (ev.key === 'ArrowDown' && i >= 0 && i < buttons.length - 1) { ev.preventDefault(); buttons[i + 1].focus(); }
     if (ev.key === 'ArrowUp') { ev.preventDefault(); (i > 0 ? buttons[i - 1] : field).focus(); }
-    if (ev.key === 'Escape') { closePicker(); picker.focus(); }
+  });
+  win.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    closePicker();
+    picker.focus();
   });
 
   // над строкой, если снизу не помещается: список из пятидесяти моделей
@@ -3000,10 +3057,11 @@ const openPicker = (picker) => {
 // событием, каким он отдавал выбор из выпадашки
 const choose = (picker, value) => {
   if (![...picker.options].some((o) => o.value === value)) {
-    picker.add(new Option(value, value));
+    picker.add(new Option(settingsOptionLabel(picker, value), value));
   }
   picker.value = value;
   closePicker();
+  picker.focus();
   picker.dispatchEvent(new Event('change', { bubbles: true }));
 };
 
@@ -3047,7 +3105,7 @@ document.body.addEventListener('change', (ev) => {
 // defaultSelected). Своего учёта нет — значит ему нечему разойтись с
 // тем, что человек видит, а «Отменить» это обычный form.reset().
 (() => {
-  const forms = () => Array.from(document.querySelectorAll('form.deferred'));
+  const forms = () => Array.from(document.querySelectorAll('#screen form.deferred'));
   const controlsOf = (box) => Array.from(box.querySelectorAll('input, select, textarea'))
     .filter((el) => el.type !== 'hidden');
   const touched = (el) => {
@@ -3075,7 +3133,8 @@ document.body.addEventListener('change', (ev) => {
     const radios = Array.from(p.querySelectorAll('input[type=radio]'));
     if (radios.length) {
       const was = radios.find((res) => res.defaultChecked), now = radios.find((res) => res.checked);
-      return [was ? was.value : 'пусто', now ? now.value : 'пусто'];
+      const label = (radio) => radio ? (radio.parentElement.textContent.trim() || radio.value) : 'пусто';
+      return [label(was), label(now)];
     }
     // окно «с … до …»: два поля времени — одна правка, и называется она
     // окном целиком, а не половиной
@@ -3104,6 +3163,22 @@ document.body.addEventListener('change', (ev) => {
   // сервере, — и стёрли бы несохранённое прямо под руками. Пока правка
   // не сохранена и не отменена, экран остаётся тем, что видит человек
   sema.unsaved = hasChanges;
+  // У обычной формы нет полосы отложенного сохранения. Оставляем сами
+  // элементы на месте, включая локально выбранные вложения и выделение.
+  const editedForm = () => Array.from(document.querySelectorAll('#feed form.form:not(.deferred)'))
+    .find((form) => controlsOf(form).some((field) => {
+      // При отсутствии selected браузер сам выбирает первый доступный вариант.
+      if (field.tagName === 'SELECT' && !field.multiple && !field.querySelector('[selected]')) {
+        return field.selectedIndex !== Array.from(field.options).findIndex(option => !option.matches(':disabled'));
+      }
+      return touched(field);
+    }));
+  // Новый документ может убрать форму или сузить права. В таком случае
+  // показываем его целиком. Ключ новой записи в значении кнопки меняется
+  // при каждом чтении, поэтому сравниваем команды без номера записи.
+  const formShape = (form) => JSON.stringify(Array.from(form.elements, field =>
+    [field.name, field.type, field.matches(':disabled'), !!field.readOnly,
+      field.type === 'submit' ? field.value.split('|')[0] : '']));
   // Поле поиска в шапке перечитывает экран, и вместе с ним исчезло бы
   // несохранённое: человек выбрал ответы у трёх инструментов, вспомнил про
   // поиск и потерял выбор молча. Пока правка не сохранена и не отменена,
@@ -3140,7 +3215,7 @@ document.body.addEventListener('change', (ev) => {
     const p = bar();
     if (!p) return;
     const changes = allChanged();
-    const troubles = document.querySelectorAll('form.deferred .not-saved:not([hidden])').length;
+    const troubles = document.querySelectorAll('#screen form.deferred .not-saved:not([hidden])').length;
     // помечаем тронутое поле точкой: иначе на длинном экране человек не
     // найдёт то, о чём говорит счётчик внизу
     forms().forEach((frm) => frm.querySelectorAll('.field').forEach((field) => field.classList.remove('changed')));
@@ -3209,7 +3284,7 @@ document.body.addEventListener('change', (ev) => {
   };
   // Сервер возвращает только конфликтующие числовые поля текущей формы.
   // Основание черновика не меняется до явного выбора человека.
-  const showConflict = (frm, place, conflicts) => {
+  const showConflict = (frm, place, conflicts, retry) => {
     frm.querySelectorAll('[data-draft-update]').forEach((note) => note.remove());
     const rows = conflicts.map((item) => {
       const input = controlsOf(frm).find((el) => el.name === item.name);
@@ -3247,7 +3322,7 @@ document.body.addEventListener('change', (ev) => {
       trouble(frm, null);
       refresh();
       rows[0].input.focus();
-      if (mine && formChanges(frm).length) save([frm]);
+      if (mine && formChanges(frm).length) retry();
     };
     for (const mine of [false, true]) {
       const button = document.createElement('button');
@@ -3262,13 +3337,13 @@ document.body.addEventListener('change', (ev) => {
     actions.firstChild.focus();
     return true;
   };
-  const trouble = (frm, err) => {
+  const trouble = (frm, err, retry = () => save([frm])) => {
     const marked = showFieldErrors(frm, err?.fields ?? {});
     const place = frm.querySelector('.not-saved');
     if (!place) return;
     place.textContent = '';
     if (!err) { place.hidden = true; return; }
-    if (err.conflicts?.length && showConflict(frm, place, err.conflicts)) return;
+    if (err.conflicts?.length && showConflict(frm, place, err.conflicts, retry)) return;
     const dotEl = document.createElement('span'); dotEl.className = 'dot';
     const body = document.createElement('div'); body.className = 'text';
     const head = document.createElement('b'); head.textContent = 'Не сохранилось';
@@ -3276,11 +3351,11 @@ document.body.addEventListener('change', (ev) => {
     body.append(head, document.createTextNode(errText));
     const again = document.createElement('button');
     again.type = 'button'; again.className = 'action'; again.textContent = 'Повторить';
-    again.addEventListener('click', () => save([frm]));
+    again.addEventListener('click', retry);
     place.append(dotEl, body, again);
     place.hidden = false;
   };
-  const postForm = async (frm) => {
+  const postForm = async (frm, screen = screenNow()) => {
     const data = new FormData(frm);
     const numbers = [...frm.querySelectorAll('.field[data-revision]')];
     const submitted = [];
@@ -3291,7 +3366,7 @@ document.body.addEventListener('change', (ev) => {
       data.set('_rev.' + input.name, field.dataset.revision);
       submitted.push([input, input.value]);
     }
-    data.set('screen', screenNow());
+    data.set('screen', screen);
     let resp;
     const startedAt = performance.now();
     try {
@@ -3301,7 +3376,7 @@ document.body.addEventListener('change', (ev) => {
       // сервера «хозяин». htmx-запросы кодируют его так же (выше)
       resp = await fetch('/do', {
         method: 'POST', body: data, credentials: 'same-origin',
-        headers: { 'HX-Request': 'true', 'HX-Current-Screen': encodeURIComponent(screenNow()), 'X-Sema-Save': '1' },
+        headers: { 'HX-Request': 'true', 'HX-Current-Screen': encodeURIComponent(screen), 'X-Sema-Save': '1' },
       });
     } catch (e) { return { message: 'Сёма не ответил. Проверьте связь и нажмите «Повторить».' }; }
     if (resp.status === 401) {
@@ -3337,9 +3412,10 @@ document.body.addEventListener('change', (ev) => {
     if (!server || !/^\d+$/.test(server.revision) || !/^-?\d+$/.test(server.value)) return;
     if (server.revision === field.dataset.revision) { clearNotice(field); return; }
     if (BigInt(server.revision) < BigInt(field.dataset.revision)) return;
-    if (input.value === server.value || (!touched(input) && input !== document.activeElement)) {
+    if (input.value === server.value || input.defaultValue === server.value ||
+        (!touched(input) && input !== document.activeElement)) {
       field.dataset.revision = server.revision;
-      if (input.value !== server.value) input.value = server.value;
+      if (input.defaultValue !== server.value && input.value !== server.value) input.value = server.value;
       input.defaultValue = server.value;
       input.dispatchEvent(new Event('input', { bubbles: true }));
       clearNotice(field);
@@ -3413,9 +3489,19 @@ document.body.addEventListener('change', (ev) => {
   // Запрос автоматической перерисовки мог начаться до первого нажатия клавиши.
   document.body.addEventListener('htmx:before:swap', (evt) => {
     const source = evt.detail?.ctx?.sourceElement;
-    if (source?.id === 'screen' && hasChanges() && source.querySelector('.field[data-revision]')) {
+    if (source?.id !== 'screen') return;
+    if (hasChanges() && source.querySelector('.field[data-revision]')) {
       evt.preventDefault();
       scheduleRead(true);
+    } else if (evt.detail.ctx.response?.status === 200) {
+      const form = editedForm();
+      if (!form) return;
+      const tasks = evt.detail.tasks;
+      const index = tasks.findIndex(task => task.type === 'main' && task.target?.id === 'feed');
+      if (index < 0) return;
+      const fresh = tasks[index].fragment.querySelectorAll('form.form:not(.deferred)');
+      // Меню и завершение обновления остаются в штатном цикле htmx.
+      if (Array.from(fresh).some(next => formShape(next) === formShape(form))) tasks.splice(index, 1);
     }
   });
   sema.syncDraftFields = () => scheduleRead(true);
@@ -3456,6 +3542,33 @@ document.body.addEventListener('change', (ev) => {
     // унесла бы и правку, которая не прошла, и её объяснение
     if (allSaved && !allChanged().length) openScreen(screenNow(), 0, bar(), true);
   };
+
+  sema.deskSettingsForms = {
+    changed: formChanges,
+    syncRevisions(form, snapshot) {
+      const current = snapshot.querySelector('form.deferred[data-form="' + CSS.escape(form.dataset.form) + '"]');
+      if (!current) return false;
+      const serverFields = new Map(Array.from(current.querySelectorAll('.field[data-revision]'), (field) => {
+        const [input] = controlsOf(field);
+        return [input?.name, { revision: field.dataset.revision, value: input?.value }];
+      }));
+      let matched = true;
+      for (const field of form.querySelectorAll('.field[data-revision]')) {
+        const [input] = controlsOf(field);
+        if (!input) continue;
+        const server = serverFields.get(input.name);
+        if (server) reconcile(field, input, server);
+        else matched = false;
+      }
+      return matched;
+    },
+    async save(form, screen, retry) {
+      const error = await postForm(form, screen);
+      trouble(form, error, retry);
+      return !error;
+    },
+    clear: (form) => trouble(form, null),
+  };
   const setBusy = (yes) => {
     const p = bar();
     if (p) p.querySelectorAll('.action').forEach((ctl) => ctl.classList.toggle('busy', yes));
@@ -3466,6 +3579,7 @@ document.body.addEventListener('change', (ev) => {
     lastTag = null;
     scheduleRead(true);
     refresh();
+    if (document.querySelector('#screen[data-await-layout]')) openScreen(screenNow(), 0, null, true);
   };
 
   // ---- уход с несохранённым ----
@@ -3657,6 +3771,7 @@ document.body.addEventListener('change', (ev) => {
 // возвращается такой, какой её оставили.
 const fragmentStates = new Map(); // адрес части → { предел, поиск }
 const loadFragment = (det, anew) => {
+  if (det.closest('[data-desk-settings-document]')) return;
   const fragment = det.getAttribute('data-fragment');
   const body = det.querySelector('.fragment-body');
   if (!fragment || !body) return;
@@ -3788,7 +3903,7 @@ sema.moreInFragment = (det) => {
     const field = evt.target;
     if (!field || !field.closest || !field.closest('.fragment-search')) return;
     const det = field.closest('details.fragment');
-    if (!det) return;
+    if (!det || det.closest('[data-desk-settings-document]')) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       const fragment = det.getAttribute('data-fragment');
@@ -3958,21 +4073,17 @@ updateBadge();
 // прокрутки, раскрытых строк) сперва делают своё, а мы — после них, иначе
 // «верни прокрутку, как была» стирала бы то, к чему мы только что подвели.
 let hlPending = null; // { mark, until }
-const hlFind = (mark) => document.querySelector('#window [data-hl="' + CSS.escape(mark) + '"]');
-const hlTry = () => {
-  if (!hlPending) return;
-  if (Date.now() > hlPending.until) { hlPending = null; return; }
-  const el = hlFind(hlPending.mark);
+sema.revealSetting = (scope, mark, focus = false) => {
+  const el = scope.querySelector('[data-hl="' + CSS.escape(mark) + '"]');
   if (!el) {
     // строки нет: она может лежать в «Тонкой настройке», тело которой приезжает
     // по раскрытию. Раскрываем и ждём: после подмены тела сюда придём снова
-    const rare = document.querySelector('#window details.fragment[data-fragment="rare"]');
+    const rare = scope.querySelector('details.fragment[data-fragment="rare"]');
     if (rare && !rare.open) rare.open = true;
-    return;
+    return false;
   }
-  hlPending = null;
   // всё, что прячет строку, — раскрыть: свёрнутый раздел, «Ещё N полей»
-  for (let node = el.parentElement; node; node = node.parentElement) {
+  for (let node = el.parentElement; node && node !== scope; node = node.parentElement) {
     if (node.tagName === 'DETAILS' && !node.open) node.open = true;
   }
   // к середине окна, а не к краю: у экрана сущности сверху закреплённая шапка, и
@@ -3982,6 +4093,17 @@ const hlTry = () => {
   void el.offsetWidth; // перезапустить вспышку, если она уже шла
   el.classList.add('hl');
   setTimeout(() => el.classList.remove('hl'), 2800);
+  if (focus) {
+    const control = el.querySelector('input:not([type="hidden"]):enabled, select:enabled, textarea:enabled, button:enabled, a[href], summary');
+    if (!control && !el.hasAttribute('tabindex')) el.tabIndex = -1;
+    (control || el).focus({ preventScroll: true });
+  }
+  return true;
+};
+const hlTry = () => {
+  if (!hlPending) return;
+  const scope = document.getElementById('window');
+  if (!scope || Date.now() > hlPending.until || sema.revealSetting(scope, hlPending.mark)) hlPending = null;
 };
 document.body.addEventListener('htmx:after:swap', (evt) => {
   const target = evt.target;
@@ -4236,6 +4358,7 @@ document.addEventListener('keydown', (evt) => {
 // туда, где он был.
 (() => {
   let dlg = null, input = null, list = null, back = null, hits = [], cur = -1, ctl = null, timer = 0;
+  let selection = null;
   const kindWord = { 'раздел': 'Раздел', 'настройка': 'Настройка', 'чат': 'Чат' };
   const build = () => {
     dlg = document.createElement('dialog');
@@ -4320,6 +4443,8 @@ document.addEventListener('keydown', (evt) => {
     if (!dlg) build();
     if (dlg.open) { input.select(); return; }
     back = document.activeElement;
+    selection = back?.selectionStart == null ? null :
+      [back.selectionStart, back.selectionEnd, back.selectionDirection];
     input.value = ''; hits = []; cur = -1; draw();
     dlg.showModal();
     input.focus();
@@ -4328,7 +4453,11 @@ document.addEventListener('keydown', (evt) => {
     if (!dlg || !dlg.open) return;
     if (ctl) ctl.abort();
     dlg.close();
-    if (back && document.contains(back) && back.focus) back.focus();
+    if (back && document.contains(back) && back.focus) {
+      back.focus();
+      if (selection && back.selectionStart != null) back.setSelectionRange(...selection);
+    }
+    selection = null;
     back = null;
   };
   const typing = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -4565,175 +4694,6 @@ try {
   }
   document.body.addEventListener('htmx:after:swap', install);
   install();
-})();
-
-// Панель не заменяет #window. Пока пользователь ищет настройку, текущая
-// переписка, позиция в ленте и несохранённый ввод остаются в своём экране.
-(() => {
-  function address(raw) {
-    if (!/^https?:\/\/[^\s\\/?#@]+\/?$/i.test(raw)) return null;
-    let url;
-    try { url = new URL(raw); } catch { return null; }
-    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return null;
-    return url.origin;
-  }
-
-  function link(label, href) {
-    const a = document.createElement('a');
-    a.textContent = label;
-    a.href = href;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    return a;
-  }
-
-  // Учитываем только предложенные сервером переходы. Никаких команд
-  // сохранения из каталога, HTML или пользовательских URL из результата.
-  function catalog(list, doc, searching) {
-    const seen = new Set();
-    function visit(block, group) {
-      if (block.type === 'section' && block.title) group = block.title;
-      for (const a of block.actions || []) {
-        if (a.action !== '$goto' || !a.target || seen.has(a.target)) continue;
-        if (group && list.lastElementChild?.dataset.group !== group) {
-          const h = document.createElement('h3');
-          h.textContent = group;
-          list.append(h);
-        }
-        seen.add(a.target);
-        const label = block.subtitle || block.title || a.label;
-        const row = link(label, '/#screen=' + encodeURIComponent(a.target));
-        row.dataset.group = group;
-        list.append(row);
-      }
-      for (const child of block.children || []) visit(child, group);
-    }
-    for (const block of doc.components || []) {
-      if (searching || block.id === 'settings-catalog') visit(block, '');
-    }
-    return seen.size;
-  }
-
-  document.addEventListener('click', event => {
-    const launch = event.target.closest('[data-centre-open]');
-    const template = document.getElementById('centre-template');
-    if (!launch || !template || document.querySelector('dialog.centre[open]')) return;
-    const dialog = template.content.firstElementChild.cloneNode(true);
-    const get = selector => dialog.querySelector(selector);
-    const search = get('input[type="search"]');
-    const info = get('[data-centre-state]');
-    const list = get('[data-centre-list]');
-    const retry = get('[data-centre-retry]');
-    get('[data-centre-host]').textContent = location.host;
-    if (launch.dataset.centreOwner) get('[data-centre-owner-label]').textContent = ' · ' + launch.dataset.centreOwner;
-    get('[data-centre-connect]').href = '/workspace.html';
-    const form = get('[data-centre-address]');
-    const target = get('[data-centre-address-result]');
-    form.addEventListener('input', () => target.replaceChildren());
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      const origin = address(form.querySelector('input').value.trim());
-      if (!origin) {
-        target.textContent = 'Укажите адрес HTTPS без логина, пути, параметров и пропуска.';
-        return;
-      }
-      target.replaceChildren('Сверьте адрес с приглашением. Введите пропуск только на знакомом сервере.',
-        link('Открыть ' + origin + ' ↗', origin + '/workspace.html'));
-    });
-
-    let pending, timer;
-    function load(delay) {
-      clearTimeout(timer);
-      pending?.abort();
-      const request = pending = new AbortController();
-      const query = search.value.trim();
-      list.replaceChildren();
-      retry.hidden = true;
-      info.textContent = 'Загружаю доступные настройки…';
-      timer = setTimeout(async () => {
-        const deadline = setTimeout(() => request.abort('timeout'), 15000);
-        try {
-          const url = '/api/ui?' + new URLSearchParams({screen: 'settings', search: query});
-          const response = await fetch(url, { signal: request.signal, cache: 'no-store', redirect: 'error' });
-          if (request.signal.aborted) return;
-          if ([401, 403].includes(response.status)) {
-            info.textContent = 'Нет доступа к настройкам. Проверьте вход и права.';
-            retry.hidden = false;
-            return;
-          }
-          if (!response.ok) throw new Error();
-          const doc = await response.json();
-          if (request.signal.aborted || !dialog.open) return;
-          const count = catalog(list, doc, query !== '');
-          if (query && doc.components?.some(c => c.id === 'index-building')) {
-            info.textContent = 'Сёма обновляет каталог. Пока видны только разделы. Повторите поиск через несколько секунд.';
-            retry.hidden = false;
-            return;
-          }
-          info.textContent = count ? 'Раздел откроется в новой вкладке. Ваш ввод останется здесь.'
-            : query ? 'Ничего не нашлось. Измените запрос или очистите поиск.' : 'Нет доступных разделов.';
-          if (doc.components?.some(c => c.actions?.some(a => a.action === '$more'))) {
-            info.textContent += ' Показана часть результатов. Уточните запрос.';
-          }
-        } catch {
-          if (request !== pending || !dialog.open) return;
-          list.replaceChildren();
-          info.textContent = 'Не удалось получить настройки. Проверьте связь и повторите.';
-          retry.hidden = false;
-        } finally {
-          clearTimeout(deadline);
-        }
-      }, delay);
-    }
-    search.addEventListener('input', () => load(180));
-    retry.addEventListener('click', () => load(0));
-    // Экранная клавиатура может уменьшить только видимую часть окна.
-    // Двигаем содержимое панели, сохраняя прокрутку чата за ней.
-    const viewport = window.visualViewport;
-    const scroller = get('.centre-scroll');
-    function fitCentre() {
-      if (!dialog.open) return;
-      const fit = viewport && viewport.scale === 1;
-      dialog.style.top = fit ? viewport.offsetTop + 'px' : '';
-      dialog.style.maxHeight = fit ? viewport.height + 'px' : '';
-      const field = document.activeElement;
-      if (!scroller.contains(field)) return;
-      const box = scroller.getBoundingClientRect();
-      const rect = field.getBoundingClientRect();
-      const gap = Math.min(parseFloat(getComputedStyle(scroller).paddingTop),
-        Math.max(0, (box.height - rect.height) / 2));
-      if (rect.bottom > box.bottom - gap) scroller.scrollTop += rect.bottom - box.bottom + gap;
-      else if (rect.top < box.top + gap) scroller.scrollTop -= box.top + gap - rect.top;
-    }
-    // В фоновой вкладке событие close может ждать следующего кадра.
-    // Удаляем диалог сразу, иначе повторное открытие оставит дубликаты ID.
-    function closeCentre() {
-      if (!dialog.isConnected) return;
-      clearTimeout(timer);
-      pending?.abort();
-      (viewport || window).removeEventListener('resize', fitCentre);
-      viewport?.removeEventListener('scroll', fitCentre);
-      if (dialog.open) dialog.close();
-      dialog.remove();
-      if (launch.isConnected) launch.focus({ preventScroll: true });
-    }
-    get('[data-centre-close]').addEventListener('click', closeCentre);
-    dialog.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && !event.isComposing) {
-        event.preventDefault();
-        event.stopPropagation();
-        closeCentre();
-      }
-    });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); closeCentre(); });
-    dialog.addEventListener('close', closeCentre, { once: true });
-    document.body.append(dialog);
-    dialog.showModal();
-    (viewport || window).addEventListener('resize', fitCentre);
-    viewport?.addEventListener('scroll', fitCentre);
-    fitCentre();
-    load(0);
-  });
 })();
 
 // Перенос выполняет ту же кнопку, что доступна с клавиатуры.

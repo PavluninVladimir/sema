@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Сёма">
+<link rel="preload" as="style" href="/shell.css?v=__СБОРКА__">
 <!-- Заставка рисуется с первого кадра: её цвета и знак живут прямо здесь,
      а не в style.css — до прихода стилей страница была белой даже в тёмной
      теме. Цвета — те же --bg и --text-faint, что в style.css. Подписи
@@ -46,19 +47,74 @@ html, body { background: #FBFAF7; }
    заголовки — те же, что поставил бы сам клиент (screenFromHash, phone). */
 (function () {
   try {
+    var theme = localStorage.getItem('sema.desk.theme') || 'system';
+    if (!['system', 'light', 'dark', 'night'].includes(theme)) theme = 'system';
+    var shade = theme === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
+    document.documentElement.dataset.deskTheme = shade;
+  } catch (e) {}
+  try {
     var screen = new URLSearchParams(location.hash.replace(/^#/, '')).get('screen') || '';
     var url = screen ? '/ui?screen=' + encodeURIComponent(screen) : '/ui';
     var headers = { 'HX-Request': 'true', 'HX-Request-Type': 'partial' };
     if (window.matchMedia('(max-width: 720px)').matches) headers['X-Sema-Phone'] = '1';
-    window.semaFirstScreen = { url: url, startedAt: performance.now(), resp: fetch(url, { headers: headers, credentials: 'same-origin' }) };
+    window.semaFirstScreen = { url: url, startedAt: performance.now(), resp: fetch(url, { headers: headers, credentials: 'same-origin', priority: 'high' }) };
     window.semaFirstScreen.resp.catch(function () {});
+  } catch (e) {}
+  var features = {
+    calendar: '/calendar_parity.js?v=__СБОРКА__',
+    agenda: '/agenda_parity.js?v=__СБОРКА__'
+  };
+  var loading = new Set();
+  var failed = new Set();
+  function showFeatureFallback(name) {
+    if (name === 'calendar') document.querySelector('[data-calendar-parity]')?.classList.add('cp-fallback');
+  }
+  window.semaLoadScreenFeature = function (address, initial) {
+    var match = /^(calendar|agenda)(?:$|[:~])/.exec(address || '');
+    if (!match) return;
+    var name = match[1];
+    if (failed.has(name)) showFeatureFallback(name);
+    if (loading.has(name)) return;
+    loading.add(name);
+    var script = document.createElement('script');
+    // При прямом входе этот скрипт рисует содержимое первого экрана.
+    if (initial) script.fetchPriority = 'high';
+    script.src = features[name];
+    script.onload = function () { failed.delete(name); };
+    script.onerror = function () {
+      loading.delete(name);
+      failed.add(name);
+      script.remove();
+      showFeatureFallback(name);
+    };
+    document.head.appendChild(script);
+  };
+  try {
+    window.semaLoadScreenFeature(screen || new URLSearchParams(location.search).get('section'), true);
+    var calendar = /^(?:calendar|calendar:(?:day|three|work|seven|week|month|year|agenda|new|event|from-mail|hours|colors|google))(?:~[^#]+)?$/;
+    if (screen && calendar.test(screen)) {
+      var zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      var job = new AbortController();
+      var timer = setTimeout(function () { job.abort(); }, 10000);
+      var response = fetch('/api/pwa/calendar?screen=' + encodeURIComponent(screen), {
+        credentials: 'same-origin', cache: 'no-store', redirect: 'error', priority: 'high',
+        headers: {'X-Sema-TZ': zone}, signal: job.signal
+      });
+      window.semaFirstCalendar = {screen: screen, zone: zone, response: response};
+      response.then(function () { clearTimeout(timer); }, function () { clearTimeout(timer); });
+    }
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="/fonts.css?v=__СБОРКА__">
-<link rel="stylesheet" href="/style.css?v=__СБОРКА__">
-<script src="/htmx.js?v=__СБОРКА__" defer></script>
-<script src="/app.js?v=__СБОРКА__" defer></script>
+<link rel="stylesheet" href="/shell.css?v=__СБОРКА__">
+<script src="/htmx.js?v=__СБОРКА__" defer fetchpriority="high"></script>
+<script src="/app.js?v=__СБОРКА__" defer fetchpriority="high"></script>
+<!-- Текст и цифры первого экрана используют оба подмножества Golos.
+     Обнаруживаем их до разбора таблицы стилей, не опережая запрос экрана. -->
+<link rel="preload" href="/fonts/golos-cyr.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
+<link rel="preload" href="/fonts/golos-lat.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
+<script src="/desk_shell.js?v=__СБОРКА__" defer></script>
+<script src="/content_parity.js?v=__СБОРКА__" defer></script>
 </head>
 <body>
 <!-- «К содержимому» — первая остановка Tab: без неё до экрана было 37
@@ -74,32 +130,39 @@ html, body { background: #FBFAF7; }
   <div id="splash-status"><span class="wait">Подключаюсь к Сёме…</span><span class="slow">Связь медленная, жду ответа</span><span class="said"></span></div>
 </div>
   <template id="centre-template">
-    <dialog class="centre" aria-labelledby="centre-title">
-      <header>
+    <aside id="desk-settings" class="desk-settings" aria-labelledby="centre-title" hidden>
+      <header class="desk-settings-top">
         <h2 id="centre-title">Настройки</h2>
+        <form data-centre-search>
+          <input type="search" aria-label="Поиск по настройкам" placeholder="Поиск по настройкам" autocomplete="off">
+          <button type="submit" class="action">Найти</button>
+        </form>
+        <button type="button" class="action" data-centre-back hidden>К разделам</button>
         <button type="button" class="action" data-centre-close>Закрыть</button>
       </header>
-      <div class="centre-scroll">
-        <p class="centre-server"><strong data-centre-host></strong><span data-centre-owner-label></span></p>
-        <details class="centre-profile">
-          <summary>Пространства и профили</summary>
-          <p>Параметры ниже относятся к этому экземпляру Сёмы. В другое окно пропуск не передаётся.</p>
-          <a href="/#screen=tasks%3Apersonal~wiki" target="_blank" rel="noopener noreferrer">Вики и проекты ↗</a>
-          <form data-centre-address>
-            <label>Адрес другого сервера<input type="url" required autocomplete="off" placeholder="https://sema.example.org" dir="ltr"></label>
-            <button type="submit" class="action">Проверить адрес</button>
-            <div role="status" data-centre-address-result></div>
-          </form>
-          <a data-centre-connect target="_blank" rel="noopener noreferrer">Проверить мой доступ на этом сервере ↗</a>
-        </details>
-        <label class="centre-search">Поиск по настройкам
-          <input type="search" placeholder="Например, уведомления" autocomplete="off" autofocus>
-        </label>
-        <p role="status" data-centre-state></p>
-        <button type="button" hidden class="action" data-centre-retry>Повторить</button>
-        <nav aria-label="Разделы настроек" data-centre-list></nav>
+      <div class="desk-settings-scroll">
+          <details class="centre-profile">
+            <summary>Пространства и профили</summary>
+            <a class="action centre-agenda" href="#screen=agenda" data-centre-agenda hidden>Все пространства</a>
+            <p><strong data-centre-host></strong><span data-centre-owner-label></span></p>
+            <p>Параметры относятся к этому экземпляру Сёмы. Для другого сервера проверьте доступ отдельно.</p>
+            <form data-centre-address>
+              <label>Адрес другого сервера<input type="url" required autocomplete="off" placeholder="https://sema.example.org" dir="ltr"></label>
+              <button type="submit" class="action">Проверить адрес</button>
+              <div role="status" data-centre-address-result></div>
+            </form>
+            <a href="/workspace.html" target="_blank" rel="noopener noreferrer">Проверить мой доступ на этом сервере ↗</a>
+          </details>
+        <div class="desk-settings-catalog">
+          <nav aria-label="Разделы настроек" data-centre-list></nav>
+        </div>
+        <div data-centre-document hidden></div>
       </div>
-    </dialog>
+      <div class="desk-settings-foot">
+        <button type="button" hidden class="action" data-centre-retry>Повторить</button>
+        <p class="desk-settings-status" role="status" data-centre-state></p>
+      </div>
+    </aside>
   </template>
 <div id="window"></div>
 </body>

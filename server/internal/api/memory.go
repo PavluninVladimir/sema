@@ -119,7 +119,7 @@ func (s *Server) buildMemoryScreen(doc *Document, screen, filter string, limit i
 // три нажатия и ни одного намёка, что они есть. Это не действия, а виды
 // той же памяти, и место им рядом с «Записями».
 func memoryTabs(doc *Document, active, areas string) {
-	if doc.deskLive {
+	if doc.deskLive || doc.pwaLive {
 		setSubtabs(doc, "memory", active, []innerTab{
 			{ID: "", Name: "Записи"},
 			{ID: "sessions", Name: "Сессии", Addr: "memory:sessions"},
@@ -145,7 +145,7 @@ func (s *Server) buildMemory(doc *Document, filterArea string, limit int, tab st
 	st := s.eng.Store()
 	doc.Heading = "Память"
 	doc.Subheading = "одна на Сёму, его модули и агентов; область — граница доступа, а не склад"
-	if doc.deskLive {
+	if doc.deskLive || doc.pwaLive {
 		doc.Subheading = ""
 	}
 	doc.Layout = "wide"
@@ -380,7 +380,7 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 	var rows []Component
 
-	if !doc.deskLive {
+	if !doc.deskLive && !doc.pwaLive {
 		add(s.memoryReviewSection(false))
 	}
 
@@ -403,7 +403,7 @@ func (s *Server) memoryRecords(doc *Document, filterArea string, limit int, area
 	}
 
 	// ---- уроки и факты ----
-	if !doc.deskLive {
+	if !doc.deskLive && !doc.pwaLive {
 		doc.Filters = []Filter{{ID: "", Title: fmt.Sprintf("все · %d", byKind[store.MemLesson]+byKind[store.MemFact]+byKind[store.MemCrystal])}}
 		for _, a := range areas {
 			doc.Filters = append(doc.Filters, Filter{ID: a.Name, Title: fmt.Sprintf("%s · %d", a.Name, byArea[a.Name])})
@@ -1200,7 +1200,7 @@ func (s *Server) buildMemoryGraph(doc *Document, focus int64) error {
 	if eyes == "" {
 		eyes = "вы"
 	}
-	doc.HeaderSelects = []Select{{Name: "value", Value: eyes, Options: eyesOptions, Action: Action{Action: "set_graph_eyes"}}}
+	doc.HeaderSelects = []Select{{Name: "value", Label: "Глазами", Value: eyes, Options: eyesOptions, Action: Action{Action: "set_graph_eyes"}}}
 	g, одиночки, прочитано := s.memoryGraphComponent(focus, "")
 	g.Layout = "fill"
 	nodes := 0

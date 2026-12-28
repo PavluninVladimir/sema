@@ -56,8 +56,13 @@ func (s *Server) buildMailBox(doc *Document, accounts []config.Mail, name, tab s
 	case mailTabConn:
 		s.mailConnection(add, acc, conf)
 	case "signatures":
-		if doc.deskLive {
-			add(s.signatureSettings(acc.Name))
+		if doc.deskLive || doc.pwaLive {
+			editor := s.signatureSettings(acc.Name)
+			if doc.pwaLive && !doc.deskLive {
+				editor.Style = "pwa-signatures"
+				editor.Meta = entityAddr(mailScreen, acc.Name, "signatures")
+			}
+			add(editor)
 		}
 	case mailTabSend:
 		s.mailSend(add, acc.Name, conf)
@@ -89,7 +94,7 @@ func (s *Server) buildMailBox(doc *Document, accounts []config.Mail, name, tab s
 		}
 	}
 	e := s.mailEntity(acc, accounts, conf, tab)
-	if doc.deskLive {
+	if doc.deskLive || doc.pwaLive {
 		e.Tabs = append(e.Tabs, innerTab{ID: "signatures", Name: "Подписи"})
 	}
 	entityFrame(doc, e)

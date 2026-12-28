@@ -14,15 +14,19 @@ func wikiMarkdown(body string) template.HTML {
 	md := goldmark.New(goldmark.WithExtensions(extension.TaskList, extension.Table))
 	raw := []byte(body)
 	tree := md.Parser().Parse(text.NewReader(raw))
-	var images []ast.Node
+	var unsafeNodes []ast.Node
 	ast.Walk(tree, func(n ast.Node, in bool) (ast.WalkStatus, error) {
-		if in && n.Kind() == ast.KindImage {
-			images = append(images, n)
+		if in && (n.Kind() == ast.KindImage || n.Kind() == ast.KindHTMLBlock || n.Kind() == ast.KindRawHTML) {
+			unsafeNodes = append(unsafeNodes, n)
 		}
 		return ast.WalkContinue, nil
 	})
-	for _, n := range images {
-		n.Parent().RemoveChild(n.Parent(), n)
+	for _, n := range unsafeNodes {
+		if n.Kind() == ast.KindImage {
+			n.Parent().RemoveChild(n.Parent(), n)
+		} else {
+			n.Parent().ReplaceChild(n.Parent(), n, ast.NewString(n.Text(raw)))
+		}
 	}
 	var b bytes.Buffer
 	if md.Renderer().Render(&b, raw, tree) != nil {

@@ -15,9 +15,10 @@ const deskHealthSettings = settingsSystem + "~monitor"
 const sampleSize = 1024
 
 type deskTimings struct {
-	mu     sync.Mutex
-	values [sampleSize]deskTiming
-	next   int
+	mu            sync.Mutex
+	values        [sampleSize]deskTiming
+	next          int
+	reportSamples func(since time.Time) []deskTiming
 }
 type deskTiming struct {
 	at      time.Time
@@ -91,8 +92,12 @@ func (d *deskTimings) summary(since time.Time) Component {
 	d.mu.Lock()
 	values := d.values
 	d.mu.Unlock()
+	samples := values[:]
+	if d.reportSamples != nil {
+		samples = d.reportSamples(since)
+	}
 	rows := map[string][]time.Duration{}
-	for _, v := range values {
+	for _, v := range samples {
 		if v.path != "" && !v.at.Before(since) {
 			rows[v.path] = append(rows[v.path], v.elapsed)
 		}
@@ -164,6 +169,9 @@ func (s *Server) deskHealth(doc *Document, settings bool) {
 				}
 				add(block)
 			}
+		case c.ID == slowRequestsPart && doc.pwaLive:
+			// Браузер загружает историю по раскрытию и выполняет действия над замерами.
+			add(c)
 		case c.ID == slowRequestsPart:
 			if settings {
 				continue
@@ -196,13 +204,22 @@ func (s *Server) deskHealth(doc *Document, settings bool) {
 			}
 		case !settings:
 			c.Title = strings.Replace(c.Title, "Кто сколько съел", "Расход по сервисам", 1)
-			deskReadings(&c)
+			deskReadings(&c, doc.pwaLive)
 			add(c)
 		}
 	}
 }
-func deskReadings(c *Component) {
-	c.Actions = nil
+func deskReadings(c *Component, showQueueLink bool) {
+	var links []Action
+	if showQueueLink {
+		for _, action := range c.Actions {
+			if action.Action == "$goto" && action.Target == queueScreen {
+				action.Style = "plain"
+				links = append(links, action)
+			}
+		}
+	}
+	c.Actions = links
 	c.Menu = nil
 	c.Submit = nil
 	c.Selects = nil
@@ -221,7 +238,7 @@ func deskReadings(c *Component) {
 		case "button", "form", "picker", "actions":
 			continue
 		}
-		deskReadings(child)
+		deskReadings(child, showQueueLink)
 		out = append(out, *child)
 	}
 	c.Children = out

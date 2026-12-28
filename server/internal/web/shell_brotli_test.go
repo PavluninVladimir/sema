@@ -12,7 +12,10 @@ import (
 
 func TestShellBrotli(t *testing.T) {
 	h := Handler()
-	for _, target := range []string{"/style.css", "/app.js", "/htmx.js"} {
+	for _, target := range []string{
+		"/style.css", "/shell.css", "/app.js", "/htmx.js", "/desk_shell.js",
+		"/content_parity.js", "/calendar_parity.js", "/agenda_parity.js", "/sw.js", "/workspace.js",
+	} {
 		t.Run(target, func(t *testing.T) {
 			get := func(encoding string) *httptest.ResponseRecorder {
 				res := httptest.NewRecorder()
@@ -32,6 +35,9 @@ func TestShellBrotli(t *testing.T) {
 			}
 			if br.Body.Len() >= gz.Body.Len() {
 				t.Fatalf("br %d >= gzip %d", br.Body.Len(), gz.Body.Len())
+			}
+			if (target == "/shell.css" || target == "/app.js") && br.Body.Len() > 36*1024 {
+				t.Errorf("ресурс первого экрана занимает %d байт после Brotli, бюджет 36 КиБ", br.Body.Len())
 			}
 			t.Logf("gzip %d, br %d", gz.Body.Len(), br.Body.Len())
 			decoded, err := io.ReadAll(brotli.NewReader(br.Body))

@@ -49,13 +49,17 @@ func (s *Server) senderInfo(ctx context.Context, q deskQuestion, boxes map[strin
 	if m == nil || q.Query == "" {
 		return empty
 	}
-	conf := boxes[m.Account]
-	if conf == nil || conf.Auth != store.AuthEWS || senderKey(deskMailboxKey(m.Account, conf), m.FromAddr) != q.Query {
-		return empty
+	return s.lookupSender(ctx, q, m.Account, m.FromAddr, boxes[m.Account])
+}
+
+func (s *Server) lookupSender(ctx context.Context, q deskQuestion, account, address string, conf *store.MailConf) deskAnswer {
+	if (q.Op != "sender_contact" && q.Op != "sender_photo") || q.Query == "" ||
+		conf == nil || conf.Auth != store.AuthEWS || senderKey(deskMailboxKey(account, conf), address) != q.Query {
+		return deskAnswer{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	contact, photo, err := s.eng.DeskSender(ctx, m.Account, m.FromAddr, q.Op == "sender_photo")
+	contact, photo, err := s.eng.DeskSender(ctx, account, address, q.Op == "sender_photo")
 	if err != nil {
 		return deskAnswer{Status: "Справочник Exchange недоступен"}
 	}

@@ -50,7 +50,7 @@ func TestStrippedShellStillParses(t *testing.T) {
 	if err != nil {
 		t.Skip("нет node — синтаксис очищенного клиента проверят браузерные тесты")
 	}
-	for _, name := range []string{"app.js", "sw.js"} {
+	for _, name := range []string{"app.js", "sw.js", "desk_shell.js", "calendar_parity.js", "agenda_parity.js", "content_parity.js"} {
 		src, err := files.ReadFile("static/" + name)
 		if err != nil {
 			t.Fatal(err)

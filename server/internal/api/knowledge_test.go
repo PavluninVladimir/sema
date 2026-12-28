@@ -25,7 +25,7 @@ func TestKnowledgeWebAndDesk(t *testing.T) {
 	check(st.CreatePersonalProject("SIR", "Сириус 2.0"))
 	get := func(screen string) *Document {
 		t.Helper()
-		d, e := s.buildScreen(screen, "", "", 0)
+		d, e := s.buildScreenForPhone(screen, "", "", 0, false, false, func(o *screenOptions) { o.pwa = true })
 		check(e)
 		return d
 	}

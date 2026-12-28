@@ -3,9 +3,10 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/PavluninVladimir/sema/server/internal/store"
 	"strings"
 	"testing"
+
+	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 func TestDeskAlertsExcludeHiddenSources(t *testing.T) {
@@ -48,5 +49,66 @@ func TestDeskAlertsExcludeHiddenSources(t *testing.T) {
 	}
 	if n := st.CountWaitingNotifications(); n < 171 {
 		t.Fatal("history changed")
+	}
+}
+
+func TestPWAAndDeskNotificationOrderAndScope(t *testing.T) {
+	s, st := testServer(t)
+	add := func(source, title string) {
+		t.Helper()
+		if _, err := st.PutNotification(&store.Notification{
+			Key: title, Source: source, Title: title, Level: "warn", State: store.NotifyOpen,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(desk bool) (*Document, string) {
+		t.Helper()
+		d := &Document{desk: desk, deskLive: desk, pwaLive: !desk}
+		if err := s.buildNotifications(d, "", 50); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(d.Components)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, string(raw)
+	}
+	compare := func(populated bool) {
+		t.Helper()
+		a, desktop := read(true)
+		b, pwa := read(false)
+		if len(a.Tabs) != 2 || fmt.Sprint(a.Tabs) != fmt.Sprint(b.Tabs) || a.ActiveTab != b.ActiveTab || a.Subheading != b.Subheading {
+			t.Fatalf("разный начальный вид: %v / %v", a.Tabs, b.Tabs)
+		}
+		if !strings.Contains(pwa, "push-offer") || strings.Contains(pwa, "$desk_alerts") || !strings.Contains(desktop, "$desk_alerts") || strings.Contains(desktop, "push-offer") {
+			t.Fatal("перепутаны разрешения платформ")
+		}
+		for _, body := range []string{desktop, pwa} {
+			first, second := strings.Index(body, "Первое событие"), strings.Index(body, "Второе событие")
+			if (first >= 0) != populated || (second >= 0) != populated || populated && first <= second {
+				t.Fatal("нарушен порядок запросов")
+			}
+		}
+	}
+	compare(false)
+	add("core", "Первое событие")
+	add("module", "Второе событие")
+	compare(true)
+	add("mail", "Событие почты")
+	native, desk := read(true)
+	web, pwa := read(false)
+	if len(native.Tabs) != 2 || strings.Contains(desk, "Событие почты") || len(web.Tabs) != 5 || !strings.Contains(pwa, "Событие почты") {
+		t.Fatalf("не сохранён состав источников: %v / %v", native.Tabs, web.Tabs)
+	}
+	st.CloseNotificationByKey("Событие почты", store.NotifyDone, "owner")
+	add("core", "server:demo")
+	st.CloseNotificationByKey("server:demo", store.NotifyDone, "owner")
+	if web, _ := read(false); len(web.Tabs) != 5 || web.Tabs[1].ID != "notifications@servers" {
+		t.Fatal("закрытый отчёт сервера должен оставаться доступен с вкладки «Серверы»")
+	}
+	d, err := s.buildScreenForPhone("notifications@servers", "", "", 50, false, false, func(o *screenOptions) { o.pwa = true })
+	if err != nil || d.ActiveTab != "notifications@servers" || d.Screen != d.ActiveTab {
+		t.Fatal("PWA не открыла выбранную вкладку серверов", err)
 	}
 }

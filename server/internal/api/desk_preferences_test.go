@@ -56,7 +56,7 @@ func TestDeskAccountPreferences(t *testing.T) {
 			want = "С уважением,\nИван"
 		}
 		if mode == "draft" {
-			if fields[5].Value != "Уже сохранено" || len(fields[0].Signatures) > 0 {
+			if fields[5].Value != "Уже сохранено" || len(fields[0].Signatures) != len(fields[0].Options) {
 				t.Fatal("draft changed")
 			}
 		} else if fields[5].Value != "\n\n"+want+"\n\n> Исходное" {

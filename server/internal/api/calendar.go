@@ -31,6 +31,18 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 			{ID: "calendar:month", Title: "Месяц"}}
 	}
 	part, value, _ := strings.Cut(screen, "~")
+	// Основная HTML-оболочка сохраняет адрес во время перехода. Полный
+	// календарный документ браузер получает с отдельной проверкой владельца.
+	if !desk {
+		if part == "calendar:event" && strings.HasPrefix(value, "ews-") {
+			return nil
+		}
+		switch part {
+		case "calendar:colors", "calendar:hours", "calendar:agenda", "calendar:three", "calendar:work",
+			"calendar:seven", "calendar:day", "calendar:year":
+			return nil
+		}
+	}
 	doc.ActiveTab = calendarScreen
 	switch part {
 	case "calendar:colors":
@@ -432,6 +444,9 @@ func (s *Server) deleteCalendarEvent(req actionRequest, event calendar.Event) er
 		if err != nil {
 			return err
 		}
+		if browserCalendarAction(req) && (!col.Writable || s.eng.MailboxReadOnly(col.Account)) {
+			return fmt.Errorf("календарь доступен только для чтения")
+		}
 		provider, err := s.googleCalendar(col.Account)
 		if err != nil {
 			return err
@@ -538,6 +553,9 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 		col, err := s.googleCalendarCollection(event.Calendar)
 		if err != nil {
 			return "", err
+		}
+		if browserCalendarAction(req) && (!col.Writable || s.eng.MailboxReadOnly(col.Account)) {
+			return "", fmt.Errorf("календарь доступен только для чтения")
 		}
 		provider, err := s.googleCalendar(col.Account)
 		if err != nil {

@@ -58,16 +58,6 @@ func TestDeskStableMailAndSeparateTasks(t *testing.T) {
 			t.Fatal("desk menu in web")
 		}
 	}
-	mail, err := s.buildScreen("inbox", "", "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range mail.ToolbarMenu {
-		if a.Target == wikiScreen {
-			return
-		}
-	}
-	t.Fatal("Нет вики в меню действий почты")
 }
 
 func TestDeskMenuWithoutAccounts(t *testing.T) {

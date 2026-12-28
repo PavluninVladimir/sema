@@ -20,6 +20,9 @@ func wikiScope(project string) string {
 }
 
 func (s *Server) wikiView(doc *Document, screen, query string) error {
+	if !doc.deskLive && !doc.pwaLive {
+		return errors.New("Вики доступна владельцу онлайн.")
+	}
 	st := s.eng.Store()
 	projects, err := st.PersonalProjects()
 	if err != nil {
@@ -67,7 +70,11 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 		if err != nil {
 			return err
 		}
-		doc.Components = []Component{{Type: "text", Style: "wiki-search", Text: query}}
+		if doc.pwaLive {
+			doc.Searchable, doc.SearchHint = true, "Поиск по страницам"
+		} else {
+			doc.Components = []Component{{Type: "text", Style: "wiki-search", Text: query}}
+		}
 		if len(pages) == 0 {
 			empty := emptyState("Пока нет страниц", "Создайте первую страницу. Здесь можно хранить решения, инструкции и заметки.", "book-open")
 			if query != "" {
@@ -149,7 +156,7 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 }
 
 func (s *Server) saveWiki(req actionRequest) (string, error) {
-	if req.Action != "desk_wiki_save" || (!req.desk && !req.owner) {
+	if req.Action != "desk_wiki_save" || !(req.desk || req.pwa && (strings.HasPrefix(req.Screen, wikiScreen+":edit:") || strings.HasPrefix(req.Screen, wikiScreen+":new"))) {
 		return "", errUnhandled
 	}
 	id, v, ok := strings.Cut(req.Target, "~")
