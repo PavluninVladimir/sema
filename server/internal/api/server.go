@@ -718,7 +718,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 			screenName, screen = target, target
 		}
 	}
-	if !viewer.desk && !viewer.guest && !snapshot && !viewer.prefetch {
+	if isPersonalScreen(screenName) && !viewer.desk && !viewer.guest && !snapshot && !viewer.prefetch {
 		doc.Screens = append(doc.Screens, Screen{ID: wikiScreen, Title: "Вики и проекты", Icon: "book-open", Tint: "blue"})
 	}
 	if viewer.desk {
@@ -1049,6 +1049,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		deskNavigation(doc)
 	}
 	tidyToolbar(doc)
+	if screenName == "inbox" && !viewer.desk && !viewer.guest && !snapshot && !viewer.prefetch && len(doc.ToolbarMenu) > 0 {
+		doc.ToolbarMenu = append(doc.ToolbarMenu, workGo(wikiScreen, "Вики и проекты"))
+	}
 	collapseLong(doc.Components, 20)
 	doc.Screen = screen
 	if err == nil {
