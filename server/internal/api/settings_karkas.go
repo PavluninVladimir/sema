@@ -153,7 +153,7 @@ func (s *Server) sectionIndex(doc *Document) map[string]settingsSection {
 				Title: "Память", Why: "Автоматический разбор памяти и порог уверенности"})
 		}
 		if doc.desk {
-			doc.sections = slices.DeleteFunc(doc.sections, func(sec settingsSection) bool { return sec.Screen == serversScreen })
+			doc.sections = slices.DeleteFunc(doc.sections, func(sec settingsSection) bool { return sec.Screen == serversScreen || sec.Screen == secretsScreen })
 		}
 	}
 	idx := make(map[string]settingsSection, len(doc.sections))

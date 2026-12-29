@@ -130,7 +130,7 @@ func (s *Store) fillSecretCreatedBy() error {
 
 // VaultSecrets — список хранилища без значений, по имени.
 func (s *Store) VaultSecrets() ([]*Secret, error) {
-	rows, err := s.db.Query(`SELECT name, kind, public, note, created, created_by FROM secrets ORDER BY name`)
+	rows, err := s.db.Query(`SELECT name, kind, public, note, created, created_by FROM secrets WHERE kind <> ? ORDER BY name`, personalKind)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (s *Store) VaultSecrets() ([]*Secret, error) {
 
 func (s *Store) Secret(name string) (*Secret, bool) {
 	sec := &Secret{}
-	err := s.db.QueryRow(`SELECT name, kind, public, note, created, created_by FROM secrets WHERE name = ?`, name).
+	err := s.db.QueryRow(`SELECT name, kind, public, note, created, created_by FROM secrets WHERE name = ? AND kind <> ?`, name, personalKind).
 		Scan(&sec.Name, &sec.Kind, &sec.Public, &sec.Note, &sec.Created, &sec.CreatedBy)
 	return sec, err == nil
 }
@@ -185,8 +185,8 @@ func (s *Store) SaveSecret(sec *Secret, value string) error {
 	_, err = s.db.Exec(`
 INSERT INTO secrets (name, kind, value, public, note, created, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(name) DO UPDATE SET kind = excluded.kind, value = excluded.value,
-	public = excluded.public, note = excluded.note`,
-		sec.Name, sec.Kind, sealed, sec.Public, sec.Note, sec.Created, sec.CreatedBy)
+	public = excluded.public, note = excluded.note WHERE secrets.kind <> ?`,
+		sec.Name, sec.Kind, sealed, sec.Public, sec.Note, sec.Created, sec.CreatedBy, personalKind)
 	return err
 }
 
@@ -221,7 +221,7 @@ func (s *Store) SetSecretNote(name, note string) error {
 }
 
 func (s *Store) DeleteSecret(name string) error {
-	if _, err := s.db.Exec(`DELETE FROM secrets WHERE name = ?`, name); err != nil {
+	if _, err := s.db.Exec(`DELETE FROM secrets WHERE name = ? AND kind <> ?`, name, personalKind); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM secret_log WHERE name = ?`, name)
@@ -232,7 +232,7 @@ func (s *Store) DeleteSecret(name string) error {
 // только из места, которое пишет в журнал.
 func (s *Store) SecretValue(name string) (string, bool) {
 	var v string
-	if err := s.db.QueryRow(`SELECT value FROM secrets WHERE name = ? AND kind <> ?`, name, SecretMessengerBot).Scan(&v); err != nil {
+	if err := s.db.QueryRow(`SELECT value FROM secrets WHERE name = ? AND kind NOT IN (?,?)`, name, SecretMessengerBot, personalKind).Scan(&v); err != nil {
 		return "", false
 	}
 	out := s.open(v)

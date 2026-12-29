@@ -1615,6 +1615,13 @@ func adminSettingsScreen(screen string) bool {
 }
 
 func (s *Server) allowScreen(w http.ResponseWriter, r *http.Request, screen string) bool {
+	if baseScreen(screen) == "vault" {
+		w.Header().Set("Cache-Control", "no-store")
+		if s.auth.Identify(r).Kind != "desk" {
+			http.Error(w, "Только в приложении Desk", http.StatusForbidden)
+			return false
+		}
+	}
 	if (isPersonalScreen(screen) || isCalendarScreen(screen) || strings.HasPrefix(screen, "account-sync:") || isMailSyncScreen(screen) || adminSettingsScreen(screen)) && !s.mayAdmin(r) {
 		http.Error(w, "экран доступа открыт только хозяину", http.StatusForbidden)
 		return false

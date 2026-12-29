@@ -74,6 +74,14 @@ func TestDeskAndPWAScreens(t *testing.T) {
 				t.Error("разные вкладки, фильтры, выбор, поле ввода или варианты моделей")
 			}
 			left, right := deskControls(t, id, desk), deskControls(t, id, pwa)
+			// В Desk технические секреты открываются из отдельного хранилища.
+			if id == settingsRoot {
+				key := "$goto → " + secretsScreen
+				if !right[key] || left[key] {
+					t.Error("переход к секретам из настроек должен остаться только в PWA")
+				}
+				delete(right, key)
+			}
 			for _, key := range slices.Sorted(maps.Keys(left)) {
 				if !right[key] {
 					t.Errorf("только Desk: %s", key)

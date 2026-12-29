@@ -143,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/pwa/agenda", s.handlePWAAgenda)
 	mux.HandleFunc("PUT /api/pwa/agenda", s.handlePWAAgenda)
 	mux.HandleFunc("GET /api/ui", s.timedAPI("/api/ui", s.handleUI))
+	mux.HandleFunc("POST /api/desk/vault/field", s.handleVaultField)
 	mux.HandleFunc("GET /api/desk/agenda", s.timedAPI("/api/desk/agenda", s.handleDeskAgenda))
 	mux.HandleFunc("PUT /api/desk/agenda", s.timedAPI("/api/desk/agenda", s.handleDeskAgenda))
 	mux.HandleFunc("POST /api/desk/assist", s.timedAPI("/api/desk/assist", s.handleDeskAssist))
@@ -445,7 +446,7 @@ func editOrigin(req actionRequest) string {
 func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
 		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
-		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
+		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.vaultAction, s.secretsActions, s.memoryActions, s.serversActions,
 		s.developmentAction, s.deskSaveHours, s.deskRefresh, s.calendarActions, s.knowledgeAction, s.personalActions, s.saveWiki,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
@@ -733,6 +734,14 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 	if viewer.desk || viewer.pwa {
 		doc.Screens = deskMenu(doc.Screens)
+		if doc.deskLive {
+			for i, sc := range doc.Screens {
+				if sc.ID == "modules" {
+					doc.Screens = slices.Insert(doc.Screens, i, Screen{ID: "vault", Title: "Хранилище", Icon: "lock", Words: "пароли ключи карты заметки"})
+					break
+				}
+			}
+		}
 		if viewer.pwa {
 			doc.Screens = append(doc.Screens, Screen{ID: "agenda", Title: "Все пространства", Icon: "square.grid.2x2", Words: "общий календарь задачи повестка"})
 		}
@@ -765,7 +774,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 	var err error
 	chatBack, chatNeedsModel := "ask", false
-	independent := screenName == "agenda" || isPersonalScreen(screenName) || (viewer.desk || viewer.pwa) && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
+	independent := baseScreen(screenName) == "vault" || screenName == "agenda" || isPersonalScreen(screenName) || (viewer.desk || viewer.pwa) && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
 		deskMemoryScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
 	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) && !independent {
 		local := false
@@ -791,6 +800,16 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		}
 	}
 	switch {
+	case baseScreen(screenName) == "vault":
+		if !doc.deskLive {
+			return nil, fmt.Errorf("Хранилище доступно в приложении Сёма")
+		}
+		doc.Active = "vault"
+		err = s.buildVault(doc, screenName)
+	case doc.deskLive && baseScreen(screenName) == secretsScreen:
+		doc.Active = "vault"
+		err = s.buildSecrets(doc, screenName, filter, limit)
+		doc.Components = append([]Component{{Type: "crumb", Actions: []Action{calendarLink("vault", "‹ Хранилище")}}}, doc.Components...)
 	case screenName == "agenda":
 		if !doc.pwaLive && !doc.deskLive {
 			return nil, fmt.Errorf("Общая повестка доступна только владельцу онлайн")
