@@ -28,6 +28,8 @@ import (
 )
 
 type Server struct {
+	quickTasks        quickTaskCache
+	projectResults    projectResultCache
 	fedInvite         *freshFederation
 	door              door             // временная дверь для браузера (door.go)
 	chatReadNow       func() time.Time // nil — системные часы
@@ -35,6 +37,7 @@ type Server struct {
 	screenNow         func() time.Time // nil — системные часы; см. Server.now
 	deskData          deskSources
 	calendarMu        sync.Mutex
+	sourceRouteMu     sync.Mutex
 	agendaGoogleSync  sync.Map // календарь → время последней успешной проверки в этом процессе
 	calendarPending   *calendarOAuthLink
 	calendarProviders map[string]calendar.Provider
@@ -138,6 +141,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerTransfer(mux)
 	mux.HandleFunc("GET /api/pwa/calendar", s.handlePWACalendar)
 	mux.HandleFunc("POST /api/pwa/calendar", s.handlePWACalendar)
+	mux.HandleFunc("POST /api/tasks/quick", s.handleQuickTask)
+	mux.HandleFunc("POST /api/pwa/wiki/property-type", s.handleWikiPropertyBatch)
 	mux.HandleFunc("POST /api/pwa/sender", s.handlePWASender)
 	mux.HandleFunc("GET /api/pwa/calendar/file/{id}/{file}", s.handlePWACalendarFile)
 	mux.HandleFunc("GET /api/pwa/agenda", s.handlePWAAgenda)
@@ -445,7 +450,7 @@ func editOrigin(req actionRequest) string {
 
 func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
-		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
+		s.sourceRouteActions, s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
 		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.vaultAction, s.secretsActions, s.memoryActions, s.serversActions,
 		s.developmentAction, s.deskSaveHours, s.deskRefresh, s.calendarActions, s.knowledgeAction, s.personalActions, s.saveWiki,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
@@ -737,7 +742,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		if doc.deskLive {
 			for i, sc := range doc.Screens {
 				if sc.ID == "modules" {
-					doc.Screens = slices.Insert(doc.Screens, i, Screen{ID: "vault", Title: "Хранилище", Icon: "lock", Words: "пароли ключи карты заметки"})
+					doc.Screens = slices.Insert(doc.Screens, i, Screen{ID: "vault", Title: "Хранилище", Icon: "lock", Words: "пароли ключи секреты токены SSH карты заметки"})
 					break
 				}
 			}
@@ -755,6 +760,11 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// число ждущих уведомлений для значка приложения: то же, что на пункте меню
 	doc.Wait = notifyCnt
 	doc.DeskAlert = alertID
+	if doc.deskLive {
+		if list, err := s.eng.Store().DeskSignals(); err == nil {
+			doc.DeskSignals = &list
+		}
+	}
 
 	// «Почта» — один раздел с вкладками «Письма» и «Отправители»
 	mailTabs := []Filter{{ID: "inbox", Title: "Письма"}, {ID: "senders", Title: "Отправители"}}

@@ -1273,6 +1273,9 @@ func (e *Engine) deliver(n *store.Notification) {
 	group := NotifySourceGroup(n)
 	now := time.Now()
 	for _, c := range chans {
+		if !signalChannel(n, c.Kind) || e.signalDesktop && c.Kind == "mac" && strings.HasPrefix(n.Key, "task-signal:") {
+			continue
+		}
 		if c.Kind == "web" {
 			// порог и тихие часы у устройств свои (канальные — по умолчанию),
 			// поэтому решает не общий отбор ниже, а сама отправка. Идёт в
@@ -1323,6 +1326,9 @@ func ChannelTakes(c *store.NotifyChannel, n *store.Notification, now time.Time) 
 // строки «не доставлено» на экране: два списка условий разошлись бы, и
 // объяснение врало бы про доставку.
 func channelTakes(c *store.NotifyChannel, n *store.Notification, group string, now time.Time) string {
+	if !signalChannel(n, c.Kind) {
+		return "другой канал напоминания"
+	}
 	switch {
 	case !c.Enabled:
 		return "канал выключен"

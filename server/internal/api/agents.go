@@ -22,6 +22,9 @@ func stayOnAgents(req actionRequest, def string) string {
 }
 
 func (s *Server) agentsActions(req actionRequest) (string, error) {
+	if req.Action == "personal_sync_on" || req.Action == "personal_sync_off" {
+		return syncScreen, s.eng.Federation().SetPersonalChannel(req.Target, req.Action == "personal_sync_on")
+	}
 	if req.Action == "set_federation" || strings.HasPrefix(req.Action, "fed1_") {
 		return s.federationAction(req)
 	}
@@ -117,10 +120,23 @@ func (s *Server) agentsActions(req actionRequest) (string, error) {
 		return stayOnAgents(req, agentsScreen), s.saveSettings(req,
 			settingParam{"off_notify", engine.AgentOffNotifyKey, "срок до уведомления о пропаже"})
 	case "set_gateway":
+		host, provided := req.Params["gateway_host"]
+		host = strings.ToLower(strings.TrimSpace(host))
+		if provided {
+			if err := s.checkGatewayHost(host); err != nil {
+				return "", formFieldErrors{"gateway_host": err.Error()}
+			}
+		}
 		if err := st.SetSetting("agents.gateway", strings.TrimSpace(req.Params["gateway"])); err != nil {
 			return "", err
 		}
-		return stayOnAgents(req, agentsScreen), st.SetSetting("agents.gateway_upstream", strings.TrimSpace(req.Params["upstream"]))
+		if err := st.SetSetting("agents.gateway_upstream", strings.TrimSpace(req.Params["upstream"])); err != nil {
+			return "", err
+		}
+		if provided {
+			return stayOnAgents(req, agentsScreen), st.SetSetting("agents.gateway_host", host)
+		}
+		return stayOnAgents(req, agentsScreen), nil
 	}
 	return "", errUnhandled
 }

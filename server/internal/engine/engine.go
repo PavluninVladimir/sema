@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -32,6 +33,7 @@ import (
 )
 
 type Engine struct {
+	signalDesktop  bool
 	federationOnce sync.Once
 	federation     *store.Federation
 	phone          *phone.Service
@@ -219,6 +221,7 @@ func NewDesk(conf *config.Config, st *store.Store) (*Engine, error) {
 }
 
 func startEngine(conf *config.Config, st *store.Store, desk bool) (*Engine, error) {
+	st.SetSourceDesk(desk)
 	if err := st.RecoverManaged(); err != nil {
 		return nil, err
 	}
@@ -233,14 +236,15 @@ func startEngine(conf *config.Config, st *store.Store, desk bool) (*Engine, erro
 	// без моделей Сёма тоже поднимается: это не поломка, а ненастроенная
 	// система — мастер в приложении доведёт её до рабочего состояния
 	e := &Engine{
-		conf:       conf,
-		store:      st,
-		providers:  providers,
-		pollNow:    make(chan struct{}, 1),
-		jobs:       make(chan struct{}, 1),
-		wakeWorker: make(chan string, 4),
-		links:      map[string]*link{},
-		live:       newLiveHub(),
+		signalDesktop: desk,
+		conf:          conf,
+		store:         st,
+		providers:     providers,
+		pollNow:       make(chan struct{}, 1),
+		jobs:          make(chan struct{}, 1),
+		wakeWorker:    make(chan string, 4),
+		links:         map[string]*link{},
+		live:          newLiveHub(),
 	}
 	e.phone = e.newPhone()
 	// хранилище — единственное место, где меняется показываемое: сигналы
@@ -456,6 +460,8 @@ func (e *Engine) SetActiveProvider(name string) error {
 // Run запускает перенос спама и сердцебиение — единственный планировщик,
 // от которого работают все остальные задачи.
 func (e *Engine) Run(ctx context.Context) {
+	go e.runSignals(ctx)
+	go e.runPersonalChannels(ctx)
 	go e.runCoreIndex(ctx)
 	go e.phone.Run(ctx)
 	go e.moveWorker(ctx)
@@ -645,6 +651,8 @@ func (e *Engine) pollLocked(ctx context.Context) error {
 		link := "Почта · " + acct.Name
 		err := e.pollAccount(ctx, acct)
 		switch {
+		case errors.Is(err, ErrSourceAssignedElsewhere):
+			continue
 		case err == nil:
 			e.LinkAlive(link)
 		case ctx.Err() == nil:

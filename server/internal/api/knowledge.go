@@ -71,7 +71,11 @@ func workStatus(t store.PersonalTask) int {
 	return 0
 }
 func workCaption(t store.PersonalTask) string {
-	return strings.Trim(strings.Join([]string{fmt.Sprintf("№ %d", t.Number), workStatuses[workStatus(t)], t.Assignee, t.Due}, " · "), " · ")
+	status := workStatuses[workStatus(t)]
+	if t.Cancelled {
+		status = "Отменено"
+	}
+	return strings.Trim(strings.Join([]string{fmt.Sprintf("№ %d", t.Number), status, t.Assignee, t.Due}, " · "), " · ")
 }
 func projectForm(doc *Document, projects []store.PersonalProject, id string) error {
 	p := store.PersonalProject{ID: rand.Text(), Owner: "Я", Phase: "Планирование"}
@@ -85,7 +89,7 @@ func projectForm(doc *Document, projects []store.PersonalProject, id string) err
 		doc.Heading = "Изменить проект"
 	}
 	doc.Components = []Component{backCrumb(wikiScreen+wikiScope(id), "Вики", doc.Heading), workForm("new-project", "", "personal_project", fmt.Sprintf("%s~%d", p.ID, p.Version), "Сохранить проект",
-		workField("name", "Название проекта", p.Name), workField("code", "Код", p.Code), workField("goal", "Цель", p.Goal), Field{Type: "textarea", Name: "details", Label: "Описание", Value: p.Details}, workField("owner", "Владелец", p.Owner), workField("lead", "Ответственный", p.Lead), workField("members", "Участники", p.Members), Field{Type: "date", Name: "deadline", Label: "Срок", Value: p.Deadline}, pick("phase", "Статус", p.Phase, "Планирование", "В работе", "Пауза", "Завершён"))}
+		workField("name", "Название проекта", p.Name), workField("code", "Код", p.Code), projectColorField(p.MeetingColor), workField("goal", "Цель", p.Goal), Field{Type: "textarea", Name: "details", Label: "Описание", Value: p.Details}, workField("owner", "Владелец", p.Owner), workField("lead", "Ответственный", p.Lead), workField("members", "Участники", p.Members), Field{Type: "date", Name: "deadline", Label: "Срок", Value: p.Deadline}, pick("phase", "Статус", p.Phase, "Планирование", "В работе", "Пауза", "Завершён"))}
 	return nil
 }
 func parseChecks(v string) []store.CheckItem {
@@ -117,14 +121,29 @@ func (s *Server) taskExtras(doc *Document, t store.PersonalTask) error {
 	}
 	priority := pick("priority", "Приоритет", strconv.Itoa(t.Priority), "1", "2", "3")
 	priority.OptionLabels = []string{"Низкий", "Средний", "Высокий"}
+	reminder := pick("reminder", "Напомнить в 09:00", t.Reminder, "", "В день срока", "За день", "За неделю")
+	reminder.OptionLabels = append([]string{"Без напоминания"}, reminder.Options[1:]...)
 	form := &doc.Components[1]
-	form.Fields = append(form.Fields, Field{Type: "textarea", Name: "details", Label: "Описание", Value: t.Details}, workField("assignee", "Исполнитель", t.Assignee), priority, Field{Type: "textarea", Name: "checks", Label: "Чек-лист", Hint: "Каждый пункт с новой строки. [x] означает выполнено.", Value: strings.Join(lines, "\n")}, workField("comment", "Добавить комментарий", ""), pick("reminder", "Напомнить в 09:00", t.Reminder, "", "В день срока", "За день", "За неделю"))
+	form.Fields = append(form.Fields, Field{Type: "textarea", Name: "details", Label: "Описание", Value: t.Details}, workField("assignee", "Исполнитель", t.Assignee), priority, Field{Type: "textarea", Name: "checks", Label: "Чек-лист", Hint: "Каждый пункт с новой строки. [x] означает выполнено.", Value: strings.Join(lines, "\n")}, workField("comment", "Добавить комментарий", ""), reminder)
 	if t.Version == 0 {
 		return nil
 	}
 	target := personalTarget(t)
 	doc.Heading = fmt.Sprintf("№ %d · %s", t.Number, t.Title)
 	doc.Subheading = workCaption(t) + " · Автор — Я"
+	if doc.deskLive || doc.pwaLive {
+		meetings, err := st.TaskMeetings(t.ID)
+		if err != nil {
+			return err
+		}
+		for _, meeting := range meetings {
+			if meeting.Cancelled {
+				workRow(doc, meeting.Title, "Встреча отменена")
+			} else {
+				workRow(doc, meeting.Title, "Встреча", calendarLink("calendar:event~"+meeting.Event, "Открыть"))
+			}
+		}
+	}
 	actions := []Action{workButton("В работу", "working", target), workButton("Срок сегодня", "today", target), workButton("Дублировать", "copy", target+"~"+rand.Text()), workGo(hub+"history:"+t.ID, "История"), workGo(hub+"share:task:"+t.ID, "Открыть доступ")}
 	if t.Due != "" {
 		actions = append(actions, workGo(hub+"share:date:"+t.ID, "Опубликовать срок"))
@@ -175,11 +194,11 @@ func (s *Server) taskExtras(doc *Document, t store.PersonalTask) error {
 	if e != nil {
 		return e
 	}
-	pages, e := st.WikiPages(t.Project, "")
+	pages, e := st.WikiPages("", "")
 	if e != nil {
 		return e
 	}
-	field := pick("page", "Страница", "")
+	field := pick("page", "Страница", "", "")
 	field.OptionLabels = []string{"Выберите страницу"}
 	linked := map[string]bool{}
 	for _, l := range links {
@@ -188,7 +207,7 @@ func (s *Server) taskExtras(doc *Document, t store.PersonalTask) error {
 		}
 	}
 	for _, p := range pages {
-		if p.Project != t.Project {
+		if p.Project != t.Project && !linked[p.ID] {
 			continue
 		}
 		if linked[p.ID] {
@@ -218,7 +237,7 @@ func (s *Server) pageExtras(doc *Document, p store.WikiPage) error {
 			linked[l.Task] = true
 		}
 	}
-	f := pick("task", "Задача", "")
+	f := pick("task", "Задача", "", "")
 	f.OptionLabels = []string{"Выберите задачу"}
 	for _, done := range []bool{false, true} {
 		tasks, e := st.PersonalTasks(done)
@@ -226,7 +245,7 @@ func (s *Server) pageExtras(doc *Document, p store.WikiPage) error {
 			return e
 		}
 		for _, t := range tasks {
-			if t.Project != p.Project {
+			if t.Project != p.Project && !linked[t.ID] {
 				continue
 			}
 			if linked[t.ID] {
@@ -248,7 +267,7 @@ func (s *Server) pageExtras(doc *Document, p store.WikiPage) error {
 	if e != nil {
 		return e
 	}
-	f = pick("other", "Ссылка", "")
+	f = pick("other", "Ссылка", "", "")
 	f.OptionLabels = []string{"Выберите страницу"}
 	for _, other := range pages {
 		if other.ID == p.ID || other.Project != p.Project {
@@ -291,6 +310,8 @@ func (s *Server) knowledgeAction(r actionRequest) (string, error) {
 	id := args[0]
 	params := r.Params
 	switch op {
+	case "project_file", "project_query":
+		return s.projectDocumentAction(r)
 	case "import":
 		return s.importMaterial(r)
 	case "filters":

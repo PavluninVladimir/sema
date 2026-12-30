@@ -21,7 +21,7 @@ func (s *Server) importForm(doc *Document, project string) error {
 	if e != nil {
 		return e
 	}
-	f := pick("reader", "Источник", "")
+	f := pick("reader", "Источник", "", "")
 	f.OptionLabels = []string{"Выберите инструмент"}
 	for _, m := range servers {
 		if !m.Enabled {

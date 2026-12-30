@@ -12,7 +12,7 @@ import (
 
 func (e *Engine) DeskPeople(ctx context.Context, account, query string) ([]ews.Person, error) {
 	var people []ews.Person
-	err := e.deskExchange(account, func(_ context.Context, c *ews.Client) error {
+	err := e.deskExchange("mail", account, func(_ context.Context, c *ews.Client) error {
 		var err error
 		people, err = c.ResolveNames(ctx, query)
 		return err
@@ -22,7 +22,7 @@ func (e *Engine) DeskPeople(ctx context.Context, account, query string) ([]ews.P
 func (e *Engine) DeskSender(ctx context.Context, account, email string, photo bool) (*ews.Contact, []byte, error) {
 	var contact *ews.Contact
 	var picture []byte
-	err := e.deskExchange(account, func(_ context.Context, c *ews.Client) error {
+	err := e.deskExchange("mail", account, func(_ context.Context, c *ews.Client) error {
 		var err error
 		if photo {
 			picture, err = c.UserPhoto(ctx, email)
@@ -36,7 +36,7 @@ func (e *Engine) DeskSender(ctx context.Context, account, email string, photo bo
 
 func (e *Engine) DeskAvailability(ctx context.Context, account string, emails []string, from, to time.Time) ([]string, error) {
 	var states []string
-	err := e.deskExchange(account, func(_ context.Context, c *ews.Client) error {
+	err := e.deskExchange("calendar", account, func(_ context.Context, c *ews.Client) error {
 		var err error
 		states, err = c.Availability(ctx, emails, from, to)
 		return err
@@ -85,7 +85,7 @@ func (e *Engine) DeskSearch(ctx context.Context, account, query string) ([]store
 
 func (e *Engine) DeskMeetingPeople(ctx context.Context, account, id, version string) ([]ews.Person, error) {
 	var people []ews.Person
-	err := e.deskExchange(account, func(_ context.Context, c *ews.Client) error {
+	err := e.deskExchange("calendar", account, func(_ context.Context, c *ews.Client) error {
 		var err error
 		people, err = c.MeetingPeople(ctx, id, version)
 		return err
@@ -95,7 +95,7 @@ func (e *Engine) DeskMeetingPeople(ctx context.Context, account, id, version str
 
 func (e *Engine) DeskDaySlots(ctx context.Context, account string, emails []string, day time.Time) ([]string, error) {
 	var slots []string
-	err := e.deskExchange(account, func(_ context.Context, c *ews.Client) error {
+	err := e.deskExchange("calendar", account, func(_ context.Context, c *ews.Client) error {
 		var err error
 		slots, err = c.DaySlots(ctx, emails, day)
 		return err

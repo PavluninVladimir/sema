@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/PavluninVladimir/sema/server/internal/auth"
+	"github.com/PavluninVladimir/sema/server/internal/vaultv3"
 	"github.com/PavluninVladimir/sema/server/internal/version"
 	"log"
 	"net"
@@ -184,6 +185,10 @@ func main() {
 		if conf.Mail.Auth != "gmail" {
 			log.Fatal("для -google-login укажите в конфиге mail.auth: gmail и mail.google.client_id")
 		}
+		st.SetSourceDesk(deskToken != "")
+		if err := engine.RequireSource(st, "mail", conf.Mail.Name); err != nil {
+			log.Fatal(err)
+		}
 		oauth := &google.OAuth{
 			ClientID:     conf.Mail.Google.ClientID,
 			ClientSecret: conf.Mail.Google.Secret(),
@@ -207,6 +212,11 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	defer vaultv3.Shutdown()
+	context.AfterFunc(ctx, vaultv3.Shutdown)
+	if os.Getenv("SEMA_DESK_VAULT_PIPE") == "1" {
+		go vaultv3.WatchDesk(os.Stdin)
+	}
 	go eng.Run(ctx)
 	// приём агентов: только если человек задал адрес на экране «Агенты»
 	// Telegram присылает сообщения сам: держим соединение, а не опрашиваем

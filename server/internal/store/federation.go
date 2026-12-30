@@ -37,6 +37,8 @@ func (s *Store) migrateFederation() error {
 CREATE TABLE IF NOT EXISTS federation_profiles(grp TEXT,peer TEXT,specialty TEXT,preference INTEGER,PRIMARY KEY(grp,peer));
 CREATE TABLE IF NOT EXISTS federation_groups (id TEXT PRIMARY KEY, title TEXT NOT NULL, leader TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS federation_nodes (id TEXT PRIMARY KEY, address TEXT UNIQUE NOT NULL, public TEXT UNIQUE NOT NULL, agent TEXT NOT NULL, cert TEXT NOT NULL, local_ok INTEGER DEFAULT 0, remote_ok INTEGER DEFAULT 0, revoked INTEGER DEFAULT 0, seen TEXT DEFAULT '', token TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS personal_channels(peer TEXT PRIMARY KEY REFERENCES federation_nodes(id) ON DELETE CASCADE,
+ binding TEXT NOT NULL, received TEXT NOT NULL DEFAULT '', sent_at INTEGER NOT NULL DEFAULT 0, received_at INTEGER NOT NULL DEFAULT 0, conflicts INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS federation_invitations (digest TEXT PRIMARY KEY, agent TEXT NOT NULL, cert TEXT NOT NULL, grp TEXT NOT NULL, until_at INTEGER NOT NULL, claimed TEXT DEFAULT '', revoked INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS federation_memberships (grp TEXT, peer TEXT, role TEXT NOT NULL, PRIMARY KEY(grp,peer));
 CREATE TABLE IF NOT EXISTS federation_grants (id TEXT PRIMARY KEY, grp TEXT, peer TEXT, direction TEXT, operation TEXT, resource TEXT, mode TEXT, rule TEXT, revision TEXT, remaining INTEGER, balance INTEGER, UNIQUE(grp,peer,direction,operation,resource));
@@ -59,17 +61,18 @@ INSERT OR IGNORE INTO federation_limits VALUES ('bytes',65536),('rate',120),('de
 }
 
 type Federation struct {
-	s       *Store
-	Enabled func() bool
-	Relay   func(context.Context, string, Packet) (Packet, error)
-	Notify  func(string)
-	Online  func(string) bool
-	Safe    func(string) bool
-	Model   func(context.Context, string, string) (string, error)
-	Models  func(string) bool
-	Extra   func() []Capability
-	mu      sync.Mutex
-	live    map[string]map[string]context.CancelFunc
+	s        *Store
+	Enabled  func() bool
+	Relay    func(context.Context, string, Packet) (Packet, error)
+	Notify   func(string)
+	Online   func(string) bool
+	Safe     func(string) bool
+	Model    func(context.Context, string, string) (string, error)
+	Models   func(string) bool
+	Extra    func() []Capability
+	mu       sync.Mutex
+	live     map[string]map[string]context.CancelFunc
+	personal personalChannels
 }
 
 func (s *Store) NewFederation() *Federation {
@@ -279,7 +282,7 @@ func (f *Federation) Revoke(peer string) error {
 	if !changed(tx.Exec("UPDATE federation_nodes SET revoked=1,local_ok=0,remote_ok=0 WHERE id=?", peer)) {
 		return ErrFederation
 	}
-	for _, q := range []string{"DELETE FROM federation_grants WHERE peer=?", "DELETE FROM federation_memberships WHERE peer=?", "UPDATE federation_groups SET leader='' WHERE leader=?", "DELETE FROM federation_versions WHERE peer=?", "DELETE FROM federation_subscriptions WHERE peer=?", "UPDATE federation_requests SET body='',result='',status=CASE WHEN status='running' THEN 'reconciliation_required' ELSE 'revoked' END WHERE peer=?"} {
+	for _, q := range []string{"DELETE FROM personal_channels WHERE peer=?", "DELETE FROM federation_grants WHERE peer=?", "DELETE FROM federation_memberships WHERE peer=?", "UPDATE federation_groups SET leader='' WHERE leader=?", "DELETE FROM federation_versions WHERE peer=?", "DELETE FROM federation_subscriptions WHERE peer=?", "UPDATE federation_requests SET body='',result='',status=CASE WHEN status='running' THEN 'reconciliation_required' ELSE 'revoked' END WHERE peer=?"} {
 		if _, err = tx.Exec(q, peer); err != nil {
 			return err
 		}

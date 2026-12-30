@@ -1,8 +1,10 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -445,6 +447,11 @@ func (s *Store) ChatMsgs(chatID int64, limit int) ([]*ChatMsg, error) {
 
 // ---- Задачи по расписанию ----
 
+const (
+	TaskAttemptStarted  = "started"
+	TaskAttemptFinished = "finished"
+)
+
 type Task struct {
 	ID         int64
 	Title      string
@@ -458,6 +465,7 @@ type Task struct {
 	ScriptID   int64
 	Enabled    bool
 	Once       bool
+	Attempt    string
 	ChatID     int64
 	LastRun    time.Time
 	LastResult string
@@ -473,29 +481,106 @@ type Task struct {
 }
 
 func (s *Store) CreateTask(t *Task) error {
-	res, err := s.db.Exec(`
+	id, err := insertTask(s.db.Exec, t)
+	if err != nil {
+		return err
+	}
+	t.ID = id
+	s.touch(ScreenTasks)
+	return nil
+}
+
+// CreateRoutedTask публикует задание только после записи назначения.
+func (s *Store) CreateRoutedTask(t *Task, executor string) error {
+	if executor == "" || executor == "auto" {
+		return s.CreateTask(t)
+	}
+	if err := s.validateSourceExecutor(executor); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	id, err := insertTask(tx.Exec, t)
+	if err != nil {
+		return err
+	}
+	route := SourceRoute{Kind: "task", ID: strconv.FormatInt(id, 10), Executor: executor}
+	if err := saveSourceRoute(tx, route); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	t.ID = id
+	s.touch(ScreenTasks)
+	return nil
+}
+
+// UpdateTask сохраняет поля редактора вместе с изменением назначения.
+func (s *Store) UpdateTask(t *Task, changeText, changeSchedule bool, executor string) error {
+	if executor != "" {
+		if err := s.validateSourceExecutor(executor); err != nil {
+			return err
+		}
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`UPDATE tasks
+SET title = CASE WHEN ?1 THEN ?2 ELSE title END,
+    prompt = CASE WHEN ?1 THEN ?3 ELSE prompt END,
+    schedule = CASE WHEN ?4 THEN ?5 ELSE schedule END,
+    after_id = CASE WHEN ?4 THEN ?6 ELSE after_id END,
+    sched_by = CASE WHEN ?4 THEN 'человек' ELSE sched_by END
+WHERE id = ?7 AND root = 0`, changeText, t.Title, t.Prompt, changeSchedule, t.Schedule, t.AfterID, t.ID)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return sql.ErrNoRows
+	}
+	if executor != "" {
+		r := SourceRoute{Kind: "task", ID: strconv.FormatInt(t.ID, 10), Executor: executor}
+		if err := saveSourceRoute(tx, r); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.touch(ScreenTasks)
+	return nil
+}
+
+func insertTask(exec func(string, ...any) (sql.Result, error), t *Task) (int64, error) {
+	res, err := exec(`
 INSERT INTO tasks (title, prompt, kind, schedule, enabled, once, chat_id, system, after_id, root, sort, script_id, origin, ref)
 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 WHERE ? = 0 OR EXISTS (SELECT 1 FROM scripts WHERE id = ?)`,
 		t.Title, t.Prompt, t.Kind, t.Schedule, boolInt(t.Enabled), boolInt(t.Once), t.ChatID,
 		t.System, t.AfterID, boolInt(t.Root), t.Sort, t.ScriptID, t.Origin, t.Ref, t.ScriptID, t.ScriptID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if n, err := res.RowsAffected(); err != nil {
-		return err
+		return 0, err
 	} else if n == 0 {
-		return fmt.Errorf("скрипта %d больше нет", t.ScriptID)
+		return 0, fmt.Errorf("скрипта %d больше нет", t.ScriptID)
 	}
-	t.ID, _ = res.LastInsertId()
-	s.touch(ScreenTasks)
-	return nil
+	return res.LastInsertId()
 }
 
 func (s *Store) Tasks() ([]*Task, error) {
 	rows, err := s.db.Query(`
 SELECT id, title, prompt, kind, schedule, enabled, once, chat_id, last_run, last_result,
-       system, after_id, root, sort, script_id, origin, ref, sched_by
+       system, after_id, root, sort, script_id, origin, ref, sched_by, single_attempt
 FROM tasks ORDER BY sort, id`)
 	if err != nil {
 		return nil, err
@@ -509,7 +594,7 @@ FROM tasks ORDER BY sort, id`)
 		var root int
 		if err := rows.Scan(&t.ID, &t.Title, &t.Prompt, &t.Kind, &t.Schedule,
 			&enabled, &once, &t.ChatID, &lastRun, &t.LastResult,
-			&t.System, &t.AfterID, &root, &t.Sort, &t.ScriptID, &t.Origin, &t.Ref, &t.SchedBy); err != nil {
+			&t.System, &t.AfterID, &root, &t.Sort, &t.ScriptID, &t.Origin, &t.Ref, &t.SchedBy, &t.Attempt); err != nil {
 			return nil, err
 		}
 		t.Enabled, t.Once, t.Root = enabled == 1, once == 1, root == 1
@@ -528,10 +613,10 @@ func (s *Store) Task(id int64) (*Task, error) {
 	var root int
 	err := s.db.QueryRow(`
 SELECT id, title, prompt, kind, schedule, enabled, once, chat_id, last_run, last_result,
-       system, after_id, root, sort, script_id, origin, ref, sched_by
+       system, after_id, root, sort, script_id, origin, ref, sched_by, single_attempt
 FROM tasks WHERE id = ?`, id).Scan(&t.ID, &t.Title, &t.Prompt, &t.Kind, &t.Schedule,
 		&enabled, &once, &t.ChatID, &lastRun, &t.LastResult,
-		&t.System, &t.AfterID, &root, &t.Sort, &t.ScriptID, &t.Origin, &t.Ref, &t.SchedBy)
+		&t.System, &t.AfterID, &root, &t.Sort, &t.ScriptID, &t.Origin, &t.Ref, &t.SchedBy, &t.Attempt)
 	if err != nil {
 		return nil, err
 	}
@@ -542,8 +627,29 @@ FROM tasks WHERE id = ?`, id).Scan(&t.ID, &t.Title, &t.Prompt, &t.Kind, &t.Sched
 	return t, nil
 }
 
+// ClaimTaskAttempt сохраняет право на единственную попытку до запуска.
+func (s *Store) ClaimTaskAttempt(t *Task, scheduled bool) (bool, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET single_attempt = ?, enabled = 0
+WHERE id = ? AND system = '' AND origin = '' AND root = 0 AND single_attempt = ''
+  AND schedule = ? AND after_id = ? AND title = ? AND prompt = ? AND chat_id = ? AND script_id = ?
+  AND (? = 0 OR enabled = 1)
+  AND COALESCE((SELECT executor FROM source_routes
+      WHERE kind = 'task' AND resource = CAST(tasks.id AS TEXT)), 'auto')
+      IN ('auto', 'local', CASE WHEN ? THEN NULL ELSE 'server' END)`,
+		TaskAttemptStarted, t.ID, t.Schedule, t.AfterID, t.Title, t.Prompt, t.ChatID, t.ScriptID,
+		boolInt(scheduled), s.sourceDesk.Load())
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if n == 1 {
+		s.touch(ScreenTasks)
+	}
+	return n == 1, err
+}
+
 func (s *Store) SetTaskEnabled(id int64, enabled bool) error {
-	_, err := s.db.Exec(`UPDATE tasks SET enabled = ? WHERE id = ?`, boolInt(enabled), id)
+	_, err := s.db.Exec(`UPDATE tasks SET enabled = ? WHERE id = ? AND (? = 0 OR single_attempt = '')`, boolInt(enabled), id, boolInt(enabled))
 	if err == nil {
 		s.touch(ScreenTasks)
 	}
@@ -579,19 +685,32 @@ func (s *Store) TasksByScript(scriptID int64) ([]*Task, error) {
 }
 
 func (s *Store) DeleteTask(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM tasks WHERE id = ?`, id)
-	if err == nil {
-		s.touch(ScreenTasks)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
 	}
-	return err
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM tasks WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM source_routes WHERE kind = 'task' AND resource = ?`,
+		strconv.FormatInt(id, 10)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.touch(ScreenTasks)
+	return nil
 }
 
 func (s *Store) TaskRan(id int64, result string) error {
 	if r := []rune(result); len(r) > 4000 {
 		result = string(r[:4000]) // по рунам: кириллица иначе режется вдвое раньше
 	}
-	_, err := s.db.Exec(`UPDATE tasks SET last_run = ?, last_result = ? WHERE id = ?`,
-		fmtTime(time.Now()), result, id)
+	_, err := s.db.Exec(`UPDATE tasks SET last_run = ?, last_result = ?,
+single_attempt = CASE WHEN single_attempt = ? THEN ? ELSE single_attempt END WHERE id = ?`,
+		fmtTime(time.Now()), result, TaskAttemptStarted, TaskAttemptFinished, id)
 	if err == nil {
 		s.touch(ScreenTasks)
 	}

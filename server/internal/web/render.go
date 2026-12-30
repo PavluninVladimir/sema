@@ -23,6 +23,8 @@ import (
 // пакета `api` (иначе вышло бы кольцо), поэтому договор описан здесь, а
 // api складывает документ в эти же поля.
 type Screen struct {
+	Day        *DayView
+	WikiData   string
 	Title      string
 	Subheading string
 	Status     *Pill    // состояние капсулой у заголовка

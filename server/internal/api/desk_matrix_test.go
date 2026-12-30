@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -26,7 +27,7 @@ func TestDeskAndPWAScreens(t *testing.T) {
 		"calendar:week", "agenda", "inbox", personalScreen, wikiScreen, fmt.Sprintf("chat:%d", seed.chat),
 		"memory", "memory:graph", seed.memoryNodes[0], "files", modelsScreen, "settings:agents", "health", notifyScreen,
 		seed.messageScreens[1], "mail-client:new", deskFoldersPage, "mail-client:drafts",
-		"calendar:month", "calendar:year", "calendar:new", "calendar:event~demo-meeting-1", "tasks:personal~new",
+		"calendar:month", "calendar:year", "calendar:new", "calendar:event~demo-meeting-1", "tasks:personal~new", "tasks:personal~new@" + seed.project,
 		"tasks:personal~wiki:view:demo-wiki", "tasks:personal~wiki:edit:demo-wiki", "memory~areas",
 		"settings:models~list", "settings:models~providers", "settings:agents~gateway", "settings:access",
 		"settings:system~monitor", "scripts", "modules", "skills", "queue", "settings", "setup",
@@ -67,6 +68,12 @@ func TestDeskAndPWAScreens(t *testing.T) {
 			}
 			if desk.Heading == "" || desk.Heading != pwa.Heading || desk.Screen != pwa.Screen {
 				t.Fatalf("адрес и заголовок: %q %q / %q %q", desk.Screen, desk.Heading, pwa.Screen, pwa.Heading)
+			}
+			if base, project, _ := strings.Cut(id, "@"); base == personalScreen+"~new" {
+				want := personalScreen + wikiScope(project)
+				if desk.ActivePanel != want || pwa.ActivePanel != want || len(desk.Panel) == 0 || !reflect.DeepEqual(desk.Panel, pwa.Panel) {
+					t.Errorf("навигация новой задачи: ожидается %q, Desk %q (%d пунктов), PWA %q (%d пунктов)", want, desk.ActivePanel, len(desk.Panel), pwa.ActivePanel, len(pwa.Panel))
+				}
 			}
 			if desk.ActiveTab != pwa.ActiveTab || desk.ActiveSubtab != pwa.ActiveSubtab || desk.ActivePanel != pwa.ActivePanel ||
 				!slices.Equal(desk.Tabs, pwa.Tabs) || !slices.Equal(desk.Filters, pwa.Filters) ||
@@ -124,7 +131,7 @@ func deskControls(t *testing.T, screen string, d *Document) map[string]bool {
 				switch {
 				case screen == "calendar:new" && action == "calendar_save",
 					screen == "mail-client:new" && (action == "mail_draft_save" || action == "mail_draft_send"),
-					screen == "tasks:personal~new" && action == "personal_save":
+					(screen == "tasks:personal~new" || strings.HasPrefix(screen, "tasks:personal~new@")) && action == "personal_save":
 					target = unusedDraftID.ReplaceAllString(target, "new$1")
 				case screen == deskFoldersPage && action == "desk_refresh_folders":
 					action = "refresh"

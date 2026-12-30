@@ -90,6 +90,9 @@ type freshInvite struct {
 
 func (s *Server) buildAgents(doc *Document, screen, filter string, limit int) error {
 	a := parseAgentsAddr(screen)
+	if screen == syncScreen {
+		return s.buildPersonalChannels(doc)
+	}
 	if screen == exchangeScreen {
 		return s.buildExchange(doc)
 	}
@@ -455,6 +458,7 @@ func (s *Server) buildAgentsSection(doc *Document, tab string) error {
 	}) {
 		tier = ""
 	}
+	add(Component{Type: "row", Title: "Синхронизация пространства", Caption: "Проекты, задачи и Вики через агента", Actions: []Action{{Action: "$goto", Target: syncScreen, Label: "Подключить через агента"}}})
 	add(Component{Type: "row", Tier: tier, Title: "Обмен через агента", Caption: "Другие Сёмы и заметки разработки", Actions: []Action{{Action: "$goto", Target: exchangeScreen, Label: "Открыть"}}})
 
 	// когда говорить о пропаже — тоже «Тонкая настройка»: шлюз
@@ -525,16 +529,19 @@ func (s *Server) agentsGateway(add func(Component), links map[string]string) {
 	}
 	add(Component{Type: "section", ID: "gateway-state", Title: "Вход из интернета", Children: rows})
 
+	fields := []Field{
+		s.settingField("agents.gateway", "gateway", "Публичный адрес шлюза",
+			"Например sema.example.org:8767 — один порт на всё: и управляющий провод, и каждый поток браузера. "+
+				"Один нарочно: дома наружу открывается ровно одно направление, диапазон открывать не придётся. "+
+				"Пусто — шлюза нет, и Сёма работает как прежде", ""),
+		s.settingField("agents.gateway_upstream", "upstream", "Куда он вносит запросы внутри Сёмы",
+			"Пусто — свой же порт по петле ("+s.eng.GatewayUpstream()+"); этот адрес наружу не ходит никогда", ""),
+	}
+	if has {
+		fields = append(fields, s.settingField("agents.gateway_host", "gateway_host", "Хост для входа", "Например sema.example.org без порта. На этом адресе нужен отдельный passkey. Локальный ключ сохранится.", ""))
+	}
 	add(Component{Type: "form", ID: "gateway-addr", Title: "Куда звонить шлюзу", Tier: tierRare, Style: formRows,
-		Fields: []Field{
-			s.settingField("agents.gateway", "gateway", "Публичный адрес шлюза",
-				"Например sema.example.org:8767 — один порт на всё: и управляющий провод, и каждый поток браузера. "+
-					"Один нарочно: дома наружу открывается ровно одно направление, диапазон открывать не придётся. "+
-					"Пусто — шлюза нет, и Сёма работает как прежде", ""),
-			s.settingField("agents.gateway_upstream", "upstream", "Куда он вносит запросы внутри Сёмы",
-				"Пусто — свой же порт по петле ("+s.eng.GatewayUpstream()+"); этот адрес наружу не ходит никогда", ""),
-		},
-		Submit: &Action{Action: "set_gateway", Label: "Сохранить"}})
+		Fields: fields, Submit: &Action{Action: "set_gateway", Label: "Сохранить"}})
 	add(Component{Type: "section", ID: "gateway-how", Title: "Как это устроено", Collapsed: true, Children: []Component{{Type: "text", Style: "secondary",
 		Text: "Адрес шлюза не секрет: подставят чужой — рукопожатие не сойдётся по сертификату, и разговора не будет. " +
 			"Отсев запросов на краю делает сам шлюз: он знает список путей Сёмы, и всё прочее до него не доходит вовсе."}}})

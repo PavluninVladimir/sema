@@ -313,14 +313,45 @@ func (s *Store) CountFilesWithoutLocation() (left, total int) {
 // MergeFileInto — файл с тем же содержимым уже есть: источники и векторы
 // дубля переходят к оригиналу, дубль удаляется.
 func (s *Store) MergeFileInto(dupID, keepID int64) error {
-	if _, err := s.db.Exec(`UPDATE file_sources SET file_id = ? WHERE file_id = ?`, keepID, dupID); err != nil {
+	if dupID == keepID {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
 		return err
 	}
-	// один и тот же источник у слитого файла — одна строка
-	_, _ = s.db.Exec(`DELETE FROM file_sources WHERE file_id = ? AND id NOT IN (SELECT MIN(id) FROM file_sources WHERE file_id = ? GROUP BY kind, ref)`, keepID, keepID)
-	_, _ = s.db.Exec(`DELETE FROM att_embeddings WHERE attachment_id = ?`, dupID)
-	_, err := s.db.Exec(`DELETE FROM attachments WHERE id = ?`, dupID)
-	return err
+	defer tx.Rollback()
+	var exists bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM attachments WHERE id=?)", keepID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return fmt.Errorf("не найден файл %d для слияния", keepID)
+	}
+	// У старых вложений письмо могло храниться только в attachments.
+	if _, err := tx.Exec(`INSERT INTO file_sources(file_id,kind,ref,account,added)
+ SELECT ?, 'mail',CAST(a.message_id AS TEXT),m.account,? FROM attachments a
+ JOIN messages m ON m.id=a.message_id WHERE a.id=? AND a.message_id>0
+ AND NOT EXISTS(SELECT 1 FROM file_sources fs WHERE fs.file_id=a.id AND fs.kind='mail' AND fs.ref=CAST(a.message_id AS TEXT))`, keepID, time.Now().Format(time.RFC3339), dupID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO project_files(project,file_id) SELECT project,? FROM project_files WHERE file_id=?`, keepID, dupID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE file_sources SET file_id = ? WHERE file_id = ?`, keepID, dupID); err != nil {
+		return err
+	}
+	// Один и тот же источник у слитого файла — одна строка.
+	if _, err := tx.Exec(`DELETE FROM file_sources WHERE file_id = ? AND id NOT IN (SELECT MIN(id) FROM file_sources WHERE file_id = ? GROUP BY kind, ref)`, keepID, keepID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM att_embeddings WHERE attachment_id = ?`, dupID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM attachments WHERE id = ?`, dupID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // FileStats — сколько файлов, байт и источников какого вида.

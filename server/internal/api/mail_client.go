@@ -36,6 +36,10 @@ func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 	doc.ToolbarActions = []Action{mailClientLink("new", "Написать")}
 	doc.ToolbarActions[0].Style = "primary"
 	switch part {
+	case "project":
+		return s.mailProjectPage(doc, tail)
+	case "unlinked":
+		return s.unlinkedMail(doc, tail, limit)
 	case "folders", "folder", "letter":
 		doc.ActiveTab = mailClientScreen + "folders"
 		return s.buildClientFolders(doc, part, tail, limit)
@@ -254,6 +258,11 @@ func addMailDraftPreview(doc *Document, draft store.MailDraft) {
 
 func (s *Server) clientMailActions(req actionRequest) (string, error) {
 	switch req.Action {
+	case "desk_mail_link", "desk_mail_unlink":
+		if !req.pwa {
+			return "", errUnhandled
+		}
+		return s.mailProjectAction(req)
 	case "desk_mail_signature":
 		if !req.pwa {
 			return "", errUnhandled

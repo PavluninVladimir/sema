@@ -36,6 +36,9 @@ func (s *Server) buildSettingsBody(doc *Document, screenName, filter, search str
 		// «settings:notify~rules», «settings:notify@new»: вкладка раздела или «Добавить канал»
 		doc.ActiveTab = notifySettingsScreen
 		err = s.buildNotifySettings(doc, screenName)
+	case screenName == devicesScreen:
+		doc.ActiveTab = devicesScreen
+		err = s.buildDevices(doc)
 	case screenName == agentCAScreen:
 		doc.ActiveTab = agentCAScreen
 		doc.Heading = sectionTitle[agentCAScreen]

@@ -52,6 +52,30 @@ func (s *Server) meetingData(scope deskSourceKey, start, end time.Time) deskResu
 		if current == nil || deskMailboxKey(key.name, current) != scope {
 			return nil, "Подключение изменилось."
 		}
+		seen := make(map[string]int)
+		unique := make([]calendar.Event, 0, len(events))
+		for _, event := range events {
+			if i, ok := seen[event.ID]; ok && event.ID != "" {
+				unique[i] = event
+				continue
+			}
+			seen[event.ID] = len(unique)
+			unique = append(unique, event)
+		}
+		events = unique
+		// Не применяем результат запроса, начатого до локального переноса.
+		s.calendarMu.Lock()
+		prior := cache.get(key, nil)
+		if !prior.invalidated {
+			err = s.eng.Store().SyncExchangeMeetings(key.name, prior.items, events)
+		}
+		s.calendarMu.Unlock()
+		if prior.invalidated {
+			return nil, ""
+		}
+		if err != nil {
+			return nil, "Не удалось обновить связи календаря и задач."
+		}
 		active := make([]calendar.Event, 0, len(events))
 		for _, event := range events {
 			if event.InviteStatus != "Cancelled" {
@@ -64,6 +88,7 @@ func (s *Server) meetingData(scope deskSourceKey, start, end time.Time) deskResu
 		if err := s.eng.Store().SaveMeetingSnapshot(key.name, identity, start, end, time.Now(), events); err != nil {
 			log.Print("Не удалось сохранить снимок календаря")
 		}
+		s.warmMeetingContent(scope, active)
 		return events, ""
 	})
 }

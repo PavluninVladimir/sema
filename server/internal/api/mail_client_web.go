@@ -95,7 +95,13 @@ func (s *Server) handleIncomingClientFile(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var f *mail.Attachment
-	if token := r.URL.Query().Get("part"); token != "" {
+	token := r.URL.Query().Get("part")
+	if s.auth.Identify(r).Kind == "desk" {
+		f = s.localAttachment(ref, index, token)
+	}
+	if f != nil {
+		w.Header().Set("Cache-Control", "no-store")
+	} else if token != "" {
 		f, err = s.deskExchangeAttachment(ref, index, token)
 	} else {
 		f, err = s.eng.ClientFolderAttachment(ref, index)

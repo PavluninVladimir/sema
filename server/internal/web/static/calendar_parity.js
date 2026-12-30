@@ -1066,6 +1066,8 @@
       const d = this.dialog(row.title || 'Встреча');
       const open = row.actions?.[0];
       if (open) d.append(this.action(open,'Открыть'));
+      const project = row.props?.find(p => p.label === 'Проект');
+      if (project && open) d.append(link('Проект и задачи · '+project.value,'calendar:links~'+id(open)));
       if (row.level && range(row.text)) d.append(button('Перенести…', () => { d.close(); this.move(row,day); }));
       if (row.style === 'invitation') {
         d.append(button('Занятость участников…', () => { d.close(); this.availability(row,day); }));
@@ -1167,7 +1169,7 @@
       this.timeForm(d,day,initial,initial+(span[1]-span[0]),row.level === 'series',row.meta === 'notify' ?
         'Участники получат уведомление о переносе.' : '', params => this.mutate({
           action:'desk_calendar_move',target:id(row.actions?.[0]),
-        },{...params,version:row.id,notify:String(row.meta === 'notify'),confirmed:'true'}));
+        },{...params,version:row.id,notify:String(row.meta === 'notify'),confirmed:'true'}),row.fields);
     }
     reply(row,day,answer,propose=false) {
       const d = this.dialog(propose ? 'Предложить новое время' : titles.get(answer));
@@ -1193,7 +1195,7 @@
       if (series) scope.append(new Option('Вся серия','series'));
       return scope;
     }
-    timeForm(dialog,day,start,end,series,hint,save) {
+    timeForm(dialog,day,start,end,series,hint,save,deadlines) {
       const form = dom('form','cp-form');
       const inputs = ['Начало','Окончание'].map((name,i) => {
         const label = dom('label','',name);
@@ -1205,6 +1207,25 @@
         form.append(label);
         return input;
       });
+      const date = dom('input');
+      date.type = 'date';
+      date.value = day;
+      date.required = true;
+      const taskChoices = [];
+      if (deadlines) {
+        const dateLabel = dom('label','','Дата встречи');
+        dateLabel.append(date);
+        form.prepend(dateLabel);
+        for (const field of deadlines.filter(f => f.name.startsWith('shift_'))) {
+          const label = dom('label','',field.label);
+          const input = dom('input');
+          input.type = 'checkbox';
+          input.checked = true;
+          label.append(input);
+          form.append(label);
+          taskChoices.push([field.name,input]);
+        }
+      }
       if (hint) form.append(dom('p','cp-muted',hint));
       const scope = this.scope(series);
       if (series) form.append(scope);
@@ -1213,7 +1234,7 @@
       form.append(button('Отмена', () => dialog.close()),submit);
       form.addEventListener('submit', async e => {
         e.preventDefault();
-        if (await save({start:day+'T'+inputs[0].value,end:day+'T'+inputs[1].value,scope:scope.value})) {
+        if (await save({start:date.value+'T'+inputs[0].value,end:date.value+'T'+inputs[1].value,scope:scope.value,...Object.fromEntries(taskChoices.map(([key,input])=>[key,String(input.checked)]))})) {
           dialog.close();
           if (this.doc) this.update(true);
         }

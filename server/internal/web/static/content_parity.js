@@ -1181,3 +1181,596 @@
   });
   observer.observe(document.body, {childList: true, subtree: true});
 })();
+
+// Вики. Данные живут ровно столько, сколько открыт экран владельца.
+(() => {
+  const root = 'tasks:personal~wiki';
+  const node = (tag, cls, label) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (label) el.textContent = label;
+    return el;
+  };
+  function button(label, fn, hint = label) {
+    const el = node('button', 'wk-button', label);
+    el.type = 'button';
+    el.title = hint;
+    el.setAttribute('aria-label', hint);
+    el.addEventListener('click', fn);
+    return el;
+  }
+  let active;
+  window.addEventListener('beforeunload', e => {
+    if (active?.pending()) { e.preventDefault(); e.returnValue = ''; }
+  });
+  document.addEventListener('htmx:before:request', e => {
+    const ctx = e.detail?.ctx;
+    if (!active || !ctx) return;
+    if (ctx.target?.id === 'feed' && active.editing) { e.preventDefault(); return; }
+    if (ctx.target?.id !== 'window' || !active.pending()) return;
+    e.preventDefault();
+    const source = ctx.source || e.target;
+    active.flush().then(ok => { if (ok && source?.isConnected) source.click(); });
+  }, true);
+  let mountedScreen, sectionTarget, diagramTarget;
+  function mount() {
+    const screen = document.querySelector('#screen[data-wiki]');
+    if (mountedScreen === screen) return;
+    mountedScreen = screen;
+    active?.editor?.destroy();
+    active = null;
+    if (!screen) return;
+    const data = JSON.parse(screen.dataset.wiki);
+    const p = data.Current, pages = data.Pages || [];
+    const panel = document.querySelector('#panel');
+    const projects = new Map([['', 'Общая база']]);
+    const byId = new Map(pages.map(item => [item.ID, item]));
+    const editing = !!p.ID && !screen.dataset.screen.startsWith(root + ':view:');
+    const go = async route => {
+      if (!screen.isConnected || (active && !await active.flush())) return;
+      htmx.ajax('GET', '/ui?' + new URLSearchParams({screen: route}), {source: screen.querySelector('.wk-button') || panel.querySelector('.wk-button'), target:'#window', swap:'innerHTML'});
+    };
+    const open = (item,section) => {
+      sectionTarget=section?{id:item.ID,section}:null;
+      return go(root + ':view:' + item.ID);
+    };
+    const nav = item => {
+      const el = button(item.Title, () => open(item));
+      if (item.ID === p.ID) el.setAttribute('aria-current', 'page');
+      return el;
+    };
+    const gallery=root+':diagrams';
+    const wiki=window.SemaWiki;
+    if(screen.dataset.screen.split('@')[0]===gallery){
+      diagramTarget=null;
+      const column=screen.querySelector('#feed .column')||screen.querySelector('#feed');
+      const list=node('div','wk-gallery'),tools=node('div','wk-tools'),rows=node('div');
+      const search=node('input','search');
+      search.type='search';
+      search.placeholder='Найти по названию или формату';
+      search.setAttribute('aria-label',search.placeholder);
+      tools.append(button('← Вики',()=>go(root)));
+      for(const kind of ['bpmn','excalidraw','swagger','drawio']){
+        tools.append(button('+ '+wiki.formats.get(kind),()=>{
+          diagramTarget={create:kind};
+          go(root+':new'+(data.Project?'@'+data.Project:''));
+        }));
+      }
+      for(const it of panel?.querySelectorAll('.item[hx-get]')||[]){
+        const route=new URL(it.getAttribute('hx-get'),location.href).searchParams.get('screen');
+        if(route?.startsWith(gallery+'@'))projects.set(route.slice(gallery.length+1),it.querySelector('.title').textContent);
+      }
+      const entries=(data.Diagrams||[]).filter(entry=>wiki.formats.has(wiki.language(entry.Language)));
+      const counts=new Map();
+      for(const entry of entries){
+        entry.block=(counts.get(entry.PageID)||0)+1;
+        counts.set(entry.PageID,entry.block);
+      }
+      function paint(){
+        rows.replaceChildren();
+        const q=search.value.trim().toLowerCase();
+        for(const entry of entries){
+          const format=wiki.formats.get(wiki.language(entry.Language));
+          const block=counts.get(entry.PageID)>1?'Блок '+entry.block:'';
+          const project=projects.get(entry.Project)||entry.Project;
+          if(!format||![entry.Title,entry.Name,format,project,block].join(' ').toLowerCase().includes(q))continue;
+          const row=node('div','wk-diagram-row');
+          const edit=button(entry.Name||entry.Title,()=>{
+            diagramTarget={id:entry.PageID,version:entry.Version,offset:entry.Offset};
+            go(root+':edit:'+entry.PageID);
+          },['Открыть схему',entry.Name||entry.Title,block].filter(Boolean).join(' · '));
+          edit.append(node('small','',[project,entry.Name&&entry.Title,block].filter(Boolean).join(' · ')));
+          row.append(node('span','',format),edit,button('Документ',()=>open({ID:entry.PageID})));
+          rows.append(row);
+        }
+        if(!rows.childElementCount)rows.append(node('p','',q?'Схемы не найдены':'Здесь появятся схемы из документов Вики.'));
+      }
+      search.oninput=paint;
+      paint();
+      list.append(tools,search,rows);
+      column.replaceChildren(list);
+      return;
+    }
+    const diagramsButton=()=>button('Схемы',()=>go(gallery+(data.Project?'@'+data.Project:'')));
+    let draw = () => {}, showTag = () => {};
+    if (panel) {
+      for (const it of panel.querySelectorAll('.item[hx-get]')) {
+        const route = new URL(it.getAttribute('hx-get'), location.href).searchParams.get('screen');
+        if (route?.startsWith(root + '@')) {
+          projects.set(route.slice(root.length + 1), it.querySelector('.title').textContent);
+          it.closest('.panel-row').hidden = true;
+        }
+      }
+      const box = node('div', 'wk-side'), tree = node('div', 'wk-tree');
+      const search = node('input', 'search');
+      search.type = 'search';
+      search.placeholder = 'Страница, тег, свойство, дата';
+      search.setAttribute('aria-label', search.placeholder);
+      const add = button('+ Страница', () => go(root + ':new' + (p.Project ? '@' + p.Project : '')));
+      panel.querySelector('.panel-header')?.append(add);
+      panel.querySelectorAll('.group').forEach(el => { el.hidden = true; });
+      const allPages = button('Все страницы', () => go(root));
+      if (screen.dataset.screen === root) allPages.setAttribute('aria-current','page');
+      box.append(search, allPages, diagramsButton(), button('Память', () => go('memory')), tree);
+      panel.querySelector('.panel-header')?.after(box);
+      panel.querySelectorAll('.item[hx-get]').forEach(el => {
+        if ([root, 'memory', 'tasks:personal~project'].includes(new URL(el.getAttribute('hx-get'),location.href).searchParams.get('screen'))) el.closest('.panel-row').hidden = true;
+      });
+      const closed = new Set();
+      draw = () => {
+        tree.replaceChildren();
+        const q = search.value.trim().toLowerCase();
+        const sorted = [...byId.values()].sort((a,b) => a.Title.localeCompare(b.Title, 'ru'));
+        if (q) {
+          for (const x of sorted) if (q.startsWith("#") ? x.Properties?.tags?.some(t=>t.toLowerCase()===q.slice(1)||t.toLowerCase().startsWith(q.slice(1)+"/")) : [x.Title,...Object.entries(x.Properties || {}).flatMap(([k,vs]) => vs.map(v => k+' '+(k==='tags'?'#':'')+v)),...[x.Created,x.Updated].filter(Boolean).map(t=>new Date(t*1000).toLocaleDateString('ru-RU'))].join(' ').toLowerCase().includes(q)) tree.append(nav(x));
+          if (!tree.childElementCount) tree.append(node('p', '', 'Страниц не найдено'));
+          return;
+        }
+        const fav = sorted.filter(x => x.Favorite);
+        if (fav.length) tree.append(node('small', '', 'Избранное'), ...fav.map(nav));
+        const projectHeader = node('div', 'wk-projects');
+        projectHeader.append(node('small', '', 'Проекты'), button('+', () => go('tasks:personal~project'), 'Новый проект'));
+        tree.append(projectHeader);
+        const children = new Map();
+        for (const x of sorted) {
+          const key = x.Parent || '@' + x.Project;
+          if (!children.has(key)) children.set(key, []);
+          children.get(key).push(x);
+        }
+        function branch(parent, id, label) {
+          if (!children.has(id)) { parent.append(label); return; }
+          const folder = node('details'), summary = node('summary');
+          folder.open = !closed.has(id);
+          folder.ontoggle = () => folder.open ? closed.delete(id) : closed.add(id);
+          summary.append(label);
+          folder.append(summary);
+          parent.append(folder);
+          for (const x of children.get(id)) branch(folder, x.ID, nav(x));
+        }
+        for (const [id,name] of projects) branch(tree, '@' + id, button(name, () => go(root + (id ? '@' + id : ''))));
+      };
+      showTag = tag => {
+        if(screen.classList.contains('wk-expanded'))expand.click();
+        search.value='#'+tag;
+        draw();
+        setTimeout(()=>{
+          if(!search.isConnected)return;
+          if(!search.getClientRects().length)window.sema.panel('panel',true);
+          search.focus();
+        });
+      };
+      search.oninput = draw;
+      draw();
+    }
+    if (!p.ID) {
+      wiki.propertyBatch(screen,data,projects,()=>go(screen.dataset.screen));
+      return;
+    }
+    const column = screen.querySelector('#feed .column');
+    if (!column) return;
+    const header = screen.querySelector('.header');
+    screen.classList.add('wk-page');
+    const bar = node('div','wk-bar'), page = node('article','wk-paper');
+    const footer = node('div','wk-foot'), status = node('span'), words = node('span');
+    status.setAttribute('role','status');
+    const count = () => { words.textContent = 'Слов  ' + window.SemaWiki.wordCount(p.Body); };
+    let dirty = false, saving, timer;
+    let recovery, draft;
+    try { draft=window.SemaWiki.recover(sessionStorage,screen.dataset.screen,p,pages); }
+    catch { /* Хранилище вкладки недоступно. */ }
+    function writeDraft(keep) {
+      try { window.SemaWiki.remember(sessionStorage,screen.dataset.screen,p,keep); }
+      catch { /* В приватном режиме сохраняем изменения в памяти вкладки. */ }
+    }
+    function changed() {
+      if (draft) return;
+      dirty = true;
+      writeDraft(true);
+      status.textContent = 'Есть изменения';
+      retry.hidden = discard.hidden = true;
+      count();
+      clearTimeout(timer);
+      timer = setTimeout(flush, 850);
+    }
+    async function save() {
+      while (dirty) {
+        if (!p.Title.trim()) {
+          if (!p.Version && !p.Body.trim()) { dirty = false; status.textContent = 'Автосохранение'; return true; }
+        }
+        dirty = false;
+        status.textContent = 'Сохраняю…';
+        const snapshot = {...p, Title:p.Title.trim() || 'Без названия'};
+        const response = await fetch('/do', {
+          method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
+          headers:{'HX-Request':'true','X-Sema-Save':'1'},
+          body:new URLSearchParams({action:'desk_wiki_save',target:p.ID + '~' + p.Version,
+            screen:editing ? screen.dataset.screen : root + ':edit:' + p.ID, title:snapshot.Title, body:p.Body,
+            parent:p.Parent, favorite:p.Favorite, project:p.Project})
+        });
+        if (!response.ok) throw Error('Не удалось сохранить страницу');
+        const result = await response.json();
+        if (!result.ок) throw Error(result.ошибка || 'Ошибка сохранения');
+        Object.assign(p,{Version:result.Version??p.Version+1,Created:result.Created,Updated:result.Updated,Properties:result.Properties});
+        writeDraft(dirty);
+        if(active?.screen===screen && !dirty && !page.querySelector('.wk-properties:focus-within')) active.editor?.refresh();
+        byId.set(p.ID, {...snapshot, Properties:p.Properties, Created:p.Created, Updated:p.Updated, Version:p.Version});
+        pages.splice(0,pages.length,...byId.values());
+        draw();
+        status.textContent = p.Title.trim() ? '✓ Сохранено' : '✓ Сохранено как «Без названия»';
+      }
+      return true;
+    }
+    function flush() {
+      clearTimeout(timer);
+      if (!saving) saving = save().catch(err => {
+        dirty = true;
+        status.textContent = err.message;
+        retry.hidden = discard.hidden = false;
+        return false;
+      }).finally(() => { saving = null; });
+      return saving;
+    }
+    active = {screen,editing,flush,pending:() => dirty || !!saving};
+    const retry = button('Повторить', flush);
+    const discard = button('Отменить правки', () => {
+      if (!confirm('Удалить несохранённые правки?')) return;
+      clearTimeout(timer);
+      dirty = false;
+      writeDraft(false);
+      go(p.Version ? root + ':view:' + p.ID : root);
+    });
+    discard.hidden = retry.hidden = true;
+    footer.append(status,retry,discard,words);
+    status.textContent = editing ? (p.Version ? '✓ Сохранено' : 'Автосохранение') : 'Версия ' + p.Version;
+    count();
+    const project = node('select'), parent = node('select');
+    project.setAttribute('aria-label','Проект');
+    parent.setAttribute('aria-label','Родитель');
+    for (const [id,name] of projects) project.add(new Option(name,id));
+    project.value = p.Project;
+    function parents() {
+      parent.replaceChildren(new Option('Без родителя',''));
+      for (const x of pages) {
+        if (x.Project !== p.Project) continue;
+        let cur = x;
+        while (cur && cur.ID !== p.ID) cur = byId.get(cur.Parent);
+        if (!cur) parent.add(new Option(x.Title,x.ID));
+      }
+      parent.value = p.Parent;
+    }
+    parents();
+    project.onchange = () => { p.Project = project.value; p.Parent = ''; parents(); changed(); };
+    parent.onchange = () => { p.Parent = parent.value; changed(); };
+    const star = button(p.Favorite ? '★' : '☆', () => {
+      p.Favorite = !p.Favorite;
+      star.textContent = p.Favorite ? '★' : '☆';
+      star.setAttribute('aria-pressed',String(p.Favorite));
+      changed();
+    },'Избранное');
+    star.setAttribute('aria-pressed',String(p.Favorite));
+    const expand = button('⛶', () => {
+      const full = screen.classList.toggle('wk-expanded');
+      expand.textContent = full ? '↙' : '⛶';
+      expand.title = full ? 'Вернуть панели' : 'На весь экран';
+      expand.setAttribute('aria-label',expand.title);
+    }, 'На весь экран');
+    const download = button('↓ .md', () => {
+      const file = new Blob([p.Body || ''], {type:'text/markdown;charset=utf-8'});
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      const name = p.Title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().replace(/\.md$/i,'');
+      link.download = (Array.from(name).slice(0,60).join('') || 'Документ') + '.md';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    }, 'Скачать Markdown');
+    bar.append(project,node('span','','/'),parent,diagramsButton(),download,expand,star);
+    if (editing) {
+      const title=node('input','wk-title');
+      title.value=p.Title;
+      title.placeholder='Название страницы';
+      title.setAttribute('aria-label','Название');
+      title.oninput=()=>{p.Title=title.value;changed();};
+      column.replaceChildren(page);
+      const jumpToDiagram=diagramTarget;
+      diagramTarget=null;
+      const processes=data.Processes||[], trail=jumpToDiagram?.history||[];
+      const lookup=key=>{
+        const hits=processes.filter(v=>wiki.processKey(v)===key);
+        return hits.length===1?hits[0]:null;
+      };
+      async function jump(key,own){
+        const target=wiki.processJump(processes,trail,key,own);
+        if(!target){status.textContent='Не удалось однозначно определить процесс';return;}
+        if(!await flush()||!screen.isConnected)return;
+        diagramTarget=target;
+        go(root+':edit:'+target.id);
+      }
+      active.editor=wiki.mount({page,bar,p,pages,title,changed,open,screen,showTag,processes,jump,back:trail.at(-1)});
+      const editor=active.editor;
+      if(!draft&&jumpToDiagram)queueMicrotask(()=>{
+        if(!screen.isConnected)return;
+        if(jumpToDiagram.create&&!p.Version)return editor.insertDiagram(jumpToDiagram.create);
+        if(jumpToDiagram.id!==p.ID)return;
+        const process=lookup(jumpToDiagram.processKey);
+        const item=process?wiki.atOffset(p.Body,process.Offset):jumpToDiagram.version===p.Version&&
+          (jumpToDiagram.item||wiki.atOffset(p.Body,jumpToDiagram.offset));
+        if(item)editor.editDiagram(item);
+        else status.textContent='Схема изменилась. Выберите её в документе.';
+      });
+      function unlock(){
+        draft=null;
+        recovery.remove();
+        page.inert=bar.inert=false;
+        status.textContent=p.Version?'✓ Сохранено':'Автосохранение';
+        (p.Title?editor:title).focus();
+      }
+      if(draft){
+          page.inert=bar.inert=true;
+          status.textContent='Выберите версию страницы';
+          const conflict=draft.Version!==p.Version;
+          recovery=node('div','wk-recovery');
+          {
+            const compare=node('details');
+            compare.append(node('summary','',conflict?'Сравнить версии '+draft.Version+' и '+p.Version:p.Version?'Сравнить с сохранённой страницей':'Просмотреть черновик'));
+            const pair=node('div','wk-comparison');
+            for(const item of (p.Version?[draft,p]:[draft])){
+              const part=node('section');
+              part.append(node('strong','',(item===draft?'Черновик · ':'Сервер · ')+item.Title),node('pre','',item.Body));
+              pair.append(part);
+            }
+            compare.append(pair);
+            recovery.append(compare);
+          }
+          recovery.append(button(conflict?'Применить черновик поверх текущей версии':'Восстановить черновик',()=>{
+            if(conflict&&!confirm('Заменить текущую версию страницы черновиком?'))return;
+            if(!p.Version)p.ID=draft.ID;
+            p.Title=title.value=draft.Title;
+            p.Project=project.value=draft.Project;
+            p.Parent=draft.Parent;
+            parents();
+            p.Favorite=!!draft.Favorite;
+            star.textContent=p.Favorite?'★':'☆';
+            star.setAttribute('aria-pressed',String(p.Favorite));
+            const body=draft.Body;
+            unlock();
+            editor.restore(body);
+            changed();
+          }),button('Удалить черновик',()=>{
+            if(!confirm('Удалить локальный черновик?'))return;
+            try { window.SemaWiki.remember(sessionStorage,screen.dataset.screen,draft,false); }
+            catch { status.textContent='Не удалось удалить черновик'; return; }
+            unlock();
+          }));
+          column.prepend(recovery);
+          recovery.querySelector('summary,button').focus();
+      } else requestAnimationFrame(()=>{if(screen.isConnected)(p.Title?editor:title).focus();});
+    } else {
+      const markdown = column.querySelector('.wiki-body');
+      if(draft){
+        project.disabled=parent.disabled=star.disabled=true;
+        recovery=node('div','wk-recovery','Есть несохранённый черновик. ');
+        recovery.append(button('Сравнить и восстановить',()=>go(root+':edit:'+p.ID)));
+        page.append(recovery);
+      }
+      const props=node('details','wk-properties');
+      window.SemaWiki.read(props,p,showTag);
+      page.append(node('h1','wk-title',p.Title),props,markdown);
+      const walker = document.createTreeWalker(markdown,NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('pre,code,a')) nodes.push(walker.currentNode);
+      for (const n of nodes) {
+        const parts = n.data.split(/(\[\[[^\]\n]+\]\])/g);
+        if (parts.length === 1) continue;
+        n.replaceWith(...parts.map((str,i) => {
+          if (i % 2 === 0) return str;
+          const matches = pages.filter(x => x.Project === p.Project && (x.Title === str.slice(2,-2).split(/[|#]/)[0] || x.Properties?.aliases?.includes(str.slice(2,-2).split(/[|#]/)[0])));
+          if(matches.length!==1)return str;
+          const [dest,label]=str.slice(2,-2).split('|');
+          return button(label||dest,()=>open(matches[0],dest.split('#')[1]));
+        }));
+      }
+      const checks = [...markdown.querySelectorAll('input[type=checkbox]')];
+      const marks = window.SemaWiki.taskPositions(p.Body);
+      if (!draft && checks.length === marks.length) checks.forEach((box,i) => {
+        box.disabled = false;
+        box.setAttribute('aria-label',box.parentElement.textContent.trim());
+        box.onchange = () => {
+          const pos = marks[i];
+          p.Body = p.Body.slice(0,pos) + (box.checked ? 'x' : ' ') + p.Body.slice(pos+1);
+          changed();
+        };
+      });
+      window.SemaWiki.readDiagrams(markdown, p.Body, item => {
+        diagramTarget={id:p.ID,version:p.Version,item};
+        go(root+':edit:'+p.ID);
+      });
+      if (data.Backlinks?.length) {
+        const refs = node('div','wk-refs');
+        refs.append(node('strong','','Обратные ссылки'));
+        for (const id of data.Backlinks) if (byId.has(id)) refs.append(nav(byId.get(id)));
+        page.append(refs);
+      }
+      const extras = node('details','wk-extras');
+      extras.append(node('summary','','Действия и связи'), ...column.children);
+      column.replaceChildren(page,extras);
+      if(sectionTarget?.id===p.ID){
+        const target=sectionTarget;sectionTarget=null;
+        requestAnimationFrame(()=>{
+          const h=[...markdown.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(x=>x.textContent.trim()===target.section);
+          if(h)h.scrollIntoView({block:'start'});
+          else status.textContent='Раздел «'+target.section+'» не найден';
+        });
+      }
+    }
+    header.querySelector('.heading').after(bar);
+    screen.querySelector('#feed').after(footer);
+  }
+  document.body.addEventListener('htmx:after:swap', mount);
+  mount();
+})();
+
+// Сводка дня. Часы обновляются без повторного запроса календарей.
+(() => {
+  function nowLine() {
+    const grid = document.querySelector('.day-hours');
+    if (!grid) return;
+    grid.querySelector('.day-now')?.remove();
+    if (!grid.dataset.now) return;
+    grid.dataset.mounted ??= String(Date.now());
+    const [h,m] = grid.dataset.now.split(':').map(Number);
+    const minutes = h*60 + m + Math.floor((Date.now() - Number(grid.dataset.mounted))/60000);
+    if (minutes >= 1440) return;
+    const pad = n => String(n).padStart(2, '0');
+    const hour = pad(Math.floor(minutes/60));
+    const row = grid.querySelector('[data-clock="' + hour + ':00"]');
+    if (!row) return;
+    const line = document.createElement('i');
+    line.className = 'day-now';
+    line.textContent = hour + ':' + pad(minutes%60);
+    line.style.top = (minutes%60/60*100) + '%';
+    grid.querySelectorAll('.near-now').forEach(el => el.classList.remove('near-now'));
+    if (minutes%60<16) row.classList.add('near-now');
+    if (minutes%60>44) row.nextElementSibling?.classList.add('near-now');
+    row.append(line);
+  }
+  document.addEventListener('click', e => {
+    const button = e.target.closest('.day-layout button');
+    if (!button) return;
+    if (button.matches('.day-change')) {
+      const dialog=button.closest('.day-event').querySelector('dialog');
+      const select=dialog.querySelector('select');
+      dialog.querySelector('form').reset();
+      select.replaceChildren(button.closest('.day-layout').querySelector('.day-projects').content.cloneNode(true));
+      select.value=select.dataset.project;
+      dialog.showModal();
+    }
+    if (button.hasAttribute('data-day-close')) button.closest('dialog').close();
+    if (button.hasAttribute('data-day-dismiss')) button.closest('.day-advice').remove();
+    if (button.hasAttribute('data-source')) {
+      const wasOn = button.getAttribute('aria-pressed') === 'true';
+      for (const other of button.parentElement.querySelectorAll('[data-source]')) {
+        other.setAttribute('aria-pressed',String(other !== button || !wasOn));
+      }
+    }
+    if (button.hasAttribute('data-day-sort')) {
+      const list = button.closest('.day-list').querySelector('.day-active');
+      const items = Array.from(list.querySelectorAll('.day-task'));
+      const byName = button.dataset.daySort !== 'name';
+      items.forEach((item,i) => { item.dataset.order ??= String(i); });
+      items.sort((a,b) => byName ? a.querySelector('a').textContent.localeCompare(b.querySelector('a').textContent,'ru') : Number(a.dataset.order)-Number(b.dataset.order));
+      list.append(...items);
+      button.textContent = byName ? '⇅ По названию' : '⇅ По времени';
+      button.dataset.daySort = byName ? 'name' : 'time';
+    }
+  });
+  document.addEventListener('input', e => {
+    if (!e.target.matches('.day-filter')) return;
+    const term = e.target.value.trim().toLocaleLowerCase('ru');
+    for (const row of document.querySelectorAll('#panel .panel-row, .day-task, .day-event')) {
+      row.hidden = !row.textContent.toLocaleLowerCase('ru').includes(term);
+    }
+  });
+  document.body.addEventListener('htmx:after:swap', nowLine);
+  setInterval(nowLine,30000);
+  nowLine();
+})();
+
+// Общий загрузчик принимает оригинал один раз. В проект передаём только ID.
+(() => {
+  const selector = '.library-link input[type="checkbox"]:is([name="message"],[name^="file."])';
+  document.addEventListener('change', event => {
+    const input = event.target;
+    if (input.matches('[data-library-upload]')) {
+      upload(input.closest('.library-upload'), input.files);
+    } else if (input.matches('[data-library-all],'+selector)) {
+      const form = input.closest('form');
+      const all = form.querySelector('[data-library-all]');
+      const rows = [...form.querySelectorAll(selector)];
+      if (input === all) rows.forEach(row => row.checked = all.checked);
+      all.checked = rows.every(row => row.checked);
+      all.indeterminate = !all.checked && rows.some(row => row.checked);
+    }
+  });
+  for (const kind of ['dragover','dragleave','drop']) {
+    document.addEventListener(kind,event => {
+      const card = event.target.closest('.library-upload');
+      if (!card || !event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      card.classList.toggle('drag-over',kind==='dragover');
+      if (kind==='drop') upload(card,event.dataTransfer.files);
+    },true);
+  }
+  async function upload(card,files) {
+    if (!card || !files.length || card.hasAttribute('aria-busy')) return;
+    const input = card.querySelector('[data-library-upload]');
+    const status = card.querySelector('.library-status');
+    const screen = card.closest('#screen').dataset.screen;
+    const file = files[0];
+    if (files.length!==1 || !/\.(docx|xlsx|pdf)$/i.test(file.name) || !file.size || file.size>32*1024*1024) {
+      status.textContent='Выберите один DOCX, XLSX или PDF до 32 МБ.';
+      input.value='';
+      return;
+    }
+    card.setAttribute('aria-busy','true');
+    input.disabled=true;
+    status.textContent='Загрузка…';
+    try {
+      const body=new FormData();
+      body.append('file',file);
+      body.append('origin',screen);
+      const response=await fetch('/api/files',{method:'POST',body});
+      if(!response.ok) throw new Error('Не удалось загрузить файл. Проверьте размер и настройки хранилища.');
+      const {id}=await response.json();
+      if(!Number.isSafeInteger(id)||id<1) throw new Error('Хранилище не вернуло номер файла.');
+      if(!card.isConnected || card.closest('#screen').dataset.screen!==screen) return;
+      status.textContent='Связываем с проектом…';
+      await htmx.ajax('POST','/do',{source:card,target:'#window',swap:'innerHTML',values:{action:'knowledge_project_file',target:String(id),screen}});
+    } catch (error) {
+      status.textContent=error.message || 'Проверьте файл в хранилище.';
+    } finally {
+      card.removeAttribute('aria-busy');
+      input.disabled=false;
+      input.value='';
+    }
+  }
+})();
+
+// Стили проектного пространства нужны только при открытии его экранов.
+(() => {
+  const script = document.currentScript;
+  const suffix = script ? new URL(script.src, location.href).search : '';
+  function workspaceStyles() {
+    if (document.getElementById('project-workspace-style')) return;
+    if (!document.querySelector('#screen[data-day-view],#screen[data-mail-workspace],#screen[data-personal-parity],#screen[data-screen^="mail-client:"],#screen[data-screen^="tasks:personal"],#panel.mail')) return;
+    const link = document.createElement('link');
+    link.id = 'project-workspace-style';
+    link.rel = 'stylesheet';
+    link.href = '/project_workspace.css' + suffix;
+    document.head.appendChild(link);
+  }
+  document.body.addEventListener('htmx:after:swap',workspaceStyles);
+  workspaceStyles();
+})();

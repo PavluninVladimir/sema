@@ -184,6 +184,9 @@ func (e *Engine) NotifyFeedFor(after int64, limit int) []NotifyCard {
 	list, _ := e.store.NotificationsSince(after, mac.MinLevel, limit)
 	var out []NotifyCard
 	for _, n := range list {
+		if !signalChannel(n, "mac") || e.signalDesktop && strings.HasPrefix(n.Key, "task-signal:") {
+			continue
+		}
 		if mac.Sources != "" && !hasString(strings.Split(strings.ReplaceAll(mac.Sources, " ", ""), ","), NotifySourceGroup(n)) {
 			continue
 		}

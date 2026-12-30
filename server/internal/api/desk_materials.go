@@ -217,7 +217,7 @@ func (s *Server) meetingMaterials(doc *Document, event calendar.Event) {
 		return
 	}
 	result := s.deskData.materials.get(key, func() ([]meetingMaterial, string) {
-		body, files, err := s.eng.DeskMeetingBody(event)
+		body, files, err := s.meetingContent(event)
 		if err != nil {
 			return nil, "Не удалось получить описание и файлы встречи из Exchange."
 		}
@@ -308,7 +308,13 @@ func (s *Server) meetingFile(id, token string) (string, []byte, bool) {
 		if f.Size > mail.MaxOutgoingBytes || meetingFileKey(key, event, f) != token {
 			continue
 		}
-		files, err := s.eng.DeskExchangeFiles(key.name, []string{f.ID}, mail.MaxOutgoingBytes)
+		if cfg := s.eng.DeskMailConfig(key.name); cfg != nil {
+			var b []byte
+			if !s.eng.Store().DeskObject(key.name, meetingObject(deskMailboxKey(key.name, cfg), event, f.ID), &b).IsZero() {
+				return f.Name, b, true
+			}
+		}
+		files, err := s.eng.DeskMeetingFiles(key.name, []string{f.ID}, mail.MaxOutgoingBytes)
 		data, found := files[f.ID]
 		return f.Name, data, err == nil && found
 	}

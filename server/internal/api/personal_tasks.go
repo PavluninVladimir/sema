@@ -35,7 +35,8 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		// Внутри адреса подтверждения ~ разделяет параметры выдачи.
 		part, returnView = address, ""
 	}
-	if returnView != "" && ((returnView != "working" && returnView != "done") ||
+	dayBack := (doc.deskLive || doc.pwaLive) && project == "" && todayReturn(screen) != "" && (strings.HasPrefix(part, "edit:") || strings.HasPrefix(part, "new:date:"))
+	if returnView != "" && !dayBack && ((returnView != "working" && returnView != "done") ||
 		(part != "new" && !strings.HasPrefix(part, "edit:"))) {
 		return errors.New("Откройте список дел заново.")
 	}
@@ -59,13 +60,22 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 	if project != "" {
 		suffix = "@" + project
 	}
+	if (doc.deskLive || doc.pwaLive) && project == "" && (part == "today" || strings.HasPrefix(part, "today:")) {
+		return s.todayPage(doc, part, projects)
+	}
+	newTask := part == "new" || strings.HasPrefix(part, "new:")
+	if doc.deskLive || doc.pwaLive && newTask {
+		// В форме создания задачи сохраняем проект и навигацию в обоих клиентах.
+		wikiNavigation(doc, projects, personalScreen, "Все задачи")
+		doc.ActivePanel = personalScreen + suffix
+	}
 	if part == "project" || part == "manage" {
 		return projectForm(doc, projects, project)
 	}
 	if strings.HasPrefix(part, "hub:") {
 		return s.knowledgePage(doc, strings.TrimPrefix(part, "hub:"), project, projects)
 	}
-	if strings.HasPrefix(part, "new:") || part == "new" || strings.HasPrefix(part, "edit:") {
+	if newTask || strings.HasPrefix(part, "edit:") {
 		task := store.PersonalTask{ID: rand.Text(), Project: project, Priority: 2}
 		doc.Heading = "Новая задача"
 		back := personalScreen
@@ -123,12 +133,27 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 			back = personalScreen + "~" + returnView
 		}
 		back += suffix
-		doc.Components = []Component{backCrumb(back, "К задачам", doc.Heading), {Type: "form", ID: "personal-task", Fields: []Field{
+		backLabel := "К задачам"
+		if dayBack {
+			backLabel = "К обзору дня"
+		}
+		if page, ok := strings.CutPrefix(part, "new:page:"); ok {
+			back, backLabel = wikiAddr(page), "К странице"
+		} else if strings.HasPrefix(part, "new:parent:") {
+			back, backLabel = taskAddr(task.Parent), "К родительской задаче"
+		}
+		doc.Components = []Component{backCrumb(back, backLabel, doc.Heading), {Type: "form", ID: "personal-task", Fields: []Field{
 			{Type: "text", Name: "title", Label: "Название", Value: task.Title},
 			{Type: "picker", Name: "project", Label: "Проект", Value: task.Project, Options: options, OptionLabels: labels},
 			{Type: "segments", Name: "status", Label: "Статус", Value: status, Options: []string{"todo", "working", "done"}, OptionLabels: []string{"К выполнению", "В работе", "Готово"}},
 			{Type: "date", Name: "due", Label: "Срок", Value: task.Due, Hint: "Необязательно"},
 		}, Submit: &Action{Action: "personal_save", Target: personalTarget(task), Label: save, Style: "primary"}}}
+		if task.Cancelled {
+			doc.Components[1].Fields[2].OptionLabels[2] = "Отменено"
+		}
+		if err := s.signalFields(doc, task); err != nil {
+			return err
+		}
 		return s.taskExtras(doc, task)
 
 	}
@@ -187,6 +212,10 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		}
 		return nil
 	}
+	signals, err := st.PersonalSignals()
+	if err != nil {
+		return err
+	}
 	today := s.calendarTime().In(time.Local).Format(time.DateOnly)
 	for _, t := range tasks {
 		group, when := "Без срока", ""
@@ -218,16 +247,43 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 		}
 		if done {
 			status = "Готово"
+			if t.Cancelled {
+				status = "Отменено"
+			}
 		}
 		caption := strings.Trim(strings.Join([]string{names[t.Project], status, when}, " · "), " ·")
-		section.Children = append(section.Children, Component{Type: "row", Subtitle: t.Title, Caption: caption,
-			Actions: []Action{{Action: "$goto", Target: personalScreen + "~edit:" + t.ID + viewSuffix + suffix, Label: "Изменить", Style: "plain"}, action}})
+		actions := []Action{{Action: "$goto", Target: personalScreen + "~edit:" + t.ID + viewSuffix + suffix, Label: "Изменить", Style: "plain"}, action}
+		if ss := signals[t.ID]; len(ss) > 0 {
+			caption += " · " + signalLabel(ss[0])
+			if len(ss) > 1 {
+				caption += " · ещё " + strconv.Itoa(len(ss)-1)
+			}
+			if ss[0].Fired > 0 {
+				target := strconv.FormatInt(ss[0].ID, 10)
+				actions = append(actions, Action{Action: "personal_signal_stop", Target: target, Label: "Подтвердить"}, Action{Action: "personal_signal_later", Target: target, Label: "Через 5 минут"})
+			}
+		}
+		meta := ""
+		if (doc.deskLive || doc.pwaLive) && t.Priority == 3 {
+			meta = "Высокий приоритет"
+		}
+		section.Children = append(section.Children, Component{Type: "row", Subtitle: t.Title, Caption: caption, Meta: meta, Actions: actions})
 	}
 	return nil
 }
 
 func (s *Server) personalActions(req actionRequest) (string, error) {
 	switch req.Action {
+	case "personal_signal_stop", "personal_signal_later":
+		id, err := req.one()
+		if err != nil {
+			return "", err
+		}
+		var until int64
+		if req.Action == "personal_signal_later" {
+			until = time.Now().Add(5 * time.Minute).Unix()
+		}
+		return req.Screen, s.eng.Store().SettleSignal(id, until)
 	case "personal_project", "personal_save", "personal_finish", "personal_reopen", "personal_delete":
 	default:
 		return "", errUnhandled
@@ -245,7 +301,23 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 			parent = wikiScreen
 		}
 		if _, ok := req.Params["phase"]; ok {
-			return parent + "@" + id, st.SaveProject(store.PersonalProject{ID: id, Version: version, Name: req.Params["name"], Code: req.Params["code"], Owner: req.Params["owner"], Lead: req.Params["lead"], Goal: req.Params["goal"], Details: req.Params["details"], Deadline: req.Params["deadline"], Phase: req.Params["phase"], Members: req.Params["members"]})
+			color, present := req.Params["meeting_color"]
+			if !present && version > 0 {
+				projects, err := st.PersonalProjects()
+				if err != nil {
+					return "", err
+				}
+				for _, pr := range projects {
+					if pr.ID == id {
+						color = pr.MeetingColor
+						break
+					}
+				}
+			}
+			if !validProjectColor(color) {
+				return "", errors.New("Выберите цвет из палитры проекта.")
+			}
+			return parent + "@" + id, st.SaveProject(store.PersonalProject{MeetingColor: color, ID: id, Version: version, Name: req.Params["name"], Code: req.Params["code"], Owner: req.Params["owner"], Lead: req.Params["lead"], Goal: req.Params["goal"], Details: req.Params["details"], Deadline: req.Params["deadline"], Phase: req.Params["phase"], Members: req.Params["members"]})
 		}
 		if version != 0 {
 			return "", store.ErrPersonalTaskChanged
@@ -271,11 +343,18 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 	if project != "" && strings.Trim(project, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == "" {
 		back += "@" + project
 	}
+	if target := todayReturn(req.Screen); (req.desk || req.pwa) && target != "" {
+		back = target
+	}
 	switch req.Action {
 	case "personal_delete":
 		return back, st.DeletePersonalTask(t.ID, t.Version)
 	case "personal_save":
 		t.Title, t.Due = req.Params["title"], req.Params["due"]
+		t.NewSignal, err = s.parseSignal(req.Params, t.Due)
+		if err != nil {
+			return "", err
+		}
 		t.Project = req.Params["project"]
 		if v, ok := req.Params["reminder"]; ok {
 			t.Reminder = v
@@ -332,14 +411,32 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 			t.Started = true
 		}
 	}
+	stay := req.desk && req.Action == "personal_save" && req.Params["stay_on_task"] == "1" && strings.TrimSpace(req.Params["comment"]) != ""
 	if version == 0 {
 		base, _, _ := strings.Cut(req.Screen, "@")
 		if page, ok := strings.CutPrefix(base, personalScreen+"~new:page:"); ok {
-			return wikiAddr(page), st.SaveTaskLinked(t, page)
+			dest := wikiAddr(page)
+			if stay {
+				dest = taskAddr(id)
+			}
+			return dest, st.SaveTaskLinked(t, page)
 		}
 	}
 	if t.Parent != "" && version == 0 {
 		back = taskAddr(t.Parent)
+	}
+	if target := todayReturn(req.Screen); (req.desk || req.pwa) && target != "" {
+		back = target
+	}
+	if stay {
+		back = taskAddr(id)
+		if version > 0 && (base == back || strings.HasPrefix(base, back+"~")) {
+			back = req.Screen
+		} else if day := todayReturn(req.Screen); day != "" {
+			back += strings.TrimPrefix(day, personalScreen)
+		} else if t.Project != "" {
+			back += "@" + t.Project
+		}
 	}
 	return back, st.SavePersonalTask(t)
 }

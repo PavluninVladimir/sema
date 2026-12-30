@@ -74,6 +74,9 @@ func (e *Engine) dialAccount(acct config.Mail) (*mail.Session, error) {
 	if e.isEWS(acct) {
 		return e.dialEWS(acct.Name)
 	}
+	if err := RequireSource(e.store, "mail", acct.Name); err != nil {
+		return nil, err
+	}
 	tokens := mail.TokenSource(nil)
 	if acct.Auth == "gmail" && acct.Name == e.conf.Mail.Name {
 		tokens = e.tokens
@@ -95,6 +98,9 @@ func (e *Engine) AddAccount(preset, email, password, host, purpose string) error
 	}
 	acct := &store.Account{Name: email, Email: email, Password: password, Host: host, Port: 993}
 	// проверяем вход сразу, чтобы не копить нерабочие ящики
+	if err := RequireSource(e.store, "mail", email); err != nil {
+		return err
+	}
 	sess, err := mail.Dial(config.Mail{
 		Auth: "password", Name: email, IMAPHost: host, IMAPPort: 993,
 		Username: email, Password: password,

@@ -36,9 +36,10 @@ func (s *Store) SaveCoreVector(ctx context.Context, v CoreItem, model string, ve
 // CoreFilter is built by the caller from granted capabilities, not from text
 // supplied by a module. Chat messages always need an exact chat id.
 type CoreFilter struct {
-	Sources []string
-	ChatID  string
-	Scope   string
+	Sources     []string
+	ChatID      string
+	Scope       string
+	FileProject string // Дополнительное ограничение, никогда не выдаёт права на источник.
 }
 
 func (f CoreFilter) predicate() (string, []any) {
@@ -63,6 +64,10 @@ func (f CoreFilter) predicate() (string, []any) {
 	if f.Scope != "" {
 		p += " AND scope=?"
 		args = append(args, f.Scope)
+	}
+	if f.FileProject != "" {
+		p += " AND source='files' AND EXISTS (SELECT 1 FROM project_files pf JOIN personal_projects pp ON pp.id=pf.project JOIN attachments a ON a.id=pf.file_id WHERE pf.project=? AND pf.file_id=CAST(ref AS INTEGER) AND CAST(pf.file_id AS TEXT)=ref)"
+		args = append(args, f.FileProject)
 	}
 	return p, args
 }

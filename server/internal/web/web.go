@@ -129,6 +129,11 @@ func Handler() http.Handler {
 	warmShell()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == diagramRoot || strings.HasPrefix(name, diagramRoot+"/") {
+			if !serveDiagramAsset(w, r) {
+				return
+			}
+		}
 		if name == "" {
 			name = "index.html"
 		}
@@ -274,7 +279,7 @@ var iconAliases = map[string]string{
 var shellPaths = func() []string {
 	out := []string{"/", "/index.html", "/workspace.html", "/workspace.js", "/app.js", "/htmx.js", "/style.css", "/fonts.css", "/" + shellStyleName, "/sw.js", "/manifest.webmanifest",
 		"/desk_shell.js", "/desk_shell.css", "/calendar_parity.js", "/calendar_parity.css",
-		"/agenda_parity.js", "/agenda_parity.css", "/content_parity.js", "/content_parity.css", "/" + iconSpriteName}
+		"/agenda_parity.js", "/agenda_parity.css", "/wiki-editor.js", "/task_quick.js", "/personal_signals.js", "/content_parity.js", "/content_parity.css", "/project_workspace.css", "/" + iconSpriteName}
 	// значки приложения — тоже оболочка, и все разом: iPhone просит
 	// значок без cookie (до входа, из шторки «На экран “Домой”»), а в
 	// файле ничего, кроме картинки, нет. Из встроенных файлов isIcon
@@ -297,6 +302,7 @@ var shellPaths = func() []string {
 		}
 		return nil
 	})
+	out = appendDiagramAssets(out)
 	sort.Strings(out)
 	return out
 }()
@@ -342,7 +348,9 @@ func encodeShellFile(name string, b []byte) *shellFile {
 		// Заставка появляется до первого сетевого запроса за графикой.
 		b = bytes.Replace(b, []byte("<!--SEMA_ICONS-->"), []byte(IconLinks()), 1)
 		b = bytes.Replace(b, []byte("<!--SEMA_SPLASH-->"), splashIcon, 1)
-	case name == "htmx.js":
+	case strings.HasPrefix(name, diagramRoot+"/"):
+		// Сборщик редактора уже подготовил JS и CSS, сохраняем исходные байты.
+	case name == "htmx.js" || name == "wiki-editor.js":
 		// уже сжат сборкой htmx: разбирать нечего
 	case strings.HasSuffix(name, ".js"):
 		b = stripJS(b)
@@ -361,7 +369,9 @@ func encodeShellFile(name string, b []byte) *shellFile {
 		if name == shellStyleName || name == "style.css" || strings.HasSuffix(name, ".js") {
 			var out bytes.Buffer
 			level := 6
-			if name == shellStyleName || name == "app.js" {
+			if name == shellStyleName {
+				level = 11
+			} else if name == "app.js" {
 				level = 10
 			}
 			writer := brotli.NewWriterLevel(&out, level)

@@ -192,8 +192,15 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Откройте настройки подписей", http.StatusForbidden)
 		return
 	}
+	projectAction := req.Action == "desk_transfer_meeting" || req.Action == "desk_mail_link" || req.Action == "desk_mail_unlink" ||
+		req.Action == "knowledge_project_file" || req.Action == "knowledge_project_query" ||
+		(todayReturn(req.Screen) != "" && strings.HasPrefix(req.Action, "personal_"))
+	if projectAction && (r.Header.Get("X-Sema-Prefetch") == "1" || r.URL.Query().Get("snapshot") == "1") {
+		http.Error(w, "Откройте актуальную страницу", http.StatusForbidden)
+		return
+	}
 	composeEdit := req.Action == "mail_draft_save" || req.Action == "mail_draft_send"
-	if req.Action == "desk_wiki_save" || req.Action == "personal_project" || req.Action == "desk_mail_signature" ||
+	if projectAction || req.Action == "desk_wiki_save" || req.Action == "personal_project" || req.Action == "desk_mail_signature" ||
 		req.Action == "refresh" && req.Screen == deskFoldersPage ||
 		composeEdit && (composeForm || r.Form.Has("format") || r.Form.Has("signature")) {
 		if !s.pwaOwner(w, r) {
@@ -238,6 +245,17 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 		t.writeHeader(w)
 		if err != nil && draftReply(w, err) {
 			return
+		}
+		if err == nil && req.Action == "desk_wiki_save" {
+			id, v, _ := strings.Cut(req.Target, "~")
+			version, _ := strconv.ParseInt(v, 10, 64)
+			if page, e := s.eng.Store().WikiPage(id); e == nil && (page.Version == version || page.Version == version+1) && page.Body == req.Params["body"] && page.Title == strings.TrimSpace(req.Params["title"]) && page.Project == req.Params["project"] && page.Parent == req.Params["parent"] && page.Favorite == truthy(req.Params["favorite"]) {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				_ = json.NewEncoder(w).Encode(map[string]any{"ок": true, "Version": page.Version, "Created": page.Created, "Updated": page.Updated, "Properties": page.Properties})
+				return
+			}
+			err = store.ErrWikiConflict
 		}
 		replyJSON(w, err)
 		return
@@ -441,6 +459,10 @@ func toScreen(d *Document) web.Screen {
 		SnapshotDiffers: d.SnapshotDiffers,
 		OwnDevice:       d.OwnDevice,
 	}
+	if d.pwaLive && d.Wiki != nil && !d.Storable {
+		data, _ := json.Marshal(d.Wiki)
+		э.WikiData = string(data)
+	}
 	if sender := d.MailSender; d.pwaLive && sender != nil &&
 		(strings.HasPrefix(d.Screen, deskLetters) || strings.HasPrefix(d.Screen, mailClientScreen+"letter~")) {
 		э.Sender = &web.MailSender{Key: sender.Key, Name: sender.Name, Email: sender.Email, Exchange: sender.Exchange}
@@ -528,6 +550,15 @@ func toScreen(d *Document) web.Screen {
 	for _, д := range d.ToolbarActions {
 		э.Buttons = append(э.Buttons, toButton(д))
 	}
+	if d.pwaLive && d.MailProjects {
+		э.MenuButtons = append(э.MenuButtons, toButton(mailClientLink("unlinked~0", "Письма без проекта")))
+		if tail, ok := strings.CutPrefix(d.ActivePanel, deskLetters); ok {
+			parts := strings.SplitN(tail, "~", 3)
+			if len(parts) == 3 && parts[1] != "0" {
+				э.Buttons = append(э.Buttons, toButton(mailClientLink("project~"+parts[1], "Связать с проектом")))
+			}
+		}
+	}
 	for _, д := range d.ToolbarMenu {
 		э.MenuButtons = append(э.MenuButtons, toButton(д))
 	}
@@ -547,6 +578,7 @@ func toScreen(d *Document) web.Screen {
 		}
 		э.Blocks = append(э.Blocks, toBlock(к))
 	}
+	projectWebDay(d, &э)
 	э.SaveBar = hasDeferred(э.Blocks)
 	if d.Composer != nil {
 		ввод := web.Composer{

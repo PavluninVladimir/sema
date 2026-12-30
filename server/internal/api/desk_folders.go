@@ -127,6 +127,7 @@ func (s *Server) readDeskFolders(key deskSourceKey, warm bool) ([]deskFolder, st
 			return cmp.Compare(a.rank, b.rank)
 		})
 		go s.warmDeskPages(key, candidates)
+		s.startMailHistory(key, candidates)
 	}
 	return result, ""
 }

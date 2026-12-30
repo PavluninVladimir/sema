@@ -56,7 +56,18 @@ func (s *Store) SearchMessages(query, account string, ex *Exclusion, limit int) 
 // IncomingPage использует тот же индекс и порядок, что обычный поиск.
 // Отправленные, архив и корзина не попадают во входящие даже при поиске.
 func (s *Store) IncomingPage(query, account string, offset, limit int) ([]*Message, error) {
+	return s.incomingPage(query, account, offset, limit, false)
+}
+
+func (s *Store) UnlinkedIncomingPage(query, account string, offset, limit int) ([]*Message, error) {
+	return s.incomingPage(query, account, offset, limit, true)
+}
+
+func (s *Store) incomingPage(query, account string, offset, limit int, unlinked bool) ([]*Message, error) {
 	sql := selectMsg + ` WHERE direction <> 'out' AND status IN (?,?,?)`
+	if unlinked {
+		sql += ` AND NOT EXISTS(SELECT 1 FROM project_mail pm WHERE pm.message_id=messages.id)`
+	}
 	args := []any{StatusInboxOK, StatusHam, StatusPending}
 	if strings.TrimSpace(query) != "" {
 		q := FTSQuery(query)

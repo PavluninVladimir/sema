@@ -38,7 +38,22 @@ func TestDeskVault(t *testing.T) {
 	}
 	get(secretsScreen)
 	get("settings:secrets@new")
-	get("vault@new")
+	menu := get("vault@new")
+	want := []string{"Логин", "Карта", "Личная информация", "Заметка", "Ключ SSH", "Папка"}
+	var n int
+	for _, row := range menu.Components {
+		if row.Type != "row" {
+			continue
+		}
+		if n >= len(want) || row.Title != want[n] || len(row.Actions) != 1 || row.Actions[0].Action != "$goto" {
+			t.Fatalf("некорректная строка создания %d: %+v", n, row)
+		}
+		get(row.Actions[0].Target)
+		n++
+	}
+	if n != len(want) {
+		t.Fatalf("видно %d пунктов из %d", n, len(want))
+	}
 	if _, err := s.buildScreen("vault", "", "", 0); err == nil {
 		t.Fatal("открыто вне Desk")
 	}
@@ -107,5 +122,47 @@ func TestDeskVault(t *testing.T) {
 	get("vault")
 	if _, err := s.execute(actionRequest{Action: "vault_delete", Target: id, desk: true}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeskVaultSecretsNavigation(t *testing.T) {
+	fx := secretsAgentsFix(t)
+	s := fx.S
+	page := func(screen, query string) *Document {
+		t.Helper()
+		d, err := s.buildScreenForPhone(screen, "", query, 0, false, false, deskLayout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for _, tc := range [][2]string{{settingsRoot, ""}, {settingsSecurity, ""}, {settingsRoot, "Microtik"}, {settingsRoot, "Ключи и секреты"}} {
+		raw, _ := json.Marshal(page(tc[0], tc[1]).Components)
+		if strings.Contains(string(raw), secretsScreen) {
+			t.Errorf("старая ссылка в настройках %v", tc)
+		}
+	}
+	home := page("vault", "")
+	keys, err := fx.St.VaultSecrets()
+	if err != nil || len(keys) == 0 {
+		t.Fatal("нет тестовых секретов", err)
+	}
+	row := home.Components[0]
+	if row.Subtitle != "Ключи и секреты" || row.Caption != plural(len(keys), "секрет", "секрета", "секретов") || len(row.Actions) != 1 || row.Actions[0].Target != secretsScreen {
+		t.Fatalf("нет входа со счётчиком: %+v", row)
+	}
+	for _, addr := range []string{row.Actions[0].Target, entityAddr(secretsScreen, "ssh:Microtik", ""), secretsScreen + "~log"} {
+		d := page(addr, "")
+		if d.Active != "vault" || d.Storable || len(d.Components) == 0 || len(d.Components[0].Actions) != 1 || d.Components[0].Actions[0].Target != "vault" {
+			t.Errorf("переход из %s", addr)
+		}
+	}
+	web, err := s.buildScreen(settingsSecurity, "", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(web.Components)
+	if !strings.Contains(string(raw), secretsScreen) {
+		t.Error("потерян доступ вне Desk")
 	}
 }

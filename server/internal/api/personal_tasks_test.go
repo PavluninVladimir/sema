@@ -218,7 +218,8 @@ func TestDailyProjectAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := open(page)
-	if len(d.Panel) != 4 || d.Panel[1].ID != "memory" || d.Panel[2].Title != "Новый офис" {
+	if len(d.Panel) != 5 || d.Panel[1].ID != "memory" || d.Panel[2].ID != todayScreen ||
+		d.Panel[3].ID != page || d.Panel[3].Title != "Новый офис" {
 		t.Fatal(d.Panel)
 	}
 	form = open(d.ToolbarActions[0].Target).Components[1]
@@ -387,5 +388,36 @@ func TestDailyCalendarNavigation(t *testing.T) {
 				t.Fatalf("%s, кнопка %d: %s (%v)", part, i, nav.Target, err)
 			}
 		}
+	}
+}
+
+func TestDeskCommentKeepsCard(t *testing.T) {
+	s, st := testServer(t)
+	req := actionRequest{desk: true, Action: "personal_save", Target: "ABCD~0", Screen: personalScreen + "~new", Params: map[string]string{"title": "Выпуск", "comment": "Первый", "stay_on_task": "1"}}
+	addr, err := s.personalActions(req)
+	if err != nil || addr != taskAddr("ABCD") {
+		t.Fatal(addr, err)
+	}
+	task, err := st.PersonalTask("ABCD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Screen = addr + "~today"
+	req.Target = personalTarget(task)
+	req.Params["comment"] = "Второй"
+	addr, err = s.personalActions(req)
+	if err != nil || addr != req.Screen {
+		t.Fatal(addr, err)
+	}
+	task, err = st.PersonalTask("ABCD")
+	if err != nil || strings.Count(task.Comments, "Первый") != 1 || strings.Count(task.Comments, "Второй") != 1 {
+		t.Fatal(task.Comments, err)
+	}
+	req.Target = personalTarget(task)
+	delete(req.Params, "stay_on_task")
+	delete(req.Params, "comment")
+	addr, err = s.personalActions(req)
+	if err != nil || addr != todayScreen {
+		t.Fatal(addr, err)
 	}
 }

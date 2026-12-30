@@ -11,6 +11,7 @@ import (
 )
 
 const wikiScreen = personalScreen + "~wiki"
+const wikiDiagramsScreen = wikiScreen + ":diagrams"
 
 func wikiScope(project string) string {
 	if project == "" {
@@ -40,7 +41,6 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 	doc.Active, doc.Layout = wikiScreen, "read"
 	names := map[string]string{"": "Общая база"}
 	options, labels := []string{""}, []string{"Общая база"}
-	wikiPanel(doc, projects)
 	for _, pr := range projects {
 		names[pr.ID] = pr.Name
 		options = append(options, pr.ID)
@@ -50,8 +50,27 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 		return errors.New("Проект не найден. Откройте Вики заново.")
 	}
 	scope := wikiScope(project)
+	if base == wikiDiagramsScreen {
+		diagrams, err := st.WikiDiagrams(project, query)
+		if err != nil {
+			return err
+		}
+		doc.Heading, doc.ActivePanel = "Схемы", screen
+		doc.Wiki = &wikiWorkspace{Project: project, Diagrams: diagrams}
+		wikiNavigation(doc, projects, wikiDiagramsScreen, "Все схемы")
+		return nil
+	}
+	wikiPanel(doc, projects)
 	back := wikiScreen + scope
 	doc.ActivePanel = back
+	if doc.deskLive || doc.pwaLive {
+		doc.Wiki = &wikiWorkspace{Project: project}
+		if part == "" {
+			if err := s.wikiTree(doc, store.WikiPage{Project: project}, false); err != nil {
+				return err
+			}
+		}
+	}
 	switch {
 	case part == "":
 		doc.Heading = "База знаний"
@@ -121,15 +140,25 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 			if strings.HasPrefix(part, "view:") {
 				doc.Heading, doc.Subheading = p.Title, names[p.Project]+" · "+time.Unix(p.Updated, 0).Format("02.01.2006 15:04")
 				doc.ToolbarActions = []Action{calendarLink(wikiScreen+":edit:"+p.ID+scope, "Изменить")}
-				body := p.Body
+				body := store.WikiContent(p.Body)
 				if strings.TrimSpace(body) == "" {
 					body = "У страницы пока нет текста. Нажмите «Изменить», чтобы добавить его."
 				}
 				doc.Components = []Component{backCrumb(back, "К страницам", doc.Heading), {Type: "text", Style: "wiki-body", Text: body}}
+				if doc.Wiki != nil {
+					if err := s.wikiTree(doc, p, false); err != nil {
+						return err
+					}
+				}
 				return s.pageExtras(doc, p)
 			}
 			doc.Heading = "Изменить страницу"
 			back = wikiScreen + ":view:" + p.ID + scope
+		}
+		if doc.Wiki != nil {
+			if err := s.wikiTree(doc, p, true); err != nil {
+				return err
+			}
 		}
 		doc.Components = []Component{backCrumb(back, "Назад", doc.Heading), {Type: "form", ID: "wiki-page", Fields: []Field{
 			{Type: "text", Name: "title", Label: "Название", Value: p.Title},
@@ -200,8 +229,11 @@ func wikiPanel(doc *Document, projects []store.PersonalProject) {
 func wikiNavigation(doc *Document, projects []store.PersonalProject, base, label string) {
 	doc.PanelTitle = "Вики"
 	doc.Panel = []PanelItem{{ID: base, Title: label}, {ID: "memory", Title: "Память"}}
+	if doc.deskLive || doc.pwaLive {
+		doc.Panel = append(doc.Panel, PanelItem{ID: todayScreen, Title: "Сегодня"})
+	}
 	for _, pr := range projects {
-		doc.Panel = append(doc.Panel, PanelItem{ID: base + "@" + pr.ID, Title: pr.Name, Group: "Проекты"})
+		doc.Panel = append(doc.Panel, PanelItem{ID: base + "@" + pr.ID, Title: pr.Name, Group: "Проекты", Meta: pr.MeetingColor})
 	}
 	doc.Panel = append(doc.Panel, PanelItem{ID: personalScreen + "~project", Title: "+ Новый проект", Group: "Проекты"})
 }

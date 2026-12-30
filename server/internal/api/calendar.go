@@ -45,6 +45,14 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 	}
 	doc.ActiveTab = calendarScreen
 	switch part {
+	case "calendar:links", "calendar:shift":
+		if !doc.deskLive {
+			return store.ErrCalendarRevision
+		}
+		if part == "calendar:links" {
+			return s.meetingLinkForm(doc, value)
+		}
+		return s.shiftForm(doc, value)
 	case "calendar:colors":
 		if !doc.deskLive {
 			return fmt.Errorf("цвета встреч доступны в Desk")
@@ -79,7 +87,8 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 	case "calendar:new", "calendar:from-mail", "calendar:event":
 		if doc.deskLive && part == "calendar:event" && strings.HasPrefix(value, "ews-") {
 			s.deskAppointment(doc, value)
-			return nil
+			e, _ := s.cachedAppointment(value)
+			return s.attachMeetingLinks(doc, e)
 		}
 		// Веб-календарь передаёт день, Desk также поддерживает выбор часа.
 		if !desk && part == "calendar:new" && len(value) == len(time.DateOnly) && value != time.Now().Format(time.DateOnly) {
@@ -90,6 +99,9 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 			return err
 		}
 		s.calendarForm(doc, event)
+		if event.Revision > 0 {
+			return s.attachMeetingLinks(doc, event)
+		}
 		return nil
 	case "calendar:agenda":
 		if !doc.deskLive {
@@ -439,6 +451,10 @@ func (s *Server) deleteCalendarEvent(req actionRequest, event calendar.Event) er
 	if event.ReservationKey != "" {
 		return fmt.Errorf("техническая запись управляется исходной встречей")
 	}
+	change, err := s.meetingChange(event, event, true, nil)
+	if err != nil {
+		return err
+	}
 	if event.RemoteID != "" {
 		col, err := s.googleCalendarCollection(event.Calendar)
 		if err != nil {
@@ -455,7 +471,7 @@ func (s *Server) deleteCalendarEvent(req actionRequest, event calendar.Event) er
 			return err
 		}
 	}
-	if err := s.eng.Store().DeleteCalendarEvent(event.ID, event.Revision, s.agendaSourceUpdate(event, true)...); err != nil {
+	if err := s.eng.Store().DeleteCalendarEventWithTasks(event.ID, event.Revision, change, s.agendaSourceUpdate(event, true)...); err != nil {
 		return err
 	}
 	s.eng.CloseNotification("calendar:"+event.ID, store.NotifyDone, "календарь")
@@ -511,6 +527,7 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 		}
 		return calendarScreen, nil
 	}
+	original := event
 	if revision == 0 && req.Params["collection"] != "" {
 		event.Calendar, err = s.calendarChoice(req.Params["collection"])
 		if err != nil {
@@ -546,6 +563,13 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 		req.Params["end_date"], req.Params["end_time"]); err != nil {
 		return "", err
 	}
+	var change *store.MeetingChange
+	if revision > 0 {
+		change, err = s.meetingChange(original, event, false, req.Params)
+		if err != nil {
+			return "", err
+		}
+	}
 	if strings.HasPrefix(event.Calendar, "google:") {
 		if (hasGuests || len(event.Attendees) > 0) && !notify {
 			return "", fmt.Errorf("подтвердите отправку уведомлений участникам")
@@ -566,7 +590,7 @@ func (s *Server) calendarActions(req actionRequest) (string, error) {
 			return "", err
 		}
 	}
-	if err := s.eng.Store().SaveCalendarEvent(event, s.agendaSourceUpdate(event, false)...); err != nil {
+	if err := s.eng.Store().SaveCalendarEventWithTasks(event, change, s.agendaSourceUpdate(event, false)...); err != nil {
 		return "", err
 	}
 	if event.RemoteID == "" {

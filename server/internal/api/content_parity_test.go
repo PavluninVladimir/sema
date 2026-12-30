@@ -146,7 +146,7 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 		t.Fatal(r.Code)
 	}
 	html := r.Body.String()
-	for _, want := range []string{`data-content-parity="mail"`, `class="letter-preview"`, `class="letter-time"`, `class="letter-heading"`, `data-sender-toggle`, `data-sender-key="`, `data-sender-email`, `aria-current="page"`, "Ответить всем", "Переслать", "В календарь", `sandbox="allow-popups allow-popups-to-escape-sandbox"`, `referrerpolicy="no-referrer"`, "Сверка"} {
+	for _, want := range []string{`data-content-parity="mail"`, `class="letter-preview library-unlinked">Без проекта · Проверка превью</span>`, `class="letter-time"`, `class="letter-heading"`, `data-sender-toggle`, `data-sender-key="`, `data-sender-email`, `aria-current="page"`, "Ответить всем", "Переслать", "В календарь", `sandbox="allow-popups allow-popups-to-escape-sandbox"`, `referrerpolicy="no-referrer"`, "Сверка"} {
 		if !strings.Contains(html, want) {
 			t.Error("нет элемента", want)
 		}

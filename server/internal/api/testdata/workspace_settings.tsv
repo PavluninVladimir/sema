@@ -5,6 +5,7 @@ agenda.retry_s	positive	false	api/agenda_reservations.go:15 agendaRetrySeconds	S
 agents.development_enabled	flag	true	engine/development.go:18 DevelopmentEnabled	SQLite/settings	engine/development.go:20, api/agents.go:104, api/settings_agents.go:768	S
 agents.federation	flag	true	engine/federation.go:13 FederationEnabled	SQLite/settings	engine/federation.go:15, api/federation_actions.go:23, api/settings_agents.go:765	S
 agents.gateway	text	true	engine/setting_defs.go:183 gatewayAddrDef	SQLite/settings	engine/agent_gateway.go:75, api/agents.go:106, api/settings_agents.go:514	S
+agents.gateway_host	text	true	api/gateway_passkeys.go:14 gatewayHostDef	SQLite/settings	api/gateway_passkeys.go gatewayHost, api/agents.go, api/settings_agents.go	S
 agents.gateway_upstream	text	true	engine/setting_defs.go:184 gatewayUpDef	SQLite/settings	engine/agent_gateway.go:91, engine/agent_gateway.go:115, api/agents.go:109, api/settings_agents.go:518	S
 agents.listen	text	true	engine/setting_defs.go:182 agentListenDef	SQLite/settings	engine/agent_link.go:143, api/agents.go:101, api/settings_agents.go:441	S
 agents.off_notify_s	count	false	engine/setting_defs.go:186 agentOffNotifyDef	SQLite/settings	engine/agent_watch.go:51, api/agents.go:104, api/settings_agents.go:447	S

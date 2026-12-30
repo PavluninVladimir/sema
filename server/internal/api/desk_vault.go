@@ -63,7 +63,7 @@ func (s *Server) buildVault(doc *Document, screen string) error {
 				if k.key == "ssh" {
 					target = entityAddr(secretsScreen, secretsNew, "")
 				}
-				add(Component{Type: "row", Actions: []Action{calendarLink(target, k.title)}})
+				add(Component{Type: "row", Title: k.title, Actions: []Action{calendarLink(target, k.title)}})
 			}
 			return nil
 		}
@@ -116,6 +116,16 @@ func (s *Server) buildVault(doc *Document, screen string) error {
 		return nil
 	}
 	doc.ToolbarActions = []Action{{Action: "$goto", Target: "vault@new", Label: "Создать", Style: "primary"}}
+	keys, err := s.eng.Store().VaultSecrets()
+	if err != nil {
+		return err
+	}
+	caption := plural(len(keys), "секрет", "секрета", "секретов")
+	if len(keys) == 0 {
+		caption = "Ключи SSH, токены и пароли интеграций"
+	}
+	add(Component{Type: "row", Style: "catalog-link", Layout: "wide", ID: "vault-secrets",
+		Subtitle: sectionTitle[secretsScreen], Caption: caption, Actions: []Action{calendarLink(secretsScreen, sectionTitle[secretsScreen])}})
 	for _, v := range items {
 		if v.Folder == "" {
 			if k := vaultKind(v.Kind); k != nil {
@@ -126,7 +136,6 @@ func (s *Server) buildVault(doc *Document, screen string) error {
 	if len(items) == 0 {
 		add(Component{Type: "row", Title: "Личные записи", Caption: "Нажмите «Создать», чтобы добавить логин, карту, личную информацию, заметку, ключ SSH или папку."})
 	}
-	row("Ключи и секреты", "Ключи SSH, токены, пароли интеграций и журнал доступа", secretsScreen)
 	return nil
 }
 

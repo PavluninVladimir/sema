@@ -7,7 +7,9 @@ import "strings"
 // Новая задача = новый набор компонентов, без изменения клиента.
 
 type Document struct {
-	MailSender *deskSender `json:"mailSender,omitempty"`
+	Wiki         *wikiWorkspace `json:"wiki,omitempty"`
+	MailProjects bool           `json:"mailProjects,omitempty"` // Владелец Desk может связывать локальные письма с проектами.
+	MailSender   *deskSender    `json:"mailSender,omitempty"`
 	// Версия словаря, на котором собран документ: клиент сверяет со своей
 	// (см. dictionary.go). Отсутствует у документов старых серверов
 	Dictionary int `json:"dictionary,omitempty"`
@@ -78,9 +80,10 @@ type Document struct {
 	// открыт, значок ставит страница по этому числу; когда закрыт — служебный
 	// работник по числу `waiting` из пуша (engine/push.go). Значок — то, что
 	// говорит «есть новое», не открывая Сёму
-	DeskAlert int64  `json:"deskAlert,omitempty"`
-	Wait      string `json:"wait,omitempty"`
-	Footer    string `json:"footer,omitempty"` // статусная строка внизу сайдбара
+	DeskSignals *[][3]int64 `json:"deskSignals,omitempty"`
+	DeskAlert   int64       `json:"deskAlert,omitempty"`
+	Wait        string      `json:"wait,omitempty"`
+	Footer      string      `json:"footer,omitempty"` // статусная строка внизу сайдбара
 	// ToolbarMenu — второстепенные действия шапки: в строке остаётся одно
 	// главное, остальное уходит под «…». Иначе управление переносится
 	// вторым рядом и отжимает содержимое вниз

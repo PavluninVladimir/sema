@@ -3,7 +3,7 @@ package web
 // Сам шаблон разметки. Вынесен отдельным файлом, чтобы он читался как
 // разметка, а не как строка посреди кода.
 
-const markupTemplate = `
+const markupTemplate = quickTaskTemplate + dayTemplate + `
 <aside id="menu" aria-label="Разделы"
   hx-get="/ui?screen={{.Addr | urlquery}}" hx-select="#menu" hx-target="#menu" hx-swap="outerHTML" hx-trigger="sema:menu"
   data-waiting="{{.Waiting}}">
@@ -106,6 +106,7 @@ const markupTemplate = `
   {{template "centre-launch" .}}
   </div>
   {{end}}
+  {{if .Day}}<input type="search" class="day-filter" placeholder="Поиск по разделу" aria-label="Поиск по разделу">{{end}}
   {{$panelGroup := ""}}
   {{if $mailPanel}}<div class="letter-rows">{{end}}
   {{range .Panel}}
@@ -125,11 +126,11 @@ const markupTemplate = `
       <button class="item {{if .Selected}}selected{{end}}"{{if .Selected}} aria-current="page"{{end}}
               hx-get="/ui?screen={{.Addr}}{{if .Query}}&amp;search={{.Query | urlquery}}{{end}}" hx-target="#window" hx-swap="innerHTML">
         {{if eq .Kind "letter"}}<span class="letter-avatar" aria-hidden="true">{{firstLetter .Name}}</span>{{end}}
-        {{if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
+        {{if and $.Day .Tint}}<span class="day-folder" style="color:{{.Tint}}">{{icon "folder" "item-icon"}}</span>{{else if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
         {{if and .Level (not $sections) (ne .Kind "letter")}}<span class="dot" style="background:var(--{{.Level}})"></span>{{end}}
         {{if eq .Kind "thread"}}<svg class="thread-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 3.5h9v6H5l-3 2.5z"></path><path d="M11 6.5h3v6l-2-1.5H7"></path></svg>{{end}}
         <span class="body">{{if eq .Kind "letter"}}<span class="letter-name"><span class="letter-unread" role="img" aria-label="Непрочитанное"{{if not .Unread}} hidden{{end}}></span><span class="title">{{.Name}}</span>{{if .Starred}}<span class="letter-star" role="img" aria-label="Со звездой">★</span>{{end}}{{if .Count}}<time class="letter-time">{{.Count}}</time>{{end}}</span>{{else}}<span class="title">{{.Name}}</span>{{end}}
-        {{if .Small}}<span class="caption">{{.Small}}</span>{{end}}{{if .Preview}}<span class="letter-preview">{{.Preview}}</span>{{end}}</span>
+        {{if .Small}}<span class="caption">{{.Small}}</span>{{end}}{{if .Preview}}<span class="letter-preview{{if and (eq .Kind "letter") (eq .Level "warn")}} library-unlinked{{end}}">{{.Preview}}</span>{{end}}</span>
         {{if and .Count (ne .Kind "letter")}}<span class="counter{{if and $sections .Level}} {{.Level}}{{end}}">{{.Count}}</span>{{else if and .Level $sections}}<span class="mark {{.Level}}" role="img" aria-label="есть замечания"></span>{{end}}
       </button>
       {{with .Delete}}
@@ -154,7 +155,7 @@ const markupTemplate = `
 {{end}}
 {{$contentKind := deskKind .}}
 {{$files := eq $contentKind "files"}}
-<section id="screen" class="screen" data-content-parity="{{$contentKind}}"{{if $mailWorkspace}} data-mail-workspace{{end}}{{if deskAddress .Addr "tasks:personal"}} data-personal-parity{{end}}{{if $memoryPage}} data-memory-content{{end}}
+<section id="screen"{{if .Day}} data-day-view{{end}}{{if .WikiData}} data-wiki="{{.WikiData}}"{{end}} class="screen" data-content-parity="{{$contentKind}}"{{if $mailWorkspace}} data-mail-workspace{{end}}{{if deskAddress .Addr "tasks:personal"}} data-personal-parity{{end}}{{if $memoryPage}} data-memory-content{{end}}
   data-screen="{{.Addr}}" data-limit="{{.Limit}}" data-filter="{{.Filter}}"
   data-poll="{{.PollSec}}" data-poll-wired="{{.PollSecWired}}"
   data-prefetch="{{.Prefetch}}" data-prefetch-ms="{{.PrefetchMs}}"
@@ -220,7 +221,7 @@ const markupTemplate = `
       {{end}}
       {{range .Buttons}}{{if and $mailWorkspace (eq .Action "$goto") (deskAddress .Target "mail-client:new")}}
       <div class="mail-compose-reader">{{template "mail-compose-launch" .}}</div>
-      {{else}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+      {{else}}<button class="action {{.Kind}}" {{attrs .}}>{{if and (eq .Name "Добавить задачу") (eq .Action "$goto") (deskAddress .Target "tasks:personal~new")}}Открыть полную форму{{else}}{{.Name}}{{end}}</button>{{end}}{{end}}
       {{$otherMailActions := false}}
       {{if $mailWorkspace}}
         {{range .MenuButtons}}
@@ -337,7 +338,9 @@ const markupTemplate = `
   <div class="feed" id="feed"{{if .Composer}} role="log" aria-live="polite" aria-relevant="additions" aria-label="Переписка"{{end}}{{if $loadingFolders}}
        aria-busy="true" hx-get="/ui?screen=mail-client%3Afolders" hx-trigger="load delay:2s"
        hx-target="this" hx-select="#feed" hx-swap="outerHTML"{{end}}>
-    {{with .Inbox}}
+    {{if and (not .Day) .QuickTaskList}}{{template "quick-task"}}{{end}}
+    {{if .Day}}{{template "day-view" .Day}}
+    {{else}}{{with .Inbox}}
     <div class="inbox-layout">
       <section class="inbox-groups" aria-label="Входящие">
         <h2>Входящие</h2>
@@ -389,6 +392,7 @@ const markupTemplate = `
         <p class="desk-empty">Здесь пока пусто.</p>
       {{end}}
     </div>
+    {{end}}
     {{end}}
   </div>
 
@@ -588,7 +592,7 @@ const markupTemplate = `
   {{end}}
 
   {{if eq .Kind "кнопки"}}
-  <div class="right-side" style="justify-content:flex-start">
+  <div class="right-side{{if eq .Style "library-tabs"}} library-tabs{{end}}" style="justify-content:flex-start">
     {{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}
   </div>
   {{end}}
@@ -817,7 +821,7 @@ const markupTemplate = `
       {{else if .GoTo}}
         <a class="calendar-day" href="#screen={{.GoTo}}" aria-label="{{.Caption}}"{{if eq .Style "today"}} aria-current="date"{{end}}>
           <time datetime="{{.ID}}">{{.Text}}</time>
-          <span class="calendar-dots" aria-hidden="true">{{range .Children}}<i></i>{{end}}</span>
+          <span class="calendar-dots" aria-hidden="true">{{range .Children}}{{if and (eq .Style "project-meeting") .Pills}}<i style="background-color:{{(index .Pills 0).Text}}"></i>{{else}}<i></i>{{end}}{{end}}</span>
         </a>
       {{else}}
         <div class="calendar-day"{{if eq .Style "today"}} aria-current="date"{{end}}>
@@ -1053,10 +1057,12 @@ const markupTemplate = `
     <div class="not-saved" hidden></div>
   </form>
   {{else}}
-  <form class="form{{if eq .Style "rows"}} rows{{end}}" {{if eq .Style "mail-compose"}}data-mail-compose hx-post="/do?mail-compose=1" hx-encoding="multipart/form-data"{{else}}hx-post="/do"{{end}} hx-target="#window" hx-swap="innerHTML">
-    {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
+  {{if eq .Style "library-search"}}<details class="library-ask"><summary>✦  {{.Title}}</summary>{{end}}
+  <form class="form{{if eq .ID "personal-task"}} task-editor{{end}}{{if eq .Style "rows"}} rows{{end}}{{if eq .Style "library-link"}} library-link{{end}}{{if eq .Style "library-search"}} library-search{{end}}" {{if eq .Style "mail-compose"}}data-mail-compose hx-post="/do?mail-compose=1" hx-encoding="multipart/form-data"{{else}}hx-post="/do"{{end}} hx-target="#window" hx-swap="innerHTML">
+    {{if and .Title (ne .Style "library-search")}}<h2 class="form-title">{{.Title}}</h2>{{end}}
     {{if .Caption}}<p class="form-intro">{{.Caption}}</p>{{end}}
-    {{template "form-fields" .}}
+    {{if eq .Style "library-link"}}<label class="library-all"><input type="checkbox" checked data-library-all> Письмо и все вложения</label>{{end}}
+    {{if eq .ID "personal-task"}}{{template "task-fields" .}}{{else}}{{template "form-fields" .}}{{end}}
     {{/* снятый флажок браузер не шлёт вовсе: список тумблеров формы
          говорит серверу, какие из них выключены, а какие не при чём */}}
     {{with toggleNames .Fields}}<input type="hidden" name="toggles" value="{{.}}">{{end}}
@@ -1064,9 +1070,10 @@ const markupTemplate = `
          отступа сверху, и кнопка липла к последнему полю */}}
     {{if eq .Style "mail-compose"}}<p class="not-saved" role="alert" hidden></p>{{end}}
     <div class="form-actions">
-      {{range .Buttons}}<button class="action {{.Kind}}" type="submit" name="_кнопка" value="{{.Action}}|{{.Target}}">{{.Name}}</button>{{end}}
+      {{$libraryLink := eq .Style "library-link"}}{{range .Buttons}}{{if and $libraryLink (eq .Action "$goto")}}<a class="action" href="#screen={{.Target}}">{{.Name}}</a>{{else}}<button class="action {{.Kind}}" type="submit" name="_кнопка" value="{{.Action}}|{{.Target}}">{{.Name}}</button>{{end}}{{end}}
     </div>
   </form>
+  {{if eq .Style "library-search"}}</details>{{end}}
   {{end}}
   {{end}}
 
@@ -1108,6 +1115,9 @@ const markupTemplate = `
         {{if .Fraction}}<div class="gauge"><div class="fill" style="width:{{percent .Fraction}}"></div></div>{{end}}
       </div>
       <div class="right-side">
+        {{if eq .Style "library-columns"}}<span class="library-save-head">Скачать</span>{{end}}
+        {{if eq .Style "library-upload"}}<label class="action library-choose">Выбрать файл…<input type="file" accept=".docx,.xlsx,.pdf" data-library-upload></label><span class="library-status" role="status"></span>{{end}}
+        {{if and .FileID (or (eq .Style "library-docx") (eq .Style "library-xlsx") (eq .Style "library-pdf"))}}<a class="library-download" href="/api/files/{{.FileID}}" download="{{.Name}}" aria-label="Скачать {{.Name}}" title="Скачать оригинал">↓</a>{{end}}
         {{if .Sparkline}}<svg class="sparkline" viewBox="0 0 160 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="{{.Sparkline}}"/></svg>{{end}}
         {{if .CountdownTo}}<span class="pill info countdown" data-until="{{.CountdownTo}}">…</span>{{end}}
         {{range .Pills}}<span class="pill {{.Level}}">{{.Text}}</span>{{end}}
@@ -1420,6 +1430,14 @@ const markupTemplate = `
         </div>
       {{else if eq .Kind "file"}}
         <input id="fld-{{.AnchorID}}" type="file" name="{{.Name}}" multiple>
+      {{else if and (eq .Kind "picker") (eq .Name "meeting_color")}}
+        <div class="project-palette" role="radiogroup" aria-label="{{.Label}}">
+          {{$val := .Value}}{{$labels := .OptionLabels}}
+          {{range $i, $opt := .Options}}
+          <label title="{{at $labels $i}}"><input type="radio" name="meeting_color" value="{{$opt}}" aria-label="{{at $labels $i}}" {{if eq $opt $val}}checked{{end}}>
+          {{if $opt}}<span style="background-color:{{$opt}}"></span>{{else}}Без цвета{{end}}</label>
+          {{end}}
+        </div>
       {{else if eq .Kind "picker"}}
         <select id="fld-{{.AnchorID}}" name="{{.Name}}" {{if .Signatures}}data-mail-signatures{{end}} {{if .Immediate}}hx-post="/do" hx-target="#window" hx-swap="innerHTML" hx-include="closest form"{{end}}>
           {{$val := .Value}}{{$labels := .OptionLabels}}{{$signatures := .Signatures}}{{range $i, $opt := .Options}}<option value="{{$opt}}" {{if eq $opt $val}}selected{{end}}{{if $signatures}} data-mail-signature="{{at $signatures $i}}"{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}</option>{{end}}

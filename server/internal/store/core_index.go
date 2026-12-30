@@ -51,6 +51,10 @@ func (s *Store) migrateCoreIndex() error {
 	}
 	defer tx.Rollback()
 	_, err = tx.Exec(`
+CREATE TABLE IF NOT EXISTS desk_offline (
+ account TEXT NOT NULL, object TEXT NOT NULL, expires INTEGER NOT NULL, payload TEXT NOT NULL,
+ PRIMARY KEY(account,object));
+CREATE INDEX IF NOT EXISTS desk_offline_expiry ON desk_offline(expires);
 CREATE TABLE IF NOT EXISTS desk_meetings (
  account TEXT NOT NULL,start INTEGER NOT NULL,expires INTEGER NOT NULL,payload TEXT NOT NULL,
  PRIMARY KEY(account,start));
@@ -217,6 +221,9 @@ func (s *Store) ForgetLiveCore(account string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err = tx.Exec("DELETE FROM desk_offline WHERE account=?", account); err != nil {
+		return err
+	}
 	if _, err = tx.Exec("DELETE FROM desk_meetings WHERE account=?", account); err != nil {
 		return err
 	}
@@ -226,6 +233,9 @@ func (s *Store) ForgetLiveCore(account string) error {
 	return tx.Commit()
 }
 func (s *Store) ExpireCore() error {
+	if _, err := s.db.Exec("DELETE FROM desk_offline WHERE expires<=unixepoch()"); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec("DELETE FROM desk_meetings WHERE expires<=unixepoch()"); err != nil {
 		return err
 	}

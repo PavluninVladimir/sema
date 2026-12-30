@@ -91,6 +91,15 @@ func deskRows(rows []Component) {
 	}
 }
 
+func hiddenDeskSetting(addr string) bool {
+	switch baseScreen(addr) {
+	case serversScreen, secretsScreen:
+		return true
+	}
+	return false
+}
+
 func deskSettingsWords(words string) string {
+	words = strings.ReplaceAll(words, synonyms[secretsScreen], "")
 	return strings.ReplaceAll(words, synonyms[serversScreen], "")
 }

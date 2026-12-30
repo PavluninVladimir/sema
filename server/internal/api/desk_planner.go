@@ -62,7 +62,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 	for _, event := range events {
 		index["calendar:event~"+event.ID] = event
 	}
-	themes := s.meetingThemes()
+	idx, _ := s.meetingIndex()
 	readOnly := func(name string) bool { c := accounts[name]; return c == nil || c.ReadOnly() }
 	for i := range schedule.Children {
 		day := &schedule.Children[i]
@@ -82,10 +82,15 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 			item.Caption = compactMeetingPlace(event.Place)
 			item.ID = meetingStamp(event)
 			if action, ok := deskDeleteAction(event, readOnly, writable[event.Calendar]); ok {
+				action.Confirm += cancelNote(idx.links[meetingKey(event)])
 				item.Menu = append(item.Menu, action)
 			}
 			s.invitationState(item, event, readOnly)
-			item.Badge = themes[meetingTheme(event)]
+			item.Badge = idx.project(event).MeetingColor
+			if event.ReservationKey == "" {
+				item.Props = append(item.Props, Prop{Label: "Проект", Value: idx.project(event).Name})
+				item.Fields = deadlineFields(idx.links[meetingKey(event)], 0)
+			}
 			if event.RecurringID != "" {
 				item.Subtitle = "series"
 			}
@@ -98,7 +103,7 @@ func (s *Server) deskPlanner(nav *Component, part, chosen string, from, to, now 
 		}
 	}
 	slices.SortFunc(schedule.Children, func(a, b Component) int { return strings.Compare(a.ID, b.ID) })
-	for _, color := range s.deskColors() {
+	for _, color := range s.meetingPalette() {
 		nav.Props = append(nav.Props, Prop{Label: color.key, Value: color.description})
 	}
 	// Keep cancellation notices in the account sidebar, outside the agenda.

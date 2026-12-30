@@ -2,7 +2,6 @@ package vaultv3
 
 import (
 	"bytes"
-	"crypto/rand"
 	"github.com/PavluninVladimir/sema/server/internal/vaultapproval"
 	"sync"
 	"time"
@@ -84,6 +83,7 @@ func (l *Lifecycle) Open(a *Archive, password []byte, ttl time.Duration) (*Sessi
 	if ttl <= 0 || ttl > 15*time.Minute {
 		return nil, ErrInvalid
 	}
+	attempt := localSessions.begin()
 	l.mu.Lock()
 	l.generation++
 	g := l.generation
@@ -108,10 +108,10 @@ func (l *Lifecycle) Open(a *Archive, password []byte, ttl time.Duration) (*Sessi
 		clear(data)
 		return nil, ErrInvalid
 	}
-	s := &Session{archive: a, receipt: r, space: a.space, id: rand.Text(), data: data, approvals: vaultapproval.New(), deadline: time.Now().Add(ttl)}
-	s.mu.Lock()
-	s.timer = time.AfterFunc(ttl, s.Lock)
-	s.mu.Unlock()
+	s, err := localSessions.attach(&Session{archive: a, receipt: r, space: a.space, data: data}, attempt, ttl)
+	if err != nil {
+		return nil, err
+	}
 	l.active = s
 	return s, nil
 }

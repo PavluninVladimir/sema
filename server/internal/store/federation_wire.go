@@ -271,6 +271,8 @@ func (f *Federation) Receive(ctx context.Context, agent string, p Packet) (Packe
 			if !changed(f.s.db.Exec("UPDATE federation_nodes SET remote_ok=1 WHERE id=? AND token=? AND revoked=0", peer.ID, m.Token)) {
 				return Packet{}, ErrFederation
 			}
+		case "personal.ready", "personal.part":
+			r, err = f.receivePersonal(c, peer, m)
 		case "work.read", "work.dates":
 			if !peer.Active() {
 				return Packet{}, ErrFederation

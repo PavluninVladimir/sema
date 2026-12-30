@@ -304,9 +304,21 @@ func (s *Server) registerAuth(mux *http.ServeMux) {
 func (s *Server) handleAuthState(w http.ResponseWriter, r *http.Request) {
 	id := s.auth.Identify(r)
 	restricted := id.Kind == "session" && id.Session != nil && id.Session.Restricted
+	site := s.passkeySite(r)
+	count := s.eng.Store().CountPasskeys()
+	total := count
+	if s.gatewayHost() != "" {
+		count = 0
+		keys, _ := s.eng.Store().Passkeys()
+		for _, k := range keys {
+			if strings.EqualFold(k.RPID, site.RPID()) || k.RPID == "" && site.RPID() == s.auth.RPID() {
+				count++
+			}
+		}
+	}
 	writeJSON(w, map[string]any{
-		"passkeys": s.eng.Store().CountPasskeys(), "local": auth.IsLocal(r), "localOpen": s.auth.LocalOpen(),
-		"loggedIn": id.Kind == "session" || id.Kind == "local" || id.Kind == "desk", "kind": id.Kind, "rpId": s.auth.RPID(), "origin": s.auth.Origin(),
+		"passkeys": count, "otherKeys": total > count, "local": auth.IsLocal(r), "localOpen": s.auth.LocalOpen(),
+		"loggedIn": id.Kind == "session" || id.Kind == "local" || id.Kind == "desk", "kind": id.Kind, "rpId": site.RPID(), "origin": site.Origin(),
 		// заведена ли фраза, страница входа обязана знать: кнопка, которая
 		// заведомо не сработает, хуже честного объяснения. Что вход фразой
 		// у Сёмы есть, и так видно по самой странице — тайны здесь нет
@@ -347,7 +359,7 @@ func (s *Server) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "первый ключ заводится с самой машины, кодом первой установки или контрольной фразой; следующие — из открытой сессии", http.StatusForbidden)
 		return
 	}
-	opts, id, err := s.auth.BeginRegistration(r.URL.Query().Get("name"))
+	opts, id, err := s.passkeySite(r).BeginRegistration(r.URL.Query().Get("name"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -362,7 +374,7 @@ func (s *Server) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "первый ключ заводится с самой машины, кодом первой установки или фразой; следующие — из сессии", http.StatusForbidden)
 		return
 	}
-	pid, _, err := s.auth.FinishRegistration(r.URL.Query().Get("ceremony"), r.URL.Query().Get("name"), r)
+	pid, _, err := s.passkeySite(r).FinishRegistration(r.URL.Query().Get("ceremony"), r.URL.Query().Get("name"), r)
 	if err != nil {
 		s.eng.Store().AddAccess(&store.AccessEntry{Who: "anon", Method: "REGISTER", Path: "/api/auth/register", Status: 400, IP: clientIP(r), Note: err.Error()})
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -397,7 +409,7 @@ func (s *Server) dropRestrictedSession(r *http.Request) {
 }
 
 func (s *Server) handleLoginBegin(w http.ResponseWriter, r *http.Request) {
-	opts, id, err := s.auth.BeginLogin()
+	opts, id, err := s.passkeySite(r).BeginLogin()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -406,7 +418,7 @@ func (s *Server) handleLoginBegin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
-	pid, _, err := s.auth.FinishLogin(r.URL.Query().Get("ceremony"), r)
+	pid, _, err := s.passkeySite(r).FinishLogin(r.URL.Query().Get("ceremony"), r)
 	if err != nil {
 		s.eng.Store().AddAccess(&store.AccessEntry{Who: "anon", Method: "LOGIN", Path: "/api/auth/login", Status: 401, IP: clientIP(r), Note: err.Error()})
 		http.Error(w, err.Error(), http.StatusUnauthorized)
@@ -701,6 +713,10 @@ function done(t){document.getElementById('login').innerHTML='<div class="ok">'+t
   // «ключей ещё нет» заслонила бы то, что нужно сделать сейчас
   ключНуженВид(st);
  }
+ else if(st.passkeys===0&&st.otherKeys){
+  const help=canReg?'Заведите ключ на этом устройстве.':st.phrase?'Войдите контрольной фразой и заведите ключ для этого адреса.':'На устройстве, где вы уже вошли, откройте «Настройки → Безопасность → Вход и доступ» и нажмите «Завести фразу». Затем обновите эту страницу.';
+  document.getElementById('login').innerHTML='<div class="note"><b>Для этого адреса ещё нет ключа.</b><br>'+help+'</div>';
+ }
  else if(st.passkeys===0){
   // откуда завести первый ключ: с самой машины — прямо здесь; иначе — кодом
   // первой установки, который Сёма напечатал при старте. Кода нет (истёк
@@ -882,7 +898,7 @@ func (s *Server) passkeyRow(k *store.Passkey) Component {
 	switch {
 	case k.RPID == "":
 		facts = append(facts, Prop{Label: "Адрес", Value: "неизвестен"})
-	case !strings.EqualFold(k.RPID, s.auth.RPID()):
+	case !strings.EqualFold(k.RPID, s.auth.RPID()) && !strings.EqualFold(k.RPID, s.gatewayHost()):
 		facts = append(facts, Prop{Label: "Адрес", Value: "«" + k.RPID + "», а вход теперь на «" + s.auth.RPID() + "»"})
 		withLevel(&row, LevelWarn)
 	default:
@@ -1029,7 +1045,7 @@ func (s *Server) originMigration(add func(Component), keys []*store.Passkey) str
 		switch {
 		case k.RPID == "":
 			неизвестных++
-		case !strings.EqualFold(k.RPID, rp):
+		case !strings.EqualFold(k.RPID, rp) && !strings.EqualFold(k.RPID, s.gatewayHost()):
 			чужих++
 		}
 	}
@@ -1611,7 +1627,7 @@ var limitedActions = map[string]bool{
 func adminSettingsScreen(screen string) bool {
 	screen, _ = splitHighlight(screen)
 	return strings.HasPrefix(screen, mailClientScreen) || strings.HasPrefix(screen, accessScreen) || strings.HasPrefix(screen, wechatScreen) ||
-		strings.HasPrefix(screen, maxScreen) || strings.HasPrefix(screen, botsScreen) || screen == agentCAScreen || screen == phoneCallsScreen || screen == watchScreen+"~"+workTabUpdates
+		strings.HasPrefix(screen, maxScreen) || strings.HasPrefix(screen, botsScreen) || screen == devicesScreen || screen == agentCAScreen || screen == phoneCallsScreen || screen == watchScreen+"~"+workTabUpdates
 }
 
 func (s *Server) allowScreen(w http.ResponseWriter, r *http.Request, screen string) bool {

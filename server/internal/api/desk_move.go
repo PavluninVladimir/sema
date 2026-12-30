@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
+	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 	"strings"
 	"time"
@@ -147,6 +148,12 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 	if notify != (e.ExchangeMeeting || strings.HasPrefix(e.Calendar, "google:") && len(e.Attendees) > 0) {
 		return "", fmt.Errorf("подтвердите уведомление участников")
 	}
+	next := e
+	next.Start, next.End = start, end
+	change, err := s.meetingChange(e, next, false, p)
+	if err != nil {
+		return "", err
+	}
 	if account, ok := strings.CutPrefix(e.Calendar, "ews:"); ok {
 		conf := s.eng.DeskMailConfig(account)
 		if conf == nil || conf.Auth != store.AuthEWS {
@@ -159,9 +166,16 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 			return "", err
 		}
 		// Keep the accepted time visible while the next CalendarView obtains fresh change keys.
-		s.deskData.projectAcceptedMove(scope, e, start, end, series)
+		moved := s.deskData.projectAcceptedMove(scope, e, start, end, series)
+		if change == nil {
+			change = &store.MeetingChange{Key: meetingKey(e)}
+		}
+		change.ExchangeIDs = moved
+		if id := moved[e.ID]; id != "" {
+			e.ID = id
+		}
 		e.Start, e.End = start, end
-		return "", s.eng.Store().RecordAgendaUpdates(s.agendaSourceUpdate(e, false)...)
+		return "", s.eng.Store().RecordExchangeChange(change, s.agendaSourceUpdate(e, false)...)
 	}
 	e.Start, e.End = start, end
 	if strings.HasPrefix(e.Calendar, "google:") {
@@ -181,7 +195,7 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 			return "", err
 		}
 	}
-	if err := s.eng.Store().SaveCalendarEvent(e, s.agendaSourceUpdate(e, false)...); err != nil {
+	if err := s.eng.Store().SaveCalendarEventWithTasks(e, change, s.agendaSourceUpdate(e, false)...); err != nil {
 		return "", err
 	}
 	if e.RemoteID == "" {
@@ -192,7 +206,21 @@ func (s *Server) deskChangeMeeting(req actionRequest) (string, error) {
 
 // Readers hold shallow snapshots. Replace backing arrays rather than modifying published items.
 // A recurring master changes ordinary occurrences only, never individual exceptions.
-func (s *deskSources) projectAcceptedMove(scope deskSourceKey, original calendar.Event, start, end time.Time, series bool) {
+func (s *deskSources) projectAcceptedMove(scope deskSourceKey, original calendar.Event, start, end time.Time, series bool) map[string]string {
+	movedIDs := map[string]string{}
+	updateID := func(event *calendar.Event) {
+		if event.RemoteID == "" || event.Calendar != "ews:"+scope.name {
+			return
+		}
+		nextID := engine.ExchangeEventID(scope.name, event.RemoteID, event.Start)
+		if nextID != event.ID {
+			movedIDs[event.ID] = nextID
+			event.ID = nextID
+		}
+	}
+	moved := original
+	moved.Start, moved.End, moved.RemoteVersion = start, end, ""
+	updateID(&moved)
 	m := &s.meetings
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -222,15 +250,15 @@ func (s *deskSources) projectAcceptedMove(scope deskSourceKey, original calendar
 				continue
 			}
 			e.RemoteVersion = ""
+			updateID(&e)
 			if overlapsMeeting(e, from, to) {
 				next = append(next, e)
 			}
 		}
-		moved := original
-		moved.Start, moved.End, moved.RemoteVersion = start, end, ""
 		if !matched && !overlapsMeeting(original, from, to) && overlapsMeeting(moved, from, to) {
 			next = append(next, moved)
 		}
 		r.items = next
 	}
+	return movedIDs
 }

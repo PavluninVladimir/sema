@@ -224,6 +224,11 @@ func (s *Server) deskAssist(ctx context.Context, q deskQuestion) (a deskAnswer) 
 	}
 	var instruction, data string
 	switch q.Op {
+	case "wiki_document", "wiki_diagram", "wiki_compare", "wiki_shorten", "wiki_clarify":
+		instruction, data, a.Status = wikiAdvice(q)
+		if a.Status != "" {
+			return
+		}
 	case "check", "draft":
 		f := q.Fields
 		if q.Op == "check" {
@@ -291,6 +296,14 @@ func (s *Server) deskAssist(ctx context.Context, q deskQuestion) (a deskAnswer) 
 	answer, err := s.eng.DeskSuggestion(ctx, instruction, data)
 	if err != nil {
 		a.Status = err.Error()
+		return
+	}
+	if q.Op == "wiki_shorten" || q.Op == "wiki_clarify" {
+		if len([]rune(answer)) > 16000 {
+			a.Status = "Ответ слишком длинный. Выделите меньший фрагмент."
+			return
+		}
+		a.Text = strings.TrimSpace(answer)
 		return
 	}
 	a.Text = strings.TrimSpace(a.Text + "\n" + deskExcerpt(answer, 3500))

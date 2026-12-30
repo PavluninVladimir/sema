@@ -76,10 +76,11 @@ func (o *owner) WebAuthnCredentials() []webauthn.Credential { return o.creds }
 // Nonce — код приложения, ждущего эту сессию.
 
 type Ceremony struct {
-	data    *webauthn.SessionData
-	kind    string // register | login
-	name    string // имя ключа при регистрации
-	expires time.Time
+	rp, origin string
+	data       *webauthn.SessionData
+	kind       string // register | login
+	name       string // имя ключа при регистрации
+	expires    time.Time
 }
 
 // Auth — состояние входа: конфигурация WebAuthn, церемонии, ожидающие сессии.
@@ -226,20 +227,34 @@ func (a *Auth) LocalHosts() []string {
 	return out
 }
 
-func (a *Auth) webauthn() (*webauthn.WebAuthn, error) {
-	origins := []string{a.Origin()}
-	// приложение и curl ходят на 127.0.0.1 — тот же сервер, что и localhost
-	for _, o := range []string{"http://localhost:8765", "http://127.0.0.1:8765"} {
-		if o != origins[0] {
-			origins = append(origins, o)
+// PasskeySite фиксирует настройки для одного запроса. Карта церемоний и блокировка общие.
+type PasskeySite struct {
+	*Auth
+	rp, origin string
+	gateway    bool
+}
+
+func (a *Auth) LocalSite() PasskeySite { return PasskeySite{a, a.RPID(), a.Origin(), false} }
+func (a *Auth) GatewaySite(host string) PasskeySite {
+	return PasskeySite{a, host, "https://" + host, true}
+}
+func (a PasskeySite) RPID() string   { return a.rp }
+func (a PasskeySite) Origin() string { return a.origin }
+func (a PasskeySite) webauthn() (*webauthn.WebAuthn, error) {
+	origins := []string{a.origin}
+	if !a.gateway {
+		for _, o := range []string{"http://localhost:8765", "http://127.0.0.1:8765"} {
+			if o != a.origin {
+				origins = append(origins, o)
+			}
 		}
 	}
-	return webauthn.New(&webauthn.Config{RPDisplayName: "Сёма", RPID: a.RPID(), RPOrigins: origins})
+	return webauthn.New(&webauthn.Config{RPDisplayName: "Сёма", RPID: a.rp, RPOrigins: origins})
 }
 
 // loadOwner — ключи владельца целиком, без разбора имени. Годится там, где
 // нужен сам факт «ключи есть»; в церемонию так отдавать нельзя — см. ниже.
-func (a *Auth) loadOwner() *owner { return a.ownerKeys(false) }
+func (a *Auth) loadOwner() *owner { return a.LocalSite().ownerKeys(false) }
 
 // ownerCeremony — ключи для церемонии, отобранные по нынешнему имени
 // сервера (RP ID). Ключ заводится браузером **под конкретное имя**, и чужие
@@ -261,9 +276,9 @@ func (a *Auth) loadOwner() *owner { return a.ownerKeys(false) }
 // им значило бы сломать вход на ровном месте. А вот в список «уже есть»
 // они не идут — там ошибка в эту сторону лишь заведёт лишний ключ, а в
 // обратную запирает дверь.
-func (a *Auth) ownerCeremony(forLogin bool) *owner { return a.ownerKeys(true, forLogin) }
+func (a *Auth) ownerCeremony(forLogin bool) *owner { return a.LocalSite().ownerKeys(true, forLogin) }
 
-func (a *Auth) ownerKeys(byRP bool, forLogin ...bool) *owner {
+func (a PasskeySite) ownerKeys(byRP bool, forLogin ...bool) *owner {
 	o := &owner{}
 	rp := strings.ToLower(strings.TrimSpace(a.RPID()))
 	вход := len(forLogin) > 0 && forLogin[0]
@@ -273,7 +288,7 @@ func (a *Auth) ownerKeys(byRP bool, forLogin ...bool) *owner {
 			своё := strings.ToLower(strings.TrimSpace(k.RPID))
 			switch {
 			case своё == rp: // имя совпало
-			case своё == "" && вход: // старый ключ без имени — на вход пускаем
+			case своё == "" && вход && !a.gateway: // старый ключ без имени — на вход пускаем
 			default:
 				continue
 			}
@@ -298,11 +313,14 @@ func (a *Auth) gc() {
 
 // BeginRegistration — параметры для navigator.credentials.create.
 func (a *Auth) BeginRegistration(name string) (any, string, error) {
+	return a.LocalSite().BeginRegistration(name)
+}
+func (a PasskeySite) BeginRegistration(name string) (any, string, error) {
 	w, err := a.webauthn()
 	if err != nil {
 		return nil, "", err
 	}
-	o := a.ownerCeremony(false)
+	o := a.ownerKeys(true, false)
 	var exclude []protocol.CredentialDescriptor
 	for _, c := range o.creds {
 		exclude = append(exclude, c.Descriptor())
@@ -320,7 +338,7 @@ func (a *Auth) BeginRegistration(name string) (any, string, error) {
 		a.mu.Unlock()
 		return nil, "", fmt.Errorf("слишком много попыток входа, повторите позже")
 	}
-	a.ceremonies[id] = &Ceremony{data: sd, kind: "register", name: name, expires: time.Now().Add(5 * time.Minute)}
+	a.ceremonies[id] = &Ceremony{rp: a.rp, origin: a.origin, data: sd, kind: "register", name: name, expires: time.Now().Add(5 * time.Minute)}
 	a.mu.Unlock()
 	return opts, id, nil
 }
@@ -328,18 +346,21 @@ func (a *Auth) BeginRegistration(name string) (any, string, error) {
 // FinishRegistration — ключ сохраняется, и, если есть код приложения, сразу
 // открывается сессия.
 func (a *Auth) FinishRegistration(id, name string, r *http.Request) (int64, *Ceremony, error) {
+	return a.LocalSite().FinishRegistration(id, name, r)
+}
+func (a PasskeySite) FinishRegistration(id, name string, r *http.Request) (int64, *Ceremony, error) {
 	a.mu.Lock()
 	c, ok := a.ceremonies[id]
 	delete(a.ceremonies, id)
 	a.mu.Unlock()
-	if !ok || c.kind != "register" || time.Now().After(c.expires) {
+	if !ok || c.rp != a.rp || c.origin != a.origin || c.kind != "register" || time.Now().After(c.expires) {
 		return 0, nil, fmt.Errorf("церемония не найдена или устарела")
 	}
 	w, err := a.webauthn()
 	if err != nil {
 		return 0, nil, err
 	}
-	cred, err := w.FinishRegistration(a.loadOwner(), *c.data, r)
+	cred, err := w.FinishRegistration(a.ownerKeys(true, false), *c.data, r)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -356,12 +377,13 @@ func (a *Auth) FinishRegistration(id, name string, r *http.Request) (int64, *Cer
 }
 
 // BeginLogin — параметры для navigator.credentials.get.
-func (a *Auth) BeginLogin() (any, string, error) {
+func (a *Auth) BeginLogin() (any, string, error) { return a.LocalSite().BeginLogin() }
+func (a PasskeySite) BeginLogin() (any, string, error) {
 	w, err := a.webauthn()
 	if err != nil {
 		return nil, "", err
 	}
-	o := a.ownerCeremony(true)
+	o := a.ownerKeys(true, true)
 	if len(o.creds) == 0 {
 		return nil, "", fmt.Errorf("ключей для «%s» ещё нет", a.RPID())
 	}
@@ -376,25 +398,28 @@ func (a *Auth) BeginLogin() (any, string, error) {
 		a.mu.Unlock()
 		return nil, "", fmt.Errorf("слишком много попыток входа, повторите позже")
 	}
-	a.ceremonies[id] = &Ceremony{data: sd, kind: "login", expires: time.Now().Add(5 * time.Minute)}
+	a.ceremonies[id] = &Ceremony{rp: a.rp, origin: a.origin, data: sd, kind: "login", expires: time.Now().Add(5 * time.Minute)}
 	a.mu.Unlock()
 	return opts, id, nil
 }
 
 // FinishLogin — проверка подписи; возвращает id ключа, которым вошли.
 func (a *Auth) FinishLogin(id string, r *http.Request) (int64, *Ceremony, error) {
+	return a.LocalSite().FinishLogin(id, r)
+}
+func (a PasskeySite) FinishLogin(id string, r *http.Request) (int64, *Ceremony, error) {
 	a.mu.Lock()
 	c, ok := a.ceremonies[id]
 	delete(a.ceremonies, id)
 	a.mu.Unlock()
-	if !ok || c.kind != "login" || time.Now().After(c.expires) {
+	if !ok || c.rp != a.rp || c.origin != a.origin || c.kind != "login" || time.Now().After(c.expires) {
 		return 0, nil, fmt.Errorf("церемония не найдена или устарела")
 	}
 	w, err := a.webauthn()
 	if err != nil {
 		return 0, nil, err
 	}
-	o := a.loadOwner()
+	o := a.ownerKeys(true, true)
 	cred, err := w.FinishLogin(o, *c.data, r)
 	if err != nil {
 		return 0, nil, err

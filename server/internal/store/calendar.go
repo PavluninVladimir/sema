@@ -92,14 +92,14 @@ func (s *Store) CalendarEvents(from, to time.Time) ([]calendar.Event, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) SaveCalendarEvent(event calendar.Event, updates ...AgendaSourceUpdate) error {
+func (s *Store) SaveCalendarEventWithTasks(event calendar.Event, change *MeetingChange, updates ...AgendaSourceUpdate) error {
 	previous := event.Revision
 	event.Revision++
 	start, end, content, err := calendarFields(event)
 	if err != nil {
 		return err
 	}
-	return s.writeCalendarAndAgenda(updates, func(db agendaExec) error {
+	return s.writeCalendarAndAgenda(change, updates, func(db agendaExec) error {
 		if previous == 0 {
 			return calendarChange(db.Exec(`INSERT INTO calendar_events
 				(id, calendar, remote_id, invite_uid, revision, date_only, start_at, end_at, content)
@@ -112,16 +112,17 @@ func (s *Store) SaveCalendarEvent(event calendar.Event, updates ...AgendaSourceU
 	})
 }
 
-func (s *Store) DeleteCalendarEvent(id string, revision int64, updates ...AgendaSourceUpdate) error {
-	return s.writeCalendarAndAgenda(updates, func(db agendaExec) error {
+func (s *Store) DeleteCalendarEventWithTasks(id string, revision int64, change *MeetingChange, updates ...AgendaSourceUpdate) error {
+	err := s.writeCalendarAndAgenda(change, updates, func(db agendaExec) error {
 		return calendarChange(db.Exec(`DELETE FROM calendar_events WHERE id=? AND revision=?`, id, revision))
 	})
+	if err == nil {
+		s.signalChanged()
+	}
+	return err
 }
 
-func (s *Store) writeCalendarAndAgenda(updates []AgendaSourceUpdate, write func(agendaExec) error) error {
-	if len(updates) == 0 {
-		return write(s.db)
-	}
+func (s *Store) writeCalendarAndAgenda(change *MeetingChange, updates []AgendaSourceUpdate, write func(agendaExec) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -130,12 +131,25 @@ func (s *Store) writeCalendarAndAgenda(updates []AgendaSourceUpdate, write func(
 	if err := write(tx); err != nil {
 		return err
 	}
+	if err := change.apply(tx); err != nil {
+		return err
+	}
 	for _, update := range updates {
 		if err := recordAgendaUpdate(tx, update); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	signals, err := syncMeetingSignals(tx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if signals || change != nil && change.Cancel {
+		s.signalChanged()
+	}
+	return nil
 }
 
 func calendarChange(result sql.Result, err error) error {
@@ -195,6 +209,7 @@ func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full b
 			return err
 		}
 	}
+	var meetingsChanged bool
 	for _, event := range changes.Events {
 		var stored []byte
 		err := tx.QueryRow(`SELECT content FROM calendar_events WHERE calendar=? AND remote_id=?`,
@@ -206,6 +221,13 @@ func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full b
 				return err
 			}
 			event.ID = before.ID
+			if days := MeetingDayDelta(before, event); days != 0 {
+				changed, err := syncMeetingChange(tx, MeetingChange{Key: MeetingKey{Source: id, Event: before.ID}, Days: days})
+				if err != nil {
+					return err
+				}
+				meetingsChanged = meetingsChanged || changed
+			}
 			if before.ReservationKey != "" && event.ReservationKey == "" {
 				event.ReservationKey = before.ReservationKey
 			}
@@ -245,7 +267,17 @@ func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full b
 				return err
 			}
 		}
-		if _, err := tx.Exec(`DELETE FROM calendar_events WHERE calendar=? AND remote_id=?`, id, remote); err != nil {
+		// Только явная отмена. Невидимость за границей окна полной
+		// синхронизации не удаляет ни встречу, ни связанные задачи.
+		var eventID string
+		err := tx.QueryRow("DELETE FROM calendar_events WHERE calendar=? AND remote_id=? AND remote_id<>'' RETURNING id", id, remote).Scan(&eventID)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := syncMeetingChange(tx, MeetingChange{Key: MeetingKey{Source: id, Event: eventID}, Cancel: true}); err != nil {
 			return err
 		}
 	}
@@ -254,7 +286,14 @@ func (s *Store) ApplyCalendarChanges(id string, changes calendar.Changes, full b
 		id, changes.Cursor, lastFull.UTC().Format(time.RFC3339)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	signals, err := syncMeetingSignals(tx)
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil && (signals || meetingsChanged || len(changes.Cancelled) > 0) {
+		s.signalChanged()
+	}
+	return err
 }
 
 func calendarFields(e calendar.Event) (start, end string, body []byte, err error) {

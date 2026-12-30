@@ -84,12 +84,7 @@ END;
 			guard = " WHEN old.version<>new.version"
 		}
 		_, e = tx.Exec(`
-CREATE TRIGGER work_check_` + op + ` BEFORE ` + op + ` ON personal_tasks BEGIN
- SELECT RAISE(ABORT,'Подзадача должна принадлежать проекту родителя. Допустим один уровень.') WHERE new.parent<>'' AND (new.id=new.parent OR NOT EXISTS(SELECT 1 FROM personal_tasks WHERE id=new.parent AND project=new.project AND parent='') OR EXISTS(SELECT 1 FROM personal_tasks WHERE parent=new.id));
- SELECT RAISE(ABORT,'Сначала верните родительскую задачу в работу.') WHERE new.done=0 AND EXISTS(SELECT 1 FROM personal_tasks WHERE id=new.parent AND done=1);
- SELECT RAISE(ABORT,'Сначала завершите открытые пункты чек-листа.') WHERE new.done AND EXISTS(SELECT 1 FROM json_each(new.checklist) WHERE NOT json_extract(value,'$.Done'));
- SELECT RAISE(ABORT,'Сначала завершите открытые подзадачи.') WHERE new.done AND EXISTS(SELECT 1 FROM personal_tasks WHERE parent=new.id AND done=0);
-END;
+` + taskCheckTrigger(op, "") + `
 CREATE TRIGGER work_history_` + op + ` AFTER ` + op + ` ON personal_tasks BEGIN
  INSERT INTO task_history(task,version,snapshot) VALUES(new.id,new.version,json_object('Название',new.title,'Описание',new.details,'Проект',new.project,'Исполнитель',new.assignee,'Срок',new.due,'Приоритет',new.priority,'В работе',new.started,'Готово',new.done,'Пункты',json(new.checklist),'Комментарии',new.comments));
 END;
@@ -132,10 +127,10 @@ func (s *Store) SaveProject(p PersonalProject) error {
 	if p.Code == "" {
 		p.Code = p.ID
 	}
-	args := []any{p.Name, p.Code, p.Goal, p.Details, p.Owner, p.Lead, p.Members, p.Deadline, p.Phase, p.ID}
-	q := "INSERT INTO personal_projects(name,code,goal,details,owner,lead,members,deadline,phase,id) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING"
+	args := []any{p.Name, p.Code, p.Goal, p.Details, p.Owner, p.Lead, p.Members, p.Deadline, p.Phase, p.MeetingColor, p.ID}
+	q := "INSERT INTO personal_projects(name,code,goal,details,owner,lead,members,deadline,phase,meeting_color,id) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING"
 	if p.Version > 0 {
-		q = "UPDATE personal_projects SET name=?,code=?,goal=?,details=?,owner=?,lead=?,members=?,deadline=?,phase=?,version=version+1 WHERE id=? AND version=?"
+		q = "UPDATE personal_projects SET name=?,code=?,goal=?,details=?,owner=?,lead=?,members=?,deadline=?,phase=?,meeting_color=?,version=version+1 WHERE id=? AND version=?"
 		args = append(args, p.Version)
 	}
 	r, e := s.db.Exec(q, args...)
@@ -170,4 +165,14 @@ func (s *Store) workTx(fn func(*sql.Tx) error) error {
 		return e
 	}
 	return tx.Commit()
+}
+
+func taskCheckTrigger(op, exclude string) string {
+	return `CREATE TRIGGER work_check_` + op + ` BEFORE ` + op + ` ON personal_tasks BEGIN
+ SELECT RAISE(ABORT,'Подзадача должна принадлежать проекту родителя. Допустим один уровень.') WHERE new.parent<>'' AND (new.id=new.parent OR NOT EXISTS(SELECT 1 FROM personal_tasks WHERE id=new.parent AND project=new.project AND parent='') OR EXISTS(SELECT 1 FROM personal_tasks WHERE parent=new.id));
+ SELECT RAISE(ABORT,'Сначала верните родительскую задачу в работу.') WHERE new.done=0 AND EXISTS(SELECT 1 FROM personal_tasks WHERE id=new.parent AND done=1);
+ SELECT RAISE(ABORT,'Сначала завершите открытые пункты чек-листа.') WHERE new.done` + exclude + ` AND EXISTS(SELECT 1 FROM json_each(new.checklist) WHERE NOT json_extract(value,'$.Done'));
+ SELECT RAISE(ABORT,'Сначала завершите открытые подзадачи.') WHERE new.done` + exclude + ` AND EXISTS(SELECT 1 FROM personal_tasks WHERE parent=new.id AND done=0);
+END;
+`
 }

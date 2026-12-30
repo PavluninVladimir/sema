@@ -1636,7 +1636,7 @@ sema.panel = (name, openWire) => {
     for (const other of ['menu', 'panel']) {
       if (other !== name) {
         const det = document.getElementById(other);
-        if (det) det.classList.remove('open-sheet');
+        if (det?.classList.contains('open-sheet')) sema.panel(other, false);
       }
     }
   }
@@ -1652,6 +1652,7 @@ sema.panel = (name, openWire) => {
 // страницу под ней, а «назад» возвращаться было некуда. Человек, который
 // не пользуется мышью, открыв шторку, оказывался в ловушке.
 let openedFrom = null;
+let restoreSheet = null;
 
 const focusable = (node) => Array.from(node.querySelectorAll(
 	'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -1661,23 +1662,38 @@ const sheetAccessibility = (node, name, want, was) => {
 	// пока шторка открыта, страница под ней для чтения вслух не
 	// существует: иначе скринридер спокойно уходит за затемнение и
 	// читает то, чего человек не видит
-	const underlay = document.getElementById('window');
-	if (want) {
+	if (want && !was) {
+		openedFrom = document.activeElement;
+		const role = node.getAttribute('role');
+		const label = node.getAttribute('aria-label');
 		node.setAttribute('role', 'dialog');
 		node.setAttribute('aria-modal', 'true');
-		if (!node.getAttribute('aria-label')) {
-			node.setAttribute('aria-label', name === 'menu' ? 'Меню' : 'Разделы настройки');
+		if (!label) {
+			node.setAttribute('aria-label', name === 'menu' ? 'Меню' :
+				node.querySelector('.wk-side') ? 'Страницы Вики' : 'Разделы');
 		}
-		if (underlay) underlay.setAttribute('aria-hidden', 'true');
-		if (!was) openedFrom = document.activeElement;
-		const first = focusable(node)[0];
-		if (first) first.focus();
-	} else {
-		node.removeAttribute('aria-modal');
-		if (underlay) underlay.removeAttribute('aria-hidden');
-		// фокус возвращаем туда, откуда пришли: иначе он падает в начало
-		// страницы, и человек заново идёт табом через всё меню
-		if (was && openedFrom && openedFrom.focus) openedFrom.focus();
+		focusable(node)[0]?.focus();
+		// Панель вложена в #middle. Скрываем соседей, оставляя доступным
+		// весь путь от окна до диалога и сохраняя исходные атрибуты.
+		const background = [];
+		for (let branch = node; branch && branch.id !== 'window' && branch.parentElement !== document.body; branch = branch.parentElement) {
+			for (const sibling of branch.parentElement.children) {
+				if (sibling === branch) continue;
+				background.push([sibling, sibling.getAttribute('aria-hidden')]);
+				sibling.setAttribute('aria-hidden', 'true');
+			}
+		}
+		restoreSheet = () => {
+			const restore = (el, attr, value) => value === null ? el.removeAttribute(attr) : el.setAttribute(attr, value);
+			for (const [el, hidden] of background) restore(el, 'aria-hidden', hidden);
+			node.removeAttribute('aria-modal');
+			restore(node, 'role', role);
+			restore(node, 'aria-label', label);
+		};
+	} else if (!want && was) {
+		restoreSheet?.();
+		restoreSheet = null;
+		openedFrom?.focus();
 		openedFrom = null;
 	}
 	// кнопка, открывающая шторку, говорит о её состоянии

@@ -18,6 +18,17 @@ func deskLetterAddress(offset int, id int64, account string) string {
 // Только локальный список. Выбор строки не читает IMAP, не меняет флаги
 // на сервере и не включает анализ содержимого.
 func (s *Server) deskMail(doc *Document, screen, account, query string, limit int) error {
+	unlinked := strings.HasPrefix(screen, mailClientScreen+"unlinked~")
+	address := deskLetterAddress
+	if unlinked {
+		if !(doc.deskLive || doc.pwaLive) {
+			return store.ErrMailProjectChanged
+		}
+		address = func(offset int, id int64, _ string) string {
+			return mailClientScreen + "unlinked~" + strconv.Itoa(offset) + "~" + strconv.FormatInt(id, 10) + "~"
+		}
+		screen = deskLetters + strings.TrimPrefix(screen, mailClientScreen+"unlinked~")
+	}
 	offset, selected := 0, int64(0)
 	if tail, ok := strings.CutPrefix(screen, deskLetters); ok {
 		parts := strings.SplitN(tail, "~", 3)
@@ -61,12 +72,29 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "$goto", Target: inbox, Label: "К списку писем"})
 	}
 	limit = min(limit, 100)
-	messages, err := s.eng.Store().IncomingPage(query, account, offset, limit+1)
+	read := s.eng.Store().IncomingPage
+	if unlinked {
+		read = s.eng.Store().UnlinkedIncomingPage
+		doc.PanelTitle = "Без проекта"
+		doc.ToolbarActions = append(doc.ToolbarActions, workGo("inbox", "Все входящие"))
+	}
+	messages, err := read(query, account, offset, limit+1)
+	if unlinked && selected == 0 && len(messages) > 0 {
+		selected = messages[0].ID
+	}
 	if err != nil {
 		return err
 	}
+	var projects map[int64][]string
+	if doc.deskLive || doc.pwaLive {
+		projects, err = s.eng.Store().MailProjectNames(messages)
+		if err != nil {
+			return err
+		}
+		doc.MailProjects = true
+	}
 	if offset > 0 {
-		doc.Panel = append(doc.Panel, PanelItem{ID: deskLetterAddress(max(0, offset-limit), 0, account), Title: "‹ Новее", Kind: "page"})
+		doc.Panel = append(doc.Panel, PanelItem{ID: address(max(0, offset-limit), 0, account), Title: "‹ Новее", Kind: "page"})
 	}
 	groups := deskThreads(messages[:min(len(messages), limit)])
 	var accounts map[string]*store.MailConf
@@ -77,7 +105,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	var calendarText string
 	for i, m := range messages {
 		if i == limit {
-			doc.Panel = append(doc.Panel, PanelItem{ID: deskLetterAddress(offset+limit, 0, account), Title: "Старые письма ›", Kind: "page"})
+			doc.Panel = append(doc.Panel, PanelItem{ID: address(offset+limit, 0, account), Title: "Старые письма ›", Kind: "page"})
 			break
 		}
 		m.Subject = mail.DecodeHeader(m.Subject)
@@ -106,7 +134,15 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		if m.Date.Local().Format("2006-01-02") == s.calendarTime().Local().Format("2006-01-02") {
 			stamp = m.Date.Local().Format("15:04")
 		}
-		row := PanelItem{DayLabel: deskMailDay(m.Date, s.calendarTime().Local()), ID: deskLetterAddress(offset, m.ID, account), Title: from, Subtitle: subject, Meta: stamp, Kind: "letter", Group: groups[i], Preview: mail.CleanSnippet(mail.DisplayText(m.Snippet))}
+		row := PanelItem{DayLabel: deskMailDay(m.Date, s.calendarTime().Local()), ID: address(offset, m.ID, account), Title: from, Subtitle: subject, Meta: stamp, Kind: "letter", Group: groups[i], Preview: mail.CleanSnippet(mail.DisplayText(m.Snippet))}
+		if doc.deskLive || doc.pwaLive {
+			label := strings.Join(projects[m.ID], ", ")
+			if label == "" {
+				row.Level = LevelWarn
+				label = "Без проекта"
+			}
+			row.Preview = strings.TrimSuffix(label+" · "+row.Preview, " · ")
+		}
 		if cfg := accounts[m.Account]; cfg != nil {
 			row.SenderKey = senderKey(deskMailboxKey(m.Account, cfg), m.FromAddr)
 		}
@@ -178,6 +214,11 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	}
 	actions = append(actions, calendarLink("calendar:from-mail~"+id, "В календарь"))
 	doc.Components = append(doc.Components, Component{Type: "button", Actions: actions})
+	if doc.MailProjects && len(projects[m.ID]) == 0 {
+		if err := s.projectRecommendation(doc, m, unlinked); err != nil {
+			return err
+		}
+	}
 	if doc.pwaLive {
 		// В HTML тело письма открывается существующей изолированной рамкой.
 		text := entry.Body.Text

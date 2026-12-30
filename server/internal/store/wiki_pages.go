@@ -9,16 +9,19 @@ import (
 )
 
 type WikiPage struct {
+	PropertyTypes                    map[string]string `json:",omitempty"`
 	ID, Project, Title, Body, Parent string
 	Favorite                         bool
-	Version, Updated                 int64
+	Properties                       map[string][]string `json:",omitempty"`
+	Created, Version, Updated        int64
 }
 
 var ErrWikiConflict = errors.New("Страница изменилась. Скопируйте свои правки и откройте её заново.")
 
 func (s *Store) WikiPage(id string) (WikiPage, error) {
 	var p WikiPage
-	err := s.db.QueryRow("SELECT id,project,title,body,version,updated,parent,favorite FROM wiki_pages WHERE id=?", id).Scan(&p.ID, &p.Project, &p.Title, &p.Body, &p.Version, &p.Updated, &p.Parent, &p.Favorite)
+	err := s.db.QueryRow("SELECT id,project,title,body,version,updated,parent,favorite,"+wikiCreated+" FROM wiki_pages WHERE id=?", id).Scan(&p.ID, &p.Project, &p.Title, &p.Body, &p.Version, &p.Updated, &p.Parent, &p.Favorite, &p.Created)
+	p.Properties = wikiIndex(p.Body)
 	return p, err
 }
 
@@ -39,7 +42,7 @@ func (s *Store) WikiPages(project, query string) ([]WikiPage, error) {
 			continue
 		}
 		// Не передаём весь документ в список.
-		p.Body = strings.Join(strings.Fields(p.Body), " ")
+		p.Body = wikiSummary(p.Body)
 		if utf8.RuneCountInString(p.Body) > 120 {
 			p.Body = string([]rune(p.Body)[:120]) + "…"
 		}
@@ -82,6 +85,9 @@ func writePage(tx *sql.Tx, p WikiPage) error {
 			return errors.New("Выберите существующий проект или общую базу.")
 		}
 	}
+	if err := checkWikiKinds(tx, p); err != nil {
+		return err
+	}
 	p.Updated = time.Now().Unix()
 	if p.Version == 0 {
 		res, err := tx.Exec("INSERT INTO wiki_pages(id,project,title,body,updated,parent,favorite) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", p.ID, p.Project, p.Title, p.Body, p.Updated, p.Parent, p.Favorite)
@@ -97,6 +103,16 @@ func writePage(tx *sql.Tx, p WikiPage) error {
 			return nil
 		}
 		return ErrWikiConflict
+	}
+	var identical bool
+	if err := tx.QueryRow("SELECT project=? AND title=? AND body=? AND parent=? AND favorite=? FROM wiki_pages WHERE id=? AND version=?", p.Project, p.Title, p.Body, p.Parent, p.Favorite, p.ID, p.Version).Scan(&identical); err != nil {
+		if err == sql.ErrNoRows {
+			return ErrWikiConflict
+		}
+		return err
+	}
+	if identical {
+		return nil
 	}
 	res, err := tx.Exec("UPDATE wiki_pages SET project=?,title=?,body=?,updated=?,parent=?,favorite=?,version=version+1 WHERE id=? AND version=?", p.Project, p.Title, p.Body, p.Updated, p.Parent, p.Favorite, p.ID, p.Version)
 	if err != nil {
