@@ -1212,14 +1212,34 @@
     const source = ctx.source || e.target;
     active.flush().then(ok => { if (ok && source?.isConnected) source.click(); });
   }, true);
-  let mountedScreen, sectionTarget, diagramTarget;
+  const wikiVersion = document.currentScript ? new URL(document.currentScript.src, location.href).search : '';
+  let mountedScreen, sectionTarget, diagramTarget, loadingWiki;
+  function loadWiki() {
+    if (loadingWiki) return;
+    const script = document.createElement('script');
+    loadingWiki = script;
+    script.src = '/wiki-editor.js' + wikiVersion;
+    script.onload = script.onerror = () => {
+      loadingWiki = null;
+      if (window.SemaWiki) return mount();
+      script.remove();
+      const current = document.querySelector('#screen[data-wiki] #feed');
+      if (current) current.prepend(button('Не удалось загрузить редактор. Повторить', e => {
+        e.currentTarget.remove();
+        loadWiki();
+      }));
+    };
+    document.head.appendChild(script);
+  }
   function mount() {
     const screen = document.querySelector('#screen[data-wiki]');
     if (mountedScreen === screen) return;
-    mountedScreen = screen;
     active?.editor?.destroy();
     active = null;
+    mountedScreen = null;
     if (!screen) return;
+    if (!window.SemaWiki) return loadWiki();
+    mountedScreen = screen;
     const data = JSON.parse(screen.dataset.wiki);
     const p = data.Current, pages = data.Pages || [];
     const panel = document.querySelector('#panel');
@@ -1311,10 +1331,17 @@
       panel.querySelectorAll('.group').forEach(el => { el.hidden = true; });
       const allPages = button('Все страницы', () => go(root));
       if (screen.dataset.screen === root) allPages.setAttribute('aria-current','page');
-      box.append(search, allPages, diagramsButton(), button('Память', () => go('memory')), tree);
+      box.append(search, allPages, diagramsButton());
+      const memory = panel.querySelector('button[hx-get="/ui?screen=memory"]');
+      if (memory) {
+        memory.closest('.panel-row').hidden = true;
+        memory.className = 'wk-button';
+        box.append(memory);
+      }
+      box.append(tree);
       panel.querySelector('.panel-header')?.after(box);
       panel.querySelectorAll('.item[hx-get]').forEach(el => {
-        if ([root, 'memory', 'tasks:personal~project'].includes(new URL(el.getAttribute('hx-get'),location.href).searchParams.get('screen'))) el.closest('.panel-row').hidden = true;
+        if ([root, 'tasks:personal~project'].includes(new URL(el.getAttribute('hx-get'),location.href).searchParams.get('screen'))) el.closest('.panel-row').hidden = true;
       });
       const closed = new Set();
       draw = () => {
