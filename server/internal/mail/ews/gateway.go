@@ -25,8 +25,9 @@ import (
 
 // Options — то, что переходнику нужно кроме клиента.
 type Options struct {
-	Account string // имя ящика: ключ номеров писем в Cache
-	Cache   Cache
+	Account       string // имя ящика: ключ номеров писем в Cache
+	Cache         Cache
+	BeforeRequest func() error
 	// MIMECacheBytes — сколько писем целиком держать в памяти сеанса, чтобы
 	// разбор тела и вложений не качал письмо дважды. 0 — 32 МБ.
 	MIMECacheBytes int64
@@ -213,7 +214,7 @@ func (g *gateway) loadFolders() error {
 	return nil
 }
 
-// Папки RSS и истории в Desk доступны по явному выбору.
+// Папки RSS и истории в приложении на Mac доступны по явному выбору.
 // Обычный LIST для фонового разбора их не перечисляет.
 func clientMailClass(class string) bool {
 	return mailClass(class) || strings.HasPrefix(strings.ToLower(class), "ipf.note.")

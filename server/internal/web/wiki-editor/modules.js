@@ -1,4 +1,4 @@
-import {drawio} from './drawio.js'
+import {semaEditor} from './sema.js'
 import {formats,blocks,insertion,replacement,samples,parseXML} from './diagrams.js'
 
 const bytes=s=>new TextEncoder().encode(s).length
@@ -23,7 +23,7 @@ export function prepare(body,kind,pos,item){
  const source=item?.code??samples.get(kind)
  if(template)pos=template.changes.from
  const base=item?body:body.slice(0,pos)+template.changes.insert+body.slice(pos)
- const limit=131072-bytes(base)+bytes(source)
+ const limit=128*1024
  return {limit,source,change(raw){
    if(typeof raw!=='string')return
    const code=raw.replace(/\r\n?/g,'\n').trimEnd()
@@ -57,7 +57,9 @@ export function canvas({page,p,body,kind,pos,item,processes,back,apply}){
    status.hidden=close.hidden=false
  }
  if(plan.limit<1){error('В документе недостаточно места для схемы.');dialog.onclose=()=>dialog.remove();return}
- const raw=!item&&kind==='bpmn'?plan.source.replace('Process_1','Process_'+Array.from(crypto.getRandomValues(new Uint32Array(3))).join('_')):plan.source
+ let raw=plan.source
+ if(!item&&kind==='bpmn')raw=raw.replace('Process_1','Process_'+Array.from(crypto.getRandomValues(new Uint32Array(3))).join('_'))
+ if(!item&&kind==='sema')raw=raw.replace('sema-new','sema-'+Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-'))
  const own=kind==='bpmn'?ownKey(p.ID,raw):null
  const catalog=kind==='bpmn'?processes.filter(v=>processKey(v)!==own).map(v=>({
    key:processKey(v),title:v.Title,project:v.Project,name:v.Name,xml:v.XML,back:back===processKey(v)
@@ -70,10 +72,10 @@ export function canvas({page,p,body,kind,pos,item,processes,back,apply}){
    }
    dialog.close()
  }
- if(kind==='drawio'){
-   dialog.classList.add('wk-draw')
+ if(kind==='sema'){
+   dialog.classList.add('wk-sema')
    status.hidden=close.hidden=true
-   drawio(dialog,raw,p.Title,plan.limit,save)
+   semaEditor(dialog,raw,plan.limit,save)
    dialog.onclose=()=>dialog.remove()
    return
  }

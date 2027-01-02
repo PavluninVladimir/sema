@@ -128,7 +128,7 @@ func (e *Engine) RunJevEvaluation(ctx context.Context, sample []JevSample) (JevE
 		ref := fmt.Sprintf("eval:%d:%d", report.At.UnixNano(), entry.ID)
 		expected := entry.Label == "спам"
 
-		vec, _ := e.embedIfAllowed(ctx, embText(m.FromAddr, m.Subject, m.Snippet))
+		vec, _ := e.embedMailText(ctx, m)
 		examples := e.ragExamplesExcept(vec, ids)
 		prepare := time.Since(start)
 

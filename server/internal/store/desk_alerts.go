@@ -13,6 +13,12 @@ func (s *Store) DeskAlerts(open bool, limit int) ([]*Notification, error) {
 	}
 	return s.notificationsQuery("SELECT "+notifCols+" FROM notifications WHERE "+clause+" LIMIT ?", limit)
 }
+func (s *Store) DeskOpenAlertCount() (int, error) {
+	var n int
+	err := s.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE " + deskAlertOpen).Scan(&n)
+	return n, err
+}
+
 func (s *Store) DeskClosedCount() int {
 	var n int
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE " + deskAlertClosed).Scan(&n)

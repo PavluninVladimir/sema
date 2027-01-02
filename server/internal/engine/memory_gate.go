@@ -51,6 +51,12 @@ func (e *Engine) askRoleClosed(ctx context.Context, role, prompt string, allowSp
 		return "", "", fmt.Errorf("роль «%s» без модели", role)
 	}
 	secret := closed || sentClass(prompt) == store.ClassSecret
+	if secret {
+		ctx = llm.WithClass(ctx, store.ClassSecret)
+	}
+	if secret && e.modelRemote() {
+		return "", name, errDelegatedPrivacy
+	}
 	// запасная модель — та же дверь: доверенная основная с облачной
 	// запасной иначе отдавала бы секретное наружу при первом же отказе
 	if secret && allowSpare && r.Spare != "" && r.Spare != roleNoneName && e.ModelIsCloud(r.Spare) {

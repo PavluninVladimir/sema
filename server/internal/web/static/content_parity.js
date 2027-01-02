@@ -382,7 +382,10 @@
       const open = name === kind;
       button.setAttribute('aria-expanded', String(open));
       state.screen.querySelector('#mail-' + name).hidden = !open;
-      if (focus && previous === name && !open) button.focus({preventScroll: true});
+      if (focus && previous === name && !open) {
+        const target = button.closest('.row-menu')?.querySelector('summary') || button;
+        target.focus({preventScroll: true});
+      }
     }
     if (kind === 'day') {
       positionMailDay();
@@ -926,7 +929,7 @@
   attach();
 })();
 
-/* Редактор общей с Desk книги подписей. */
+/* Редактор общей с приложением на Mac книги подписей. */
 (() => {
   'use strict';
   const maxLogoBytes = 256 * 1024;
@@ -1200,6 +1203,7 @@
     return el;
   }
   let active;
+  window.sema.wikiPending = () => !!active?.pending();
   window.addEventListener('beforeunload', e => {
     if (active?.pending()) { e.preventDefault(); e.returnValue = ''; }
   });
@@ -1270,7 +1274,7 @@
       search.placeholder='Найти по названию или формату';
       search.setAttribute('aria-label',search.placeholder);
       tools.append(button('← Вики',()=>go(root)));
-      for(const kind of ['bpmn','excalidraw','swagger','drawio']){
+      for(const kind of ['bpmn','excalidraw','swagger','sema']){
         tools.append(button('+ '+wiki.formats.get(kind),()=>{
           diagramTarget={create:kind};
           go(root+':new'+(data.Project?'@'+data.Project:''));
@@ -1300,7 +1304,12 @@
             go(root+':edit:'+entry.PageID);
           },['Открыть схему',entry.Name||entry.Title,block].filter(Boolean).join(' · '));
           edit.append(node('small','',[project,entry.Name&&entry.Title,block].filter(Boolean).join(' · ')));
-          row.append(node('span','',format),edit,button('Документ',()=>open({ID:entry.PageID})));
+          const actions=node('div','wk-diagram-actions');
+          actions.append(button('Документ',()=>open({ID:entry.PageID})),button('Удалить',()=>{
+            diagramTarget={id:entry.PageID,version:entry.Version,offset:entry.Offset,remove:true};
+            go(root+':edit:'+entry.PageID);
+          },'Удалить схему · '+(entry.Name||entry.Title)));
+          row.append(node('span','',format),edit,actions);
           rows.append(row);
         }
         if(!rows.childElementCount)rows.append(node('p','',q?'Схемы не найдены':'Здесь появятся схемы из документов Вики.'));
@@ -1438,6 +1447,8 @@
         const result = await response.json();
         if (!result.ок) throw Error(result.ошибка || 'Ошибка сохранения');
         Object.assign(p,{Version:result.Version??p.Version+1,Created:result.Created,Updated:result.Updated,Properties:result.Properties});
+        historyButton.hidden=!p.Version;
+        deleteButton.hidden = !p.Version;
         writeDraft(dirty);
         if(active?.screen===screen && !dirty && !page.querySelector('.wk-properties:focus-within')) active.editor?.refresh();
         byId.set(p.ID, {...snapshot, Properties:p.Properties, Created:p.Created, Updated:p.Updated, Version:p.Version});
@@ -1512,7 +1523,69 @@
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, 'Скачать Markdown');
-    bar.append(project,node('span','','/'),parent,diagramsButton(),download,expand,star);
+    bar.append(project);
+    if (editing || p.Parent) bar.append(node('span','','/'),parent);
+    bar.append(diagramsButton(),expand,star);
+    const historyButton=button('История',()=>go('tasks:personal~hub:versions:'+p.ID),'История версий');
+    historyButton.hidden=!p.Version;
+    bar.append(historyButton);
+    header.querySelectorAll('button[hx-vals*="desk_wiki_delete"]').forEach(control => control.remove());
+    const deleteButton = button('Удалить страницу', async event => {
+      const control = event.currentTarget;
+      if (draft || !await flush() || !screen.isConnected) return;
+      const title = p.Title.trim() || 'Без названия';
+      const target = p.Version + '~' + p.ID;
+      if (!await sema.confirm('Удалить страницу «' + title + '» и её историю версий? Дочерние страницы останутся и поднимутся на уровень выше.', 'Удалить страницу', true)) return;
+      if (screen.isConnected) htmx.ajax('POST', '/do', {source: control, target:'#window', swap:'innerHTML',
+        values:{action:'desk_wiki_delete', target, screen:root+(editing?':edit:':':view:')+p.ID+(p.Project?'@'+p.Project:''), confirmed:'true'}});
+    });
+    deleteButton.classList.add('wk-delete');
+    articleIcon(deleteButton,'Удалить страницу','M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6m4-6v6');
+    deleteButton.hidden = !p.Version;
+    bar.append(deleteButton);
+    const extras = node('dialog','wk-extras');
+    extras.setAttribute('aria-labelledby','wk-info-title');
+    const infoTitle=node('strong','',editing?'Страница':'Связи и действия');
+    infoTitle.id='wk-info-title';
+    const top=node('div','wk-info-head');
+    top.append(infoTitle,button('Закрыть',()=>extras.close()));
+    extras.append(top);
+    const more=button('···',()=>extras.showModal(),'Связи и действия со страницей');
+    more.setAttribute('aria-haspopup','dialog');
+    bar.addEventListener('contextmenu',event=>{
+      if(event.target.closest('input,textarea,select,[contenteditable]')||bar.inert)return;
+      event.preventDefault();
+      more.click();
+    });
+    function articleIcon(control,hint,path) {
+      const ns='http://www.w3.org/2000/svg';
+      const svg=document.createElementNS(ns,'svg'), shape=document.createElementNS(ns,'path');
+      svg.setAttribute('viewBox','0 0 24 24');
+      svg.setAttribute('width','18');
+      svg.setAttribute('height','18');
+      svg.setAttribute('fill','none');
+      svg.setAttribute('stroke','currentColor');
+      svg.setAttribute('stroke-width','1.8');
+      svg.setAttribute('stroke-linecap','round');
+      svg.setAttribute('stroke-linejoin','round');
+      svg.setAttribute('aria-hidden','true');
+      shape.setAttribute('d',path);
+      svg.append(shape);
+      control.title=hint;
+      control.setAttribute('aria-label',hint);
+      control.replaceChildren(svg);
+    }
+    articleIcon(historyButton,'История версий','M3 12a9 9 0 1 0 9-9 9 9 0 0 0-8 5M3 3v6h6M12 7v5l3 2');
+    for(const action of header.querySelectorAll('.controls button')){
+      if(action.textContent.trim()==='Изменить')
+        articleIcon(action,'Изменить статью','M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4');
+    }
+    bar.append(more);
+    const screenError = column.querySelector(':scope > .error');
+    if (screenError) {
+      status.textContent = screenError.textContent;
+      screenError.remove();
+    }
     if (editing) {
       const title=node('input','wk-title');
       title.value=p.Title;
@@ -1543,8 +1616,10 @@
         const process=lookup(jumpToDiagram.processKey);
         const item=process?wiki.atOffset(p.Body,process.Offset):jumpToDiagram.version===p.Version&&
           (jumpToDiagram.item||wiki.atOffset(p.Body,jumpToDiagram.offset));
-        if(item)editor.editDiagram(item);
-        else status.textContent='Схема изменилась. Выберите её в документе.';
+        if(item){
+          if(jumpToDiagram.remove)editor.deleteDiagram(item);
+          else editor.editDiagram(item);
+        }else status.textContent='Схема изменилась. Выберите её в документе.';
       });
       function unlock(){
         draft=null;
@@ -1624,24 +1699,33 @@
         box.disabled = false;
         box.setAttribute('aria-label',box.parentElement.textContent.trim());
         box.onchange = () => {
-          const pos = marks[i];
+          const pos = window.SemaWiki.taskPositions(p.Body)[i];
+          if(pos==null)return;
           p.Body = p.Body.slice(0,pos) + (box.checked ? 'x' : ' ') + p.Body.slice(pos+1);
           changed();
         };
       });
-      window.SemaWiki.readDiagrams(markdown, p.Body, item => {
+      if(!draft)window.SemaWiki.editSnippets(markdown,p,changed);
+      window.SemaWiki.readDiagrams(markdown, p.Body, async item => {
+        if(!await flush()||!screen.isConnected)return;
         diagramTarget={id:p.ID,version:p.Version,item};
         go(root+':edit:'+p.ID);
-      });
+      },()=>p.Body);
       if (data.Backlinks?.length) {
         const refs = node('div','wk-refs');
         refs.append(node('strong','','Обратные ссылки'));
         for (const id of data.Backlinks) if (byId.has(id)) refs.append(nav(byId.get(id)));
-        page.append(refs);
+        extras.append(refs);
       }
-      const extras = node('details','wk-extras');
-      extras.append(node('summary','','Действия и связи'), ...column.children);
-      column.replaceChildren(page,extras);
+      for(const form of column.querySelectorAll('form.form')) {
+        const name=form.querySelector('select[name="task"],select[name="other"]')?.name;
+        if(!name)continue;
+        const details=node('details');
+        form.before(details);
+        details.append(node('summary','',name==='task'?'Привязать задачу':'Привязать страницу'),form);
+      }
+      extras.append(...column.children);
+      column.replaceChildren(page);
       if(sectionTarget?.id===p.ID){
         const target=sectionTarget;sectionTarget=null;
         requestAnimationFrame(()=>{
@@ -1651,6 +1735,8 @@
         });
       }
     }
+    extras.append(download);
+    screen.append(extras);
     header.querySelector('.heading').after(bar);
     screen.querySelector('#feed').after(footer);
   }

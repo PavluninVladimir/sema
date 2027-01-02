@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -40,7 +41,11 @@ func TestEveryRegisteredSettingIsReadByEngineWithItsDefault(t *testing.T) {
 		"mcp.token_retry_ms":    func() string { return strconv.Itoa(int(pause / time.Millisecond)) },
 		"mcp.client_metadata":   func() string { return flagString(e.MCPClientMetadataOn()) },
 
-		"chats.read_links":       func() string { return strconv.Itoa(e.ReadLinksCount()) },
+		"chats.read_links": func() string { return strconv.Itoa(e.ReadLinksCount()) },
+		chatMemoryRequired.Key: func() string {
+			required, _ := e.requireChatMemory(context.Background()).Value(chatMemoryRequiredKey{}).(bool)
+			return flagString(required)
+		},
 		"search.save_pages":      func() string { return strconv.Itoa(e.SavePagesCount()) },
 		"chats.read_links_chars": func() string { return strconv.Itoa(e.ReadLinksChars()) },
 		"chats.read_links_ttl_h": func() string { return strconv.Itoa(e.ReadLinksTTLHours()) },

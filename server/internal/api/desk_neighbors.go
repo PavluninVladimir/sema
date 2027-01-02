@@ -9,7 +9,7 @@ import (
 )
 
 // Только при чтении письма. Открытие папки и синхронизация по-прежнему
-// запрашивают заголовки. Соседи определяются по порядку в Desk, а не по UID.
+// запрашивают заголовки. Соседи определяются по порядку в приложении на Mac, а не по UID.
 func (c *deskMailCache) warmNeighbors(key deskMailKey, load func(deskMailKey) (deskMailValue, error)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

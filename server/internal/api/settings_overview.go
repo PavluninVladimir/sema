@@ -137,6 +137,9 @@ func (s *Server) buildSettingsOverview(doc *Document, search string, limit int) 
 		return nil
 	}
 
+	if doc.modelControlLive {
+		add(s.programOverview(doc))
+	}
 	s.connections(add, doc.desk)
 	s.handySettings(add)
 	s.recentEdits(add, doc.guest)

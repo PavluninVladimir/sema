@@ -90,6 +90,9 @@ type freshInvite struct {
 
 func (s *Server) buildAgents(doc *Document, screen, filter string, limit int) error {
 	a := parseAgentsAddr(screen)
+	if screen == folderMemoryCopyScreen || doc.deskLive && !doc.guest && (screen == exchangeScreen || strings.HasPrefix(screen, spaceSettingsPrefix)) {
+		return s.spaceSettings(doc, screen)
+	}
 	if screen == syncScreen {
 		return s.buildPersonalChannels(doc)
 	}
@@ -112,7 +115,7 @@ func (s *Server) buildAgents(doc *Document, screen, filter string, limit int) er
 // agentLinks — кто сейчас на связи и сколько: имя → «3 ч». Живые соединения
 // спрашиваются один раз на экран, а не по разу на агента.
 // agentLinksFor — живые провода для экрана. Экран, который собирает индекс
-// настроек, живых проводов не знает: «на связи» оттуда выглядело бы вопросом жителю
+// настроек, живых проводов не знает: «на связи» оттуда выглядело бы вопросом агенту
 // машины (цифры экономии, ответ шлюза), а индексу наружу ходить нельзя.
 func (s *Server) agentLinksFor(doc *Document) map[string]string {
 	if doc.offline {
@@ -183,7 +186,7 @@ func agentStatePill(a *store.Agent, links map[string]string) Badge {
 	return Badge{Text: "не на связи", Level: LevelWarn}
 }
 
-// agentTile — буква и цвет плитки: шлюз отличается от жителя цветом.
+// agentTile — буква и цвет плитки: шлюз отличается от агента цветом.
 func agentTile(a *store.Agent) (letter, color string) {
 	letter, color = firstRuneOfName(a.Name), "#2569B8"
 	if engine.AgentRole(a) == engine.RoleGateway {
@@ -512,13 +515,13 @@ func (s *Server) agentsGateway(add func(Component), links map[string]string) {
 	switch {
 	case !has && addr == "":
 		rows = append(rows, emptyState("Шлюза нет",
-			"Шлюз — тот же агент, но с постоянным адресом и доменом: он держит край в интернете и вносит запросы к Сёме по уже опознанному проводу. "+
+			"Сёма Агент в роли «Шлюз» работает на машине с постоянным адресом и доменом: он держит край в интернете и вносит запросы к Сёме по уже опознанному проводу. "+
 				"Дома при этом не открывается ни один порт — соединение открывает Сёма сам. "+
-				"Позовите агента, выбрав роль «шлюз», а потом впишите его адрес внизу, в «Тонкой настройке»", "globe"))
+				"Создайте приглашение с ролью «Шлюз», а потом впишите его адрес внизу, в «Тонкой настройке»", "globe"))
 	case !has:
 		rows = append(rows, Component{Type: "row", Layout: "wide", ID: "gateway-no-agent", Level: LevelWarn, Dot: levelDot(LevelWarn),
 			Subtitle: "Адрес шлюза задан, а самого шлюза нет",
-			Caption:  "по адресу " + addr + " звонить некому: позовите агента роли «шлюз»",
+			Caption:  "по адресу " + addr + " звонить некому: подключите Сёма Агент в роли «Шлюз»",
 			Actions:  []Action{{Action: "$goto", Target: entityAddr(agentsScreen, agentsNew, ""), Label: "Пригласить шлюз", Style: "primary"}}})
 	case addr == "":
 		rows = append(rows, Component{Type: "row", Layout: "wide", ID: "gateway-no-addr", Level: LevelWarn, Dot: levelDot(LevelWarn),
@@ -609,20 +612,11 @@ func emptyDash(s string) string {
 }
 
 const (
-	agentResidentLabel = "Агент"
-	agentGatewayLabel  = "Шлюз"
+	agentResidentLabel = store.AgentDeviceTitle
+	agentGatewayLabel  = store.AgentGatewayTitle
 )
 
-func agentRoleLabel(role string) string {
-	switch role {
-	case "", engine.RoleResident:
-		return agentResidentLabel
-	case engine.RoleGateway:
-		return agentGatewayLabel
-	default:
-		return "Неизвестный тип"
-	}
-}
+func agentRoleLabel(role string) string { return store.AgentRoleTitle(role) }
 
 // allowedForRole — какие способности роли положены в принципе. Человек должен
 // видеть не только то, что агент объявил, но и то, чего ему по роли не
@@ -749,7 +743,7 @@ func agentLogRow(u store.AgentUse, withAgent bool, n int) Component {
 		title = u.Agent + " · " + u.What
 	}
 	return Component{Type: "row", Layout: "wide", ID: "agent-log-" + strconv.Itoa(n), Level: level, Dot: levelDot(level),
-		Subtitle: title, Caption: whenText(u.At) + " · " + u.Detail}
+		Subtitle: title, Caption: whenText(u.At) + " · " + store.AgentRoleText(u.Detail)}
 }
 
 // sortedNames — имена агентов для переключателя в шапке.

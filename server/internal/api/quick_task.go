@@ -107,7 +107,7 @@ func (s *Server) handleQuickTask(w http.ResponseWriter, r *http.Request) {
 	desktop := r.Header.Get("X-Sema-Layout") == "desk" && (identity == "desk" || identity == "local" || identity == "session")
 	web := r.Header.Get("HX-Request") == "true" && (identity == "session" || identity == "local")
 	if !desktop && !web {
-		fail(403, "Быстрый ввод доступен владельцу в Desk и веб-версии.")
+		fail(403, "Быстрый ввод доступен владельцу в приложении на Mac и веб-версии.")
 		return
 	}
 	if desktop && outdatedClient(r) != nil {

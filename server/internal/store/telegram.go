@@ -832,7 +832,7 @@ func (s *Store) DecideTGOutbox(id int64, state, note string) error {
 
 // ClaimTGOutbox — взять ждущий черновик на отправку одной условной
 // записью: waiting → sending. Отправляет только тот, кто взял. Два нажатия
-// «Отправить» (телефон и Sema Desk, повтор запроса) раньше проходили
+// «Отправить» (телефон и Сёма на Mac, повтор запроса) раньше проходили
 // проверку оба, и собеседник получал сообщение дважды.
 func (s *Store) ClaimTGOutbox(id int64) (bool, error) {
 	res, err := s.db.Exec(`UPDATE tg_outbox SET state = 'sending' WHERE id = ? AND state = 'waiting'`, id)

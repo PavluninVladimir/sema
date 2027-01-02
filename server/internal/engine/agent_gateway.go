@@ -159,7 +159,7 @@ func (e *Engine) DialGateway(ctx context.Context) {
 		// Пауза растёт, пока шлюза нет, но соединение, которое
 		// пожило, сбрасывает её. Любая растущая пауза должна где-то
 		// обнуляться — иначе она измеряет не нынешнюю беду, а всю историю:
-		// те же грабли уже были у жителя машины.
+		// те же грабли уже были у агента.
 		if time.Since(started) > time.Minute {
 			wait = time.Second
 		}
@@ -276,9 +276,9 @@ func (e *Engine) callGateway(ctx context.Context, addr string, kind connHello) (
 	if AgentRole(a) != RoleGateway {
 		_ = tc.Close()
 		e.store.LogAgent(store.AgentUse{Agent: a.Name, What: "звонок Сёмы", OK: false,
-			Detail: "по адресу шлюза отвечает агент роли «" + AgentRole(a) + "»"})
+			Detail: "по адресу шлюза отвечает агент роли «" + store.AgentRoleTitle(AgentRole(a)) + "»"})
 		return nil, nil, fmt.Errorf("по адресу шлюза отвечает «%s» с ролью «%s», а не шлюз",
-			a.Name, AgentRole(a))
+			a.Name, store.AgentRoleTitle(AgentRole(a)))
 	}
 	// первым кадром говорим, зачем это соединение: порт один на всё
 	if err := writeFrame(tc, kind); err != nil {

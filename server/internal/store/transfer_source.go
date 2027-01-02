@@ -351,7 +351,7 @@ func transferTaskValid(t TransferTask, filter TransferTextFilter) bool {
 }
 
 func transferNoteValid(n TransferNote, filter TransferTextFilter) bool {
-	return transferRef(n.SourceID) && transferTitle(n.Title, 180) && utf8.ValidString(n.Body) && len(n.Body) <= 128<<10 && filter(n.Title+"\n"+n.Body)
+	return transferRef(n.SourceID) && transferTitle(n.Title, 180) && utf8.ValidString(n.Body) && filter(n.Title+"\n"+n.Body)
 }
 
 func transferEvent(c TransferCalendar, filter TransferTextFilter) (calendar.Event, bool) {

@@ -42,7 +42,7 @@ func TestWikiDiagramsScopeAndOffsets(t *testing.T) {
 		t.Fatalf("items=%+v", items)
 	}
 	for i, want := range []store.WikiDiagram{
-		{PageID: "A", Title: "Модель", Version: 1, Project: "WORK", Language: "draw.io", Offset: strings.Index(body, "  секретный")},
+		{PageID: "A", Title: "Модель", Version: 1, Project: "WORK", Language: "sema", Offset: strings.Index(body, "  секретный")},
 		{PageID: "A", Title: "Модель", Version: 1, Project: "WORK", Language: "futurelang", Offset: strings.Index(body, "следующий")},
 	} {
 		if items[i] != want {
@@ -55,6 +55,12 @@ func TestWikiDiagramsScopeAndOffsets(t *testing.T) {
 	}
 	if len(get(wikiDiagramsScreen, "").Wiki.Diagrams) != 3 || len(get(wikiDiagramsScreen, " МОдЕль ").Wiki.Diagrams) != 2 || len(get(addr, "СЕКРЕТ").Wiki.Diagrams) != 2 {
 		t.Fatal("search")
+	}
+	for _, query := range []string{"Схема Сёмы", "схема семы"} {
+		matched := get(addr, query).Wiki.Diagrams
+		if len(matched) != 1 || matched[0].Language != "sema" {
+			t.Fatalf("поиск схемы %q: %+v", query, matched)
+		}
 	}
 	empty := get(addr, "скрытая")
 	raw, err = json.Marshal(empty.Wiki)

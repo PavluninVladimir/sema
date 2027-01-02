@@ -27,6 +27,11 @@ func (s *Server) buildProviderNew(doc *Document) error {
 	p, known := s.eng.Provider(cat.Provider)
 
 	switch {
+	case known && p.Kind == "cli" && (p.BaseURL == "pi" || p.BaseURL == "codex") && doc.modelControlLive && !doc.delegated:
+		doc.Subheading = "Для подключения используйте вход в программу и выберите модель. Ключ подписки вводить не нужно."
+		s.clientSetup(doc, p.BaseURL)
+		add(Component{Type: "button", Actions: []Action{{Action: "reset_catalog", Label: "Выбрать другого провайдера"}}})
+		return nil
 	case known && p.Kind == "cli":
 		// у клиента по подписке ни ключа, ни списка моделей — он сам знает,
 		// чем отвечать; спрашиваем только имя

@@ -35,6 +35,10 @@ self.addEventListener('install', (evt) => {
   }));
 });
 
+self.addEventListener('message', evt => {
+  if (evt.data?.sema === 'activate') evt.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener('activate', (evt) => {
   evt.waitUntil(
     caches.keys()

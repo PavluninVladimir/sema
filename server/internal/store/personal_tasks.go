@@ -254,6 +254,7 @@ func personalTaskResult(n int64, err error) error {
 }
 
 type PersonalProject struct {
+	CustomFields                                                         string // JSON array. Empty input to SaveProject preserves existing fields.
 	MeetingColor                                                         string
 	ID, Name, Code, Goal, Details, Owner, Lead, Members, Deadline, Phase string
 	Version                                                              int64
@@ -279,7 +280,7 @@ func (s *Store) CreatePersonalProject(id, name string) error {
 }
 
 func (s *Store) PersonalProjects() ([]PersonalProject, error) {
-	rows, err := s.db.Query("SELECT id,name,code,goal,details,owner,lead,members,deadline,phase,version,meeting_color FROM personal_projects ORDER BY name")
+	rows, err := s.db.Query("SELECT id,name,code,goal,details,owner,lead,members,deadline,phase,version,meeting_color,custom_fields FROM personal_projects ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +288,7 @@ func (s *Store) PersonalProjects() ([]PersonalProject, error) {
 	var list []PersonalProject
 	for rows.Next() {
 		var p PersonalProject
-		if err := rows.Scan(&p.ID, &p.Name, &p.Code, &p.Goal, &p.Details, &p.Owner, &p.Lead, &p.Members, &p.Deadline, &p.Phase, &p.Version, &p.MeetingColor); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Code, &p.Goal, &p.Details, &p.Owner, &p.Lead, &p.Members, &p.Deadline, &p.Phase, &p.Version, &p.MeetingColor, &p.CustomFields); err != nil {
 			return nil, err
 		}
 		list = append(list, p)

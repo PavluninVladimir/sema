@@ -173,7 +173,7 @@ func (s *Server) personalPage(doc *Document, screen string) error {
 	if !doc.deskLive && !doc.pwaLive {
 		doc.Tabs = append(doc.Tabs, Filter{ID: wikiScreen, Title: "Вики"})
 	}
-	doc.Tabs = append(doc.Tabs, hubTabs(project)...)
+	doc.Tabs = append(doc.Tabs, projectTabs(doc, project)...)
 	for i := range doc.Tabs {
 		doc.Tabs[i].ID += suffix
 	}
@@ -317,7 +317,11 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 			if !validProjectColor(color) {
 				return "", errors.New("Выберите цвет из палитры проекта.")
 			}
-			return parent + "@" + id, st.SaveProject(store.PersonalProject{MeetingColor: color, ID: id, Version: version, Name: req.Params["name"], Code: req.Params["code"], Owner: req.Params["owner"], Lead: req.Params["lead"], Goal: req.Params["goal"], Details: req.Params["details"], Deadline: req.Params["deadline"], Phase: req.Params["phase"], Members: req.Params["members"]})
+			fields, err := normalizeProjectFields(req.Params["custom_fields"])
+			if err != nil {
+				return "", err
+			}
+			return parent + "@" + id, st.SaveProject(store.PersonalProject{MeetingColor: color, CustomFields: fields, ID: id, Version: version, Name: req.Params["name"], Code: req.Params["code"], Owner: req.Params["owner"], Lead: req.Params["lead"], Goal: req.Params["goal"], Details: req.Params["details"], Deadline: req.Params["deadline"], Phase: req.Params["phase"], Members: req.Params["members"]})
 		}
 		if version != 0 {
 			return "", store.ErrPersonalTaskChanged
@@ -441,7 +445,7 @@ func (s *Server) personalActions(req actionRequest) (string, error) {
 	return back, st.SavePersonalTask(t)
 }
 
-// pwaPersonalView разворачивает навигацию личных задач как в Desk.
+// pwaPersonalView разворачивает навигацию личных задач как в приложении на Mac.
 // Экраны Вики и формы уже приходят с собственным контекстом.
 func (s *Server) pwaPersonalView(doc *Document) {
 	base, project, _ := strings.Cut(doc.Screen, "@")

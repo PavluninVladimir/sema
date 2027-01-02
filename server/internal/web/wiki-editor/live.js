@@ -3,6 +3,7 @@ import {StateField,StateEffect} from '@codemirror/state'
 import {EditorView,Decoration,WidgetType} from '@codemirror/view'
 import {ensureSyntaxTree,syntaxTree} from '@codemirror/language'
 import {front} from './properties.js'
+import {wikiImageURL,imagePageBytes,imagePageCount} from './wiki_images.js'
 
 export const setMode=StateEffect.define()
 export const mode=StateField.define({create:()=> 'live',update:(v,tr)=>tr.effects.find(e=>e.is(setMode))?.value??v})
@@ -12,6 +13,20 @@ class Diagram extends WidgetType {
   toDOM(view){
     const block=this.block
     return diagramCard(block.kind,block.code,()=>view.dom.dispatchEvent(new CustomEvent('wiki-edit-diagram',{detail:block,bubbles:true})))
+  }
+}
+class WikiImage extends WidgetType {
+  constructor(image,alt){super();this.image=image;this.alt=alt}
+  eq(other){return this.image?.src===other.image?.src&&this.alt===other.alt}
+  toDOM(){
+    if(!this.image){const text=document.createElement('span');text.textContent=this.alt;return text}
+    const image=document.createElement('img')
+    image.className='wiki-inline-image'
+    image.alt=this.alt
+    image.width=this.image.width;image.height=this.image.height
+    image.loading='lazy';image.decoding='async'
+    image.src=this.image.src
+    return image
   }
 }
 class Task extends WidgetType {
@@ -32,6 +47,7 @@ class Task extends WidgetType {
 }
 export function decorate(state) {
   const ranges=[],doc=state.doc, display=state.field(mode), sel=state.selection.main
+  let images=0, imageBytes=0
   const editing=(a,b)=>display==='live' && sel.from<=b && sel.to>=a
   const hide=(a,b)=>{if(a<b)ranges.push(Decoration.replace({}).range(a,b))}
   const mark=(a,b,cls)=>{if(a<b)ranges.push(Decoration.mark({class:'wk-'+cls}).range(a,b))}
@@ -43,6 +59,14 @@ export function decorate(state) {
   tree.iterate({from:end,enter(n){
     const {from:a,to:b,name}=n
     if(a<end)return
+    if(name==='Image'&&!editing(a,b)&&doc.lineAt(a).number===doc.lineAt(b-1).number){
+      const url=n.node.getChild('URL'),marks=n.node.getChildren('LinkMark')
+      const alt=marks.length>1?doc.sliceString(marks[0].to,marks[1].from):''
+      const image=url&&images<imagePageCount?wikiImageURL(doc.sliceString(url.from,url.to),imagePageBytes-imageBytes):null
+      if(image){images++;imageBytes+=image.size}
+      ranges.push(Decoration.replace({widget:new WikiImage(image,alt)}).range(a,b))
+      return false
+    }
     if(name==='TaskMarker'){
       ranges.push(Decoration.replace({widget:new Task(doc.sliceString(a+1,b-1)!==' ')}).range(a,b))
       if(doc.sliceString(a+1,b-1)!==' ')mark(b,doc.lineAt(b).to,'strike')

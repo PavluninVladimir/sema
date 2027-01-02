@@ -20,3 +20,12 @@ func RequireSource(st *store.Store, kind, id string) error {
 	}
 	return nil
 }
+
+// RequireMailSource checks the route for the mailbox's configured name.
+// An empty name denotes the primary mailbox on older saved messages.
+func (e *Engine) RequireMailSource(account string) error {
+	if e.profileWorkersPaused() {
+		return ErrSourceAssignedElsewhere
+	}
+	return RequireSource(e.store, "mail", e.accountOr(account))
+}

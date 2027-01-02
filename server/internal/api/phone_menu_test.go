@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,6 +148,34 @@ func TestPhoneTabsPreserveOwnerChoice(t *testing.T) {
 	}
 	if len(doc.PhoneTabs) != 2 || doc.PhoneTabs[0].ID != "tasks" || doc.PhoneTabs[1].ID != "inbox" {
 		t.Errorf("сохранённый выбор изменился: %+v", doc.PhoneTabs)
+	}
+}
+
+func TestPhonePWAUsesWikiTabAndKeepsPersonalTasks(t *testing.T) {
+	s, st := testServer(t)
+	if err := st.SetSetting("menu.tabs", "inbox,tasks,"+wikiScreen+","+personalScreen+",ask"); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := s.buildScreenForPhone(wikiScreen, "", "", 0, true, false, wikiPWALive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabs := toScreen(doc).TabBar
+	if len(tabs) != 3 || tabs[1].Addr != wikiScreen || tabs[1].Name != "Вики" ||
+		tabs[1].Icon != "desk-book-open" || !web.HasIcon(tabs[1].Icon) || !tabs[1].Selected {
+		t.Fatalf("нижняя панель: %+v", tabs)
+	}
+	if !slices.ContainsFunc(doc.Screens, func(item Screen) bool { return item.ID == personalScreen && item.Title == "Личные задачи" }) ||
+		!slices.ContainsFunc(doc.Tabs, func(tab Filter) bool { return tab.ID == personalScreen }) {
+		t.Fatalf("личные задачи должны открываться из меню и из Вики: %+v / %+v", doc.Screens, doc.Tabs)
+	}
+	desktop, err := s.buildScreenForPhone(wikiScreen, "", "", 0, false, false, wikiPWALive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(desktop.PhoneTabs, func(item Screen) bool { return item.ID == "tasks" }) ||
+		slices.ContainsFunc(desktop.Screens, func(item Screen) bool { return item.ID == personalScreen }) {
+		t.Fatalf("навигация десктопа изменилась: %+v", desktop.PhoneTabs)
 	}
 }
 

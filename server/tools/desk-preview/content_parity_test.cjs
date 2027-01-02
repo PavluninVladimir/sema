@@ -8,13 +8,20 @@ const script = require.resolve('../../internal/web/static/content_parity.js');
 function loadMailList(fetch, ajax) {
   const handlers = new Map();
   const bodyHandlers = new Map();
+  function listen(map, name, callback) {
+    const earlier = map.get(name);
+    map.set(name, (...args) => {
+      earlier?.(...args);
+      callback(...args);
+    });
+  }
   let screen = null;
   let backButtons = [];
   let queries = {};
   const scope = {
     document: {
-      body: { addEventListener(name, callback) { bodyHandlers.set(name, callback); } },
-      addEventListener(name, callback) { handlers.set(name, callback); },
+      body: { addEventListener(name, callback) { listen(bodyHandlers, name, callback); } },
+      addEventListener(name, callback) { listen(handlers, name, callback); },
       createElement: button,
       getElementById: () => screen,
       querySelector: selector => queries[selector] || null,
@@ -25,6 +32,9 @@ function loadMailList(fetch, ajax) {
     URLSearchParams,
     fetch,
     htmx: { ajax },
+    window: { sema: {}, addEventListener() {} },
+    setInterval() {},
+
     localStorage: {},
     matchMedia: () => ({ addEventListener() {} }),
     ResizeObserver: class { disconnect() {} },
@@ -174,6 +184,29 @@ test('Панель отменяет старую загрузку и не пок
   assert.equal(items.textContent, 'Нет доступа');
   assert.equal(dates.hidden, true);
   assert.equal(items.attributes.has('aria-busy'), false);
+});
+
+test('Закрытие панели дня возвращает фокус к меню действий на телефоне', () => {
+  const { mail } = loadMailList();
+  const summary = button();
+  const close = button();
+  close.hasAttribute = name => name === 'data-mail-day-close';
+  const trigger = button();
+  trigger.dataset.mailSection = 'day';
+  trigger.closest = selector => selector === '.row-menu' ? {querySelector: () => summary} : null;
+  const panel = {};
+  const screen = {
+    contains: node => node === close,
+    querySelector: () => panel,
+    querySelectorAll: () => [trigger],
+    removeAttribute() {},
+  };
+  mail.setWorkspace({screen, kind: 'day'});
+
+  assert.ok(mail.mailClick({target: {closest: selector => selector.includes('[data-mail-day-close]') ? close : null}}));
+  assert.equal(panel.hidden, true);
+  assert.equal(trigger.attributes.get('aria-expanded'), 'false');
+  assert.equal(summary.focused, true);
 });
 
 test('Переход к Сёме не передаёт контекст письма, возврат восстанавливает адрес и поиск', () => {

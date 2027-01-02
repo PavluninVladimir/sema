@@ -15,7 +15,7 @@ func TestPWAAgentDevelopmentNoteRespectsAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const note = "Разработка доступна в Desk"
+	const note = "Разработка доступна в приложении на Mac"
 	agents := "/ui?screen=" + url.QueryEscape(agentsScreen)
 	for _, mode := range []string{store.ProfileNormal, store.ProfileLocal, store.ProfileHybrid} {
 		t.Run(mode, func(t *testing.T) {
@@ -39,12 +39,16 @@ func TestPWAAgentDevelopmentNoteRespectsAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, item := range desk.Panel {
-				if item.ID == developmentScreen && item.Title == "Разработка" {
-					return
-				}
+			if len(desk.Panel) != 0 || desk.PanelTitle != "" || desk.ActivePanel != "" {
+				t.Fatal("настройки агентов приложении на Mac должны открываться внутри карточки пространства")
 			}
-			t.Fatal("Desk потерял свою ссылку на разработку")
+			development, err := s.buildScreenForPhone(developmentScreen, "", "", 0, false, false, deskLayout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if development.Screen != developmentScreen || development.ActivePanel != developmentScreen {
+				t.Fatalf("Desk потерял экран разработки: %q, раздел %q", development.Screen, development.ActivePanel)
+			}
 		})
 	}
 	if err := st.SetProfileMode(store.ProfileNormal); err != nil {

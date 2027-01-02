@@ -20,6 +20,8 @@ import (
 	"sync"
 
 	"github.com/andybalholm/brotli"
+	"github.com/tdewolff/parse/v2"
+	"github.com/tdewolff/parse/v2/css"
 	"golang.org/x/net/http/httpguts"
 )
 
@@ -62,6 +64,8 @@ var build = func() string {
 	}
 	h.Write([]byte(iconSpriteName))
 	h.Write(iconSprite)
+	h.Write([]byte(shellStyleName))
+	h.Write(shellStyles())
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }()
 
@@ -89,8 +93,32 @@ var shellStyles = sync.OnceValue(func() []byte {
 		out.Write(data)
 		out.WriteByte('\n')
 	}
-	return out.Bytes()
+	return compactShellCSS(stripCSS(out.Bytes()))
 })
+
+// compactShellCSS сохраняет пробельные токены между правилами и значениями.
+// Лексер оставляет содержимое строк и URL как есть.
+func compactShellCSS(src []byte) []byte {
+	input := parse.NewInputBytes(src)
+	defer input.Restore()
+	lexer := css.NewLexer(input)
+	var out bytes.Buffer
+	out.Grow(len(src))
+	offset := 0
+	for {
+		kind, token := lexer.Next()
+		if kind == css.ErrorToken {
+			out.Write(src[offset:])
+			return out.Bytes()
+		}
+		offset += len(token)
+		if kind == css.WhitespaceToken {
+			out.WriteByte(' ')
+			continue
+		}
+		out.Write(token)
+	}
+}
 
 // stamped — файлы, в которых есть метка версии: они отдаются с подстановкой
 var stamped = map[string]string{"workspace.html": "text/html; charset=utf-8", "sw.js": "text/javascript; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
@@ -354,7 +382,7 @@ func encodeShellFile(name string, b []byte) *shellFile {
 		// уже сжат сборкой htmx: разбирать нечего
 	case strings.HasSuffix(name, ".js"):
 		b = stripJS(b)
-	case strings.HasSuffix(name, ".css"):
+	case strings.HasSuffix(name, ".css") && name != shellStyleName:
 		b = stripCSS(b)
 	}
 	f := &shellFile{raw: b}

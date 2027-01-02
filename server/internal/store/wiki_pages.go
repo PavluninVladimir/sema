@@ -32,17 +32,22 @@ func (s *Store) WikiPages(project, query string) ([]WikiPage, error) {
 	}
 	defer rows.Close()
 	query = strings.ToLower(strings.TrimSpace(query))
+	labelQuery := wikiDiagramLabelQuery(query)
 	var pages []WikiPage
 	for rows.Next() {
 		var p WikiPage
 		if err := rows.Scan(&p.ID, &p.Project, &p.Title, &p.Body, &p.Version, &p.Updated, &p.Parent, &p.Favorite); err != nil {
 			return nil, err
 		}
-		if query != "" && !strings.Contains(strings.ToLower(p.Title), query) && !strings.Contains(strings.ToLower(p.Body), query) {
+		pageMatches := query == "" || strings.Contains(strings.ToLower(p.Title), query) || strings.Contains(strings.ToLower(p.Body), query)
+		if !pageMatches && !labelQuery {
 			continue
 		}
 		// Не передаём весь документ в список.
 		p.Body = wikiSummary(p.Body)
+		if !pageMatches && !wikiLabelMatches(p.Body, query) {
+			continue
+		}
 		if utf8.RuneCountInString(p.Body) > 120 {
 			p.Body = string([]rune(p.Body)[:120]) + "…"
 		}
@@ -69,9 +74,6 @@ func writePage(tx *sql.Tx, p WikiPage) error {
 	p.Title = strings.TrimSpace(p.Title)
 	if p.Title == "" || utf8.RuneCountInString(p.Title) > 180 {
 		return errors.New("Укажите название страницы до 180 символов.")
-	}
-	if len(p.Body) > 128<<10 {
-		return errors.New("Текст больше 128 КБ. Разделите его на несколько страниц.")
 	}
 	if p.ID == "" || p.Version < 0 {
 		return ErrWikiConflict

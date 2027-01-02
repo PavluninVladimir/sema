@@ -242,8 +242,8 @@ func (c personalSyncChange) checkRow(ctx context.Context, tx *sql.Tx) error {
 		}
 	case "pages":
 		project = c.fields[2].(string)
-		title, body := c.fields[0].(string), c.fields[1].(string)
-		if strings.TrimSpace(title) == "" || len([]rune(title)) > 180 || len(body) > 128<<10 {
+		title := c.fields[0].(string)
+		if strings.TrimSpace(title) == "" || len([]rune(title)) > 180 {
 			return errPersonalSyncConstraint
 		}
 	}
@@ -275,7 +275,7 @@ func (c personalSyncChange) remove(ctx context.Context, tx *sql.Tx) error {
 	case "projects":
 		check = `SELECT NOT EXISTS(SELECT 1 FROM personal_tasks WHERE project=?1 UNION ALL SELECT 1 FROM wiki_pages WHERE project=?1
 			UNION ALL SELECT 1 FROM project_mail WHERE project=?1 UNION ALL SELECT 1 FROM project_files WHERE project=?1
-			UNION ALL SELECT 1 FROM meeting_bindings WHERE project=?1)`
+			UNION ALL SELECT 1 FROM project_secrets WHERE project=?1 UNION ALL SELECT 1 FROM meeting_bindings WHERE project=?1)`
 	case "tasks":
 		check = `SELECT NOT EXISTS(SELECT 1 FROM work_links WHERE task=?1 UNION ALL SELECT 1 FROM meeting_tasks WHERE task=?1)`
 	case "pages":

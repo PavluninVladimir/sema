@@ -156,20 +156,24 @@ func (s *Store) SettingInt(d SettingDef) int {
 	// давало 12 — поведение не должно сместиться вместе с местом умолчания
 	return d.readNumber(s.Setting(d.Key, ""))
 }
+
+// ConfiguredSettingInt reads an explicitly set numeric value through its
+// registry definition. The boolean distinguishes inherited defaults from edits.
+func (s *Store) ConfiguredSettingInt(d SettingDef) (int, bool) {
+	return d.parseNumber(s.Setting(d.Key, ""))
+}
+
 func (d SettingDef) readNumber(raw string) int {
-	var v int
-	_, err := fmt.Sscanf(raw, "%d", &v)
-	switch d.Kind {
-	case SettingCount:
-		if err == nil && v >= 0 {
-			return v
-		}
-	default:
-		if err == nil && v > 0 {
-			return v
-		}
+	if v, ok := d.parseNumber(raw); ok {
+		return v
 	}
 	return d.DefaultInt()
+}
+
+func (d SettingDef) parseNumber(raw string) (int, bool) {
+	var v int
+	_, err := fmt.Sscanf(raw, "%d", &v)
+	return v, err == nil && (v > 0 || (v == 0 && d.Kind == SettingCount))
 }
 
 // SettingFlag — включена ли настройка. Читаются те же записи, что писали

@@ -24,7 +24,7 @@ FROM alpine:3.24
 # tesseract — распознавание картинок на Linux (на маке эту работу делает Vision)
 # sqlite — чтобы смотреть базу через docker exec, а не с хозяина: снаружи
 # блокировки не работают, и база уже один раз была повреждена так
-RUN apk add --no-cache ca-certificates poppler-utils tzdata tesseract-ocr tesseract-ocr-data-rus tesseract-ocr-data-eng sqlite \
+RUN apk add --no-cache nodejs npm ca-certificates poppler-utils tzdata tesseract-ocr tesseract-ocr-data-rus tesseract-ocr-data-eng sqlite \
  && adduser -D -u 10001 sema
 
 WORKDIR /data
@@ -34,6 +34,7 @@ COPY --from=build /out/sema /usr/local/bin/sema
 VOLUME ["/data"]
 EXPOSE 8765
 USER sema
+ENV HOME=/data/.sema-home PATH="/data/.sema-home/.local/bin:/usr/local/bin:/usr/bin:/bin"
 
 # Часовой пояс берётся из браузера (настройка app.timezone) или задаётся
 # при запуске: -e TZ=Europe/Berlin. Модели на хозяине (LM Studio, Ollama)

@@ -72,7 +72,7 @@ func (s *Server) knowledgePage(doc *Document, part, project string, projects []s
 		doc.Panel[0].ID = wikiScreen
 	}
 	doc.ActivePanel = panel + scope
-	doc.Tabs = append([]Filter{{ID: wikiScreen, Title: "Вики"}, {ID: personalScreen, Title: "Задачи"}}, hubTabs(project)...)
+	doc.Tabs = append([]Filter{{ID: wikiScreen, Title: "Вики"}, {ID: personalScreen, Title: "Задачи"}}, projectTabs(doc, project)...)
 	for i, tab := range doc.Tabs {
 		if arg != "" && (mode == "list" || mode == "board" || mode == "calendar") && (tab.ID == hub+"board" || tab.ID == hub+"list" || tab.ID == hub+"calendar") {
 			doc.Tabs[i].ID += ":" + arg
@@ -83,6 +83,8 @@ func (s *Server) knowledgePage(doc *Document, part, project string, projects []s
 	switch mode {
 	case "audit", "shared", "access", "share", "review", "incoming", "retained", "withdrawn":
 		return s.sharePage(doc, mode, arg, project)
+	case "secrets":
+		return s.projectSecretsPage(doc, project, arg)
 	case "files":
 		return s.projectDocumentPage(doc, project, arg)
 	case "import":
@@ -131,10 +133,14 @@ func (s *Server) knowledgePage(doc *Document, part, project string, projects []s
 		back := taskAddr(arg)
 		if wiki {
 			back = wikiAddr(arg)
+			doc.Heading = "История версий"
 		}
 		doc.Components = []Component{backCrumb(back, "Назад", doc.Heading)}
 		for i, v := range list {
 			c := Component{Type: "section", Collapsed: true, Title: fmt.Sprintf("№ %d · %s · %s", v.Version, v.Author, time.Unix(v.Stamp, 0).Format("02.01.2006 15:04")), Caption: v.Title, Children: []Component{{Type: "text", Text: v.Body}}}
+			if wiki {
+				c.Children[0].Style = "wiki-body"
+			}
 			if wiki && i > 0 {
 				a := workButton("Восстановить", "restore", fmt.Sprintf("%s~%d~%d", arg, list[0].Version, v.Version))
 				a.Confirm = "Восстановить редакцию как новую?"
@@ -216,10 +222,41 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 			if p.ID != project {
 				continue
 			}
+			edit := workGo(personalScreen+"~manage"+scope, "Изменить проект")
+			if doc.deskLive {
+				edit.Style = "primary"
+				doc.ToolbarActions = append([]Action{edit}, doc.ToolbarActions...)
+			}
 			doc.Heading = p.Name
-			doc.Subheading = strings.Join([]string{p.Code, p.Phase, p.Deadline}, " · ")
+			doc.Subheading = projectOverviewDetails(p.Code, p.Phase, p.Deadline)
 			workRow(doc, p.Goal, p.Details)
-			workRow(doc, "Владелец · "+p.Owner, "Ответственный · "+p.Lead+" · Участники · "+p.Members)
+			owner := projectOverviewFact("Владелец", p.Owner)
+			people := projectOverviewDetails(projectOverviewFact("Ответственный", p.Lead), projectOverviewFact("Участники", p.Members))
+			if owner == "" {
+				owner, people = people, ""
+			}
+			if owner != "" {
+				workRow(doc, owner, people)
+			}
+			if doc.deskLive && !doc.guest {
+				counts, err := st.ProjectCounts(p.ID)
+				if err != nil {
+					return err
+				}
+				doc.Components = append(doc.Components, projectCountsSection(counts))
+				if !doc.delegated {
+					workButtons(doc, workGo(projectSecretsScreen+scope, "Секреты проекта"))
+				}
+				color, tint := projectOverviewColor(p.MeetingColor)
+				doc.Components = append(doc.Components, Component{Type: "row", Subtitle: "Цвет проекта", Caption: color, Tint: tint})
+				if fields, err := parseProjectFields(p.CustomFields); err == nil && len(fields) > 0 {
+					section := Component{Type: "section", Title: "Дополнительные поля"}
+					for _, field := range fields {
+						section.Children = append(section.Children, Component{Type: "row", Subtitle: field.Name, Detail: field.Value})
+					}
+					doc.Components = append(doc.Components, section)
+				}
+			}
 			var n [3]int
 			over := 0
 			var soon []store.PersonalTask
@@ -247,7 +284,11 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 					return err
 				}
 			}
-			workButtons(doc, workGo(personalScreen+"~manage"+scope, "Изменить проект"), workGo(hub+"share:project:"+project, "Материалы проекта"), workGo(hub+"share:dates:"+project, "Опубликовать сроки"), workGo(hub+"access"+scope, "Разрешения"))
+			actions := []Action{workGo(hub+"share:project:"+project, "Материалы проекта"), workGo(hub+"share:dates:"+project, "Опубликовать сроки"), workGo(hub+"access"+scope, "Разрешения")}
+			if !doc.deskLive {
+				actions = append([]Action{edit}, actions...)
+			}
+			workButtons(doc, actions...)
 			return nil
 		}
 		return store.ErrPersonalTaskChanged

@@ -61,7 +61,7 @@ func (g *vaultLocal) Deliver(p v.Prompt, value []byte) bool {
 	return g.handoff(g.ctx, g.binding, value)
 }
 func (g *vaultLocal) Audit(action v.Action, ok bool) {
-	g.engine.store.LogSecret(store.SecretUse{Name: "vault-v3", Who: "Desk", Granted: ok, Note: string(action)})
+	g.engine.store.LogSecret(store.SecretUse{Name: "vault-v3", Who: "Сёма на Mac", Granted: ok, Note: string(action)})
 }
 
 // Только доверенный локальный адаптер. Сетевой транспорт не получает ни

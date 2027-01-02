@@ -156,7 +156,7 @@ func (e *Engine) SendClientDraft(draft store.MailDraft) error {
 	if err != nil {
 		return err
 	}
-	if err := RequireSource(e.store, "mail", account.Name); err != nil {
+	if err := e.RequireMailSource(account.Name); err != nil {
 		return err
 	}
 	if !e.sendsByEWS(account.Name) {

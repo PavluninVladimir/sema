@@ -276,6 +276,9 @@ func (e *Engine) DrawImage(ctx context.Context, description string) (*ImageReady
 	if e.protectedProfile() {
 		return nil, llm.ErrLocalModelsOnly
 	}
+	if e.modelRemote() {
+		return nil, fmt.Errorf("генерация изображений на другой станции недоступна")
+	}
 	description = strings.TrimSpace(description)
 	if description == "" {
 		return nil, fmt.Errorf("пустое описание картинки")

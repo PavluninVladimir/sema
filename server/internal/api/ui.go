@@ -7,9 +7,11 @@ import "strings"
 // Новая задача = новый набор компонентов, без изменения клиента.
 
 type Document struct {
-	Wiki         *wikiWorkspace `json:"wiki,omitempty"`
-	MailProjects bool           `json:"mailProjects,omitempty"` // Владелец Desk может связывать локальные письма с проектами.
-	MailSender   *deskSender    `json:"mailSender,omitempty"`
+	DeskNotificationCount *int           `json:"deskNotificationCount,omitempty"`
+	SpaceExchange         *spaceExchange `json:"spaceExchange,omitempty"`
+	Wiki                  *wikiWorkspace `json:"wiki,omitempty"`
+	MailProjects          bool           `json:"mailProjects,omitempty"` // Владелец Desk может связывать локальные письма с проектами.
+	MailSender            *deskSender    `json:"mailSender,omitempty"`
 	// Версия словаря, на котором собран документ: клиент сверяет со своей
 	// (см. dictionary.go). Отсутствует у документов старых серверов
 	Dictionary int `json:"dictionary,omitempty"`
@@ -128,7 +130,7 @@ type Document struct {
 	// нужен. Наружу не уходит
 	ownSearch bool
 	// offline — экран собирается для индекса настроек (`settings_index.go`): ни
-	// сети, ни записи, ни запросов к жителю машины. Сборщик, которому для
+	// сети, ни записи, ни запросов к агенту. Сборщик, которому для
 	// показа нужен такой шаг (список моделей у сервера эмбеддингов, цифры
 	// экономии агента, вопрос шлюзу), при этом признаке берёт запомненное или
 	// молчит. Признак живёт у документа, а не у сервера: сборки идут
@@ -152,12 +154,16 @@ type Document struct {
 	// guest — экран собирает тот, кому нельзя смотреть доступ (токен без права
 	// «всё»): поиск по настройкам не показывает ему настройки входа. Наружу не
 	// уходит
-	guest       bool
-	desk        bool // Клиент Desk, в том числе запрос из поиска или снимок.
-	deskSource  deskSourceKey
-	deskTargets []string
-	deskLive    bool // Только интерактивный экран владельца Desk. Не сериализуется.
-	pwaLive     bool // Интерактивный HTML владельца. Не даёт доступа к действиям Desk.
+	guest            bool
+	desk             bool // Клиент Desk, в том числе запрос из поиска или снимок.
+	deskSource       deskSourceKey
+	deskTargets      []string
+	modelControlLive bool
+	modelControlDesk bool
+	programWho       string
+	delegated        bool // Экран получен по удалённому доступу к профилю.
+	deskLive         bool // Только интерактивный экран владельца Desk. Не сериализуется.
+	pwaLive          bool // Интерактивный HTML владельца. Не даёт доступа к действиям Desk.
 }
 
 type Filter struct {

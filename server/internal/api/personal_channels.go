@@ -8,6 +8,31 @@ import (
 	"time"
 )
 
+type spaceExchange struct {
+	ProfileStatus   string             `json:"profileStatus,omitempty"`
+	ProfilePeer     string             `json:"profilePeer,omitempty"`
+	ProfileSelected bool               `json:"profileSelected,omitempty"`
+	Agents          []spaceAgent       `json:"agents,omitempty"`
+	MailRemote      int                `json:"mailRemote,omitempty"`
+	ModelMode       string             `json:"modelMode,omitempty"`
+	Listen          string             `json:"listen"`
+	Paired          bool               `json:"paired"`
+	Connected       bool               `json:"connected"`
+	Enabled         bool               `json:"enabled"`
+	Destinations    []spaceDestination `json:"destinations"`
+}
+type spaceDestination struct {
+	Name      string `json:"name"`
+	Agent     string `json:"agent"`
+	Granted   bool   `json:"granted"`
+	Available bool   `json:"available"`
+}
+
+func availableForExchange(links map[string]string, agent string, allowed bool) bool {
+	_, online := links[agent]
+	return online && agent != "" && allowed
+}
+
 const syncScreen = agentsScreen + "~sync"
 
 func (s *Server) buildPersonalChannels(doc *Document) error {
@@ -34,7 +59,24 @@ func (s *Server) buildPersonalChannels(doc *Document) error {
 	row("На этом устройстве", strings.Join(items, "\n"))
 	row("Что попадёт на другие устройства", "Проекты, задачи с комментариями и чек-листами, страницы Вики со встроенными схемами и их связи. Изменения и удаления передаются в обе стороны. Почта, календари, файлы, память, ключи и системные задания в этот обмен не входят.")
 	f := s.eng.Federation()
-	if !f.Enabled() {
+	links := s.agentLinksFor(doc)
+	summary := &spaceExchange{Connected: len(links) > 0, Enabled: f.Enabled(), Destinations: []spaceDestination{}}
+	if doc.deskLive && !doc.guest {
+		summary.Listen = s.eng.AgentListen()
+		_, summary.Paired = s.eng.Store().Agent("Mac-Desktop")
+		summary.Agents, err = s.spaceAgents(links)
+		if err != nil {
+			return err
+		}
+		summary.ModelMode = s.eng.ModelControl().Mode
+		for _, l := range s.eng.MailControl().Links {
+			if !l.Grant {
+				summary.MailRemote++
+			}
+		}
+		doc.SpaceExchange = summary
+	}
+	if !summary.Enabled {
 		row("Обмен выключен", "Включите «Обмен через агента» на обоих устройствах. В карточке агента разрешите «Обмен».", Action{Action: "$goto", Target: exchangeScreen, Label: "Настроить обмен"})
 		return nil
 	}
@@ -42,21 +84,31 @@ func (s *Server) buildPersonalChannels(doc *Document) error {
 	if err != nil {
 		return err
 	}
-	links := s.agentLinksFor(doc)
 	for _, p := range peers {
 		if !p.Active() {
 			continue
 		}
-		title := p.Agent + " · " + p.ID
+
 		state, on := f.PersonalChannel(p.ID)
-		_, online := links[p.Agent]
+		available := availableForExchange(links, p.Agent, s.eng.AgentAllowed(p.Agent, "обмен"))
+		name := p.Address
+		if name == "" {
+			name = p.ID
+		}
+		if available || on {
+			summary.Destinations = append(summary.Destinations, spaceDestination{Name: name, Agent: p.Agent, Granted: on, Available: available})
+		}
+		if !available && !on {
+			continue
+		}
+		title := name + " · через " + p.Agent
 		if !on {
 			row(title, "Сверьте отпечаток на втором устройстве · "+p.Fingerprint())
 			add(Component{Type: "button", Actions: []Action{{Action: "personal_sync_on", Target: p.ID, Label: "Подключить через агента", Confirm: "Разрешить обмен всеми перечисленными записями с узлом " + p.ID + " через «" + p.Agent + "»? На втором устройстве тоже потребуется подтверждение.", ConfirmOK: "Разрешить обмен"}}})
 			continue
 		}
 		status := "Ожидаем подтверждения или связи со вторым устройством"
-		if !online || !s.eng.AgentAllowed(p.Agent, "обмен") {
+		if !available {
 			status = "Агент недоступен. Изменения остаются на устройстве."
 		} else if state.Sent > 0 {
 			status = "Последняя успешная отправка · " + time.Unix(state.Sent, 0).Format("02.01 15:04:05")

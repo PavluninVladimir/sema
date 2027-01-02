@@ -54,20 +54,34 @@ type Session struct {
 }
 
 func Dial(conf config.Mail, tokens TokenSource) (*Session, error) {
-	return dialIMAP(conf, tokens, nil)
+	return DialGuarded(conf, tokens, nil)
 }
-func dialIMAP(conf config.Mail, tokens TokenSource, options *imapclient.Options) (*Session, error) {
+
+// DialGuarded checks access before dialing, before OAuth and on outgoing
+// IMAP bytes for the lifetime of the session.
+func DialGuarded(conf config.Mail, tokens TokenSource, check func() error) (*Session, error) {
+	return dialIMAP(conf, tokens, nil, check)
+}
+
+func dialIMAP(conf config.Mail, tokens TokenSource, options *imapclient.Options, check func() error) (*Session, error) {
 	if conf.Auth == config.AuthEWS {
-		return DialEWS(conf, ews.Options{})
+		return DialEWS(conf, ews.Options{BeforeRequest: check})
 	}
 	addr := fmt.Sprintf("%s:%d", conf.IMAPHost, conf.IMAPPort)
-	c, err := imapclient.DialTLS(addr, options)
+	c, err := dialIMAPClient(addr, options, check)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
 	}
 	if tokens != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		token, err := tokens(ctx)
+		var token string
+		var err error
+		if check != nil {
+			err = check()
+		}
+		if err == nil {
+			token, err = tokens(ctx)
+		}
 		cancel()
 		if err == nil {
 			err = c.Authenticate(&xoauth2{user: conf.Username, token: token})
@@ -105,7 +119,7 @@ func DialEWS(conf config.Mail, opts ews.Options) (*Session, error) {
 		Login:    conf.Username,
 		Password: conf.IMAPPassword(),
 		Auth:     conf.EWSAuth,
-		CAFile:   conf.EWSCA,
+		CAFile:   conf.EWSCA, BeforeRequest: opts.BeforeRequest,
 	}, opts)
 	if err != nil {
 		return nil, err

@@ -53,7 +53,7 @@ func (s *Server) signalFields(doc *Document, t store.PersonalTask) error {
 			mode.OptionLabels = append(mode.OptionLabels, "Push · "+engine.PushDeviceLabel(d))
 		}
 	}
-	mode.Hint = "Для системных баннеров на Mac включите уведомления в Сёме и в macOS. Будильник повторяет звук при работающем Desk."
+	mode.Hint = "Для системных баннеров на Mac включите уведомления в Сёме и в macOS. Будильник повторяет звук пока приложение на Mac открыто."
 	zoneLabel := s.eng.Timezone()
 	if zoneLabel == "Local" || zoneLabel == "" {
 		zoneLabel = "местное время сервера (UTC" + s.calendarTime().In(time.Local).Format("-07:00") + ")"

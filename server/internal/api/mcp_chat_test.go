@@ -69,13 +69,13 @@ func TestIntegrationsChatSwitch(t *testing.T) {
 	if f := fieldOf(overview, "mcp-chat-sing", "class"); f == nil || f.Type != "segments" || f.Value != store.ClassSecret || len(f.Options) != 3 {
 		t.Errorf("класс данных: %+v", f)
 	}
-	// у сервера жителя машины «В чате» нет вовсе: честная строка вместо формы
+	// у сервера агента «В чате» нет вовсе: честная строка вместо формы
 	agentDoc := serverDoc(t, s, entityAddr(mcpScreen, "агент", ""))
 	if docByID(agentDoc, "mcp-chat-агент") != nil || docByID(agentDoc, "mcp-chat-no") == nil {
-		t.Error("серверу жителя машины предложили открыться чату или не объяснили, почему нет")
+		t.Error("серверу агента предложили открыться чату или не объяснили, почему нет")
 	}
 	if _, err := s.execute(actionRequest{Action: "toggle_mcp_chat", Target: "агент"}); err == nil {
-		t.Error("сервер жителя машины открылся чату")
+		t.Error("сервер агента открылся чату")
 	}
 
 	// прежний переключатель работает под прежним именем
@@ -147,7 +147,7 @@ func TestAddMCPOpensChatByDefault(t *testing.T) {
 		t.Errorf("wiki: %+v", wiki)
 	}
 	if code.Chat {
-		t.Error("сервер жителя машины открыт чату по умолчанию")
+		t.Error("сервер агента открыт чату по умолчанию")
 	}
 }
 

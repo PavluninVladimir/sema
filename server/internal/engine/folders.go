@@ -10,6 +10,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -148,6 +149,9 @@ func (e *Engine) foldersWithMailLock(ctx context.Context) (int, string, error) {
 	var firstErr error
 	for _, acct := range e.Accounts() {
 		n, box, err := e.foldersBatchAccount(ctx, acct)
+		if errors.Is(err, ErrSourceAssignedElsewhere) {
+			continue
+		}
 		if err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -354,7 +358,7 @@ func (e *Engine) indexArchived(ctx context.Context, f *mail.Fetched, account, fo
 	var vec []float32
 	if e.embedder != nil {
 		var eerr error
-		vec, eerr = e.embedIfAllowed(ctx, embText(m.FromAddr, m.Subject, m.Snippet))
+		vec, eerr = e.embedMailText(ctx, m)
 		if eerr != nil {
 			log.Printf("embed %q: %v", m.Subject, eerr)
 		}

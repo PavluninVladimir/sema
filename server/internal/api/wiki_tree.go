@@ -2,7 +2,7 @@ package api
 
 import "github.com/PavluninVladimir/sema/server/internal/store"
 
-// Для живой Вики владельца в Desk и веб-клиенте. Исходники связанных процессов доступны только в редакторе.
+// Для живой Вики владельца в приложении на Mac и веб-клиенте. Исходники связанных процессов доступны только в редакторе.
 type wikiWorkspace struct {
 	Project   string
 	Current   store.WikiPage

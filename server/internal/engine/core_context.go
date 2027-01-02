@@ -23,7 +23,7 @@ func coreLoopback(base string) bool {
 // Core projections include private mail. Only an explicitly trusted local
 // embedding endpoint may receive their text. No automatic provider fallback.
 func (e *Engine) coreModel() (*embed.Embedder, string) {
-	if e.store == nil || e.conf == nil || !e.EmbedTrusted() {
+	if e.store == nil || e.conf == nil || e.modelRemote() || !e.EmbedTrusted() {
 		return nil, ""
 	}
 	base := strings.TrimRight(e.EmbedBaseURL(), "/")
@@ -116,8 +116,13 @@ func (e *Engine) coreLookup(ctx context.Context, filter store.CoreFilter, query 
 }
 
 func (e *Engine) coreContext(ctx context.Context, query string, vec []float32, closed map[string]bool, chatID int64) string {
+	text, _ := e.searchCoreContext(ctx, query, vec, closed, chatID)
+	return text
+}
+
+func (e *Engine) searchCoreContext(ctx context.Context, query string, vec []float32, closed map[string]bool, chatID int64) (string, error) {
 	if e.store == nil {
-		return ""
+		return "", nil
 	}
 	_, key := e.coreModel()
 	if key == "" || e.embedder == nil || e.embedder.BaseURL+"\n"+e.embedder.Model != key {
@@ -130,7 +135,7 @@ func (e *Engine) coreContext(ctx context.Context, query string, vec []float32, c
 	}
 	rows, err := e.store.SearchCore(ctx, f, query, key, vec, 8)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	var b strings.Builder
 	count := 0
@@ -149,7 +154,7 @@ func (e *Engine) coreContext(ctx context.Context, query string, vec []float32, c
 			break
 		}
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 func coreExcerpt(body, q string, size int) string {

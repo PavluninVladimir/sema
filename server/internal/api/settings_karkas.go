@@ -234,7 +234,7 @@ func (s *Server) settingsFrame(doc *Document, screen string, phone bool) {
 	if doc.deskLive {
 		doc.Panel = append(doc.Panel, PanelItem{ID: developmentScreen, Title: "Разработка", Icon: "code"})
 	} else if doc.pwaLive && !doc.guest && baseScreen(screen) == agentsScreen && s.eng.Store().ProfileMode() == store.ProfileNormal {
-		doc.Panel = append(doc.Panel, PanelItem{Kind: "note", Title: "Разработка доступна в Desk"})
+		doc.Panel = append(doc.Panel, PanelItem{Kind: "note", Title: "Разработка доступна в приложении на Mac"})
 	}
 	if group.ID == "" || section == group.ID {
 		return

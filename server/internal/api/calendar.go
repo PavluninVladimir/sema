@@ -55,13 +55,13 @@ func (s *Server) buildCalendar(doc *Document, screen string, desk bool) error {
 		return s.shiftForm(doc, value)
 	case "calendar:colors":
 		if !doc.deskLive {
-			return fmt.Errorf("цвета встреч доступны в Desk")
+			return fmt.Errorf("цвета встреч доступны в приложении на Mac")
 		}
 		s.deskColorForm(doc, value)
 		return nil
 	case "calendar:hours":
 		if !doc.deskLive {
-			return fmt.Errorf("рабочие часы доступны в Desk")
+			return fmt.Errorf("рабочие часы доступны в приложении на Mac")
 		}
 		s.deskHoursForm(doc, value)
 		return nil

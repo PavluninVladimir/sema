@@ -20,7 +20,7 @@ func deskRequest(remote, token string) *http.Request {
 	return r
 }
 
-// Пропуск Sema Desk пускает только по петле, только верным значением и
+// Пропуск приложения на Mac пускает только по петле, только верным значением и
 // исчезает из окружения сразу при чтении: команды и модули Сёмы его не
 // наследуют.
 func TestDeskTokenOnlyByLoopback(t *testing.T) {

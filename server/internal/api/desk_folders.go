@@ -18,6 +18,8 @@ import (
 
 func deskReadProblem(err error) string {
 	switch {
+	case errors.Is(err, engine.ErrSourceAssignedElsewhere):
+		return "Почту загружает другое устройство. Здесь доступны локальные копии."
 	case errors.Is(err, ews.ErrLoginRefused):
 		return "Exchange отклонил вход. Проверьте подключение в настройках ящика."
 	case errors.Is(err, ews.ErrForbidden), ews.IsCode(err, "ErrorAccessDenied"):
@@ -83,6 +85,9 @@ func deskMailboxKey(name string, conf *store.MailConf) deskSourceKey {
 }
 
 func (s *Server) readDeskFolders(key deskSourceKey, warm bool) ([]deskFolder, string) {
+	if err := s.eng.RequireMailSource(key.name); err != nil {
+		return nil, deskReadProblem(err)
+	}
 	data := &s.deskData
 	data.initSlots.Do(func() { data.listSlots = make(chan struct{}, 4); data.warmSlots = make(chan struct{}, 2) })
 	data.listSlots <- struct{}{}
@@ -171,7 +176,8 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 		var load func() ([]deskFolder, string)
 		inbox := screen == "inbox" || screen == sc.ID
 		connected := conf.Auth == store.AuthEWS || conf.Connected != "" || (conf.Host != "" && conf.Password != "" && conf.LastErr == "")
-		if overview || name == current || (inbox && connected) {
+		routeErr := s.eng.RequireMailSource(name)
+		if routeErr == nil && (overview || name == current || (inbox && connected)) {
 			load = func() ([]deskFolder, string) { return s.readDeskFolders(key, inbox) }
 		}
 		result := s.deskData.folders.get(key, load)
@@ -184,10 +190,15 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 				names = append(names, folderLabel(name, nil))
 			}
 		}
+		if errors.Is(routeErr, engine.ErrSourceAssignedElsewhere) && !slices.ContainsFunc(names, func(f deskFolder) bool { return strings.EqualFold(f.name, "INBOX") }) {
+			names = append(names, folderLabel("INBOX", nil))
+		}
 		section := Component{Type: "section", Title: name}
 		if overview {
 			status := result.problem
-			if result.loading {
+			if routeErr != nil {
+				status = "Почту загружает другое устройство. Здесь доступны локальные копии."
+			} else if result.loading {
 				status = "Обновляем папки…"
 				if doc.pwaLive {
 					section.Style = "folders-loading"
@@ -221,7 +232,11 @@ func (s *Server) deskFolderMenu(doc *Document, screen string) {
 			label := info.title
 			pos := engine.MailPosition{Account: name, Folder: folder}
 			target := mailClientScreen + "folder~" + clientPosition(pos)
-			boxes[i].Children = append(boxes[i].Children, Screen{ID: target, Title: label, Icon: info.icon, Badge: info.badge})
+			if errors.Is(routeErr, engine.ErrSourceAssignedElsewhere) && strings.EqualFold(folder, "INBOX") {
+				target = sc.ID
+			} else {
+				boxes[i].Children = append(boxes[i].Children, Screen{ID: target, Title: label, Icon: info.icon, Badge: info.badge})
+			}
 			if overview {
 				section.Children = append(section.Children, Component{Type: "row", Subtitle: label, Actions: []Action{calendarLink(target, "Открыть")}})
 			}

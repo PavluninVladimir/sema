@@ -135,7 +135,7 @@ func loginFact(m *store.MCPServer, v engine.MCPLoginView) Prop {
 }
 
 // mcpCanLogin — у сервера бывает вход OAuth: он по адресу и без постоянного
-// ключа. Серверу жителя машины и серверу с ключом входить некуда.
+// ключа. Серверу агента и серверу с ключом входить некуда.
 func mcpCanLogin(m *store.MCPServer) bool { return m.Agent == "" && m.Secret == "" }
 
 // mcpPrimary — единственная кнопка строки и шапки сервера: то, что сейчас
@@ -256,7 +256,7 @@ func (s *Server) integrationsActions(req actionRequest) (string, error) {
 
 			LoginScope: req.Params["login_scope"],
 			// заведённый человеком сервер по HTTP открыт чату: подключил — модель
-			// видит его инструменты. Сервер жителя машины — нет, у него инструменты кода
+			// видит его инструменты. Сервер агента — нет, у него инструменты кода
 			Chat:     strings.TrimSpace(req.Params["agent"]) == "",
 			About:    strings.TrimSpace(req.Params["about"]),
 			Keywords: strings.TrimSpace(req.Params["keywords"]),
@@ -346,7 +346,7 @@ func (s *Server) integrationsActions(req actionRequest) (string, error) {
 		// по кнопке проходит всегда
 		origin := req.origin
 		if req.desk {
-			// в Sema Desk браузер не знает пропуска приложения: с входа он
+			// в Сёма на Mac браузер не знает пропуска приложения: с входа он
 			// вернётся во временную дверь (door.go), а не на адрес окна
 			o, err := s.doorOrigin()
 			if err != nil {

@@ -46,6 +46,15 @@ func wsSample(t *testing.T) *config.Config {
 
 func TestWorkspaceMigrationAndRestore(t *testing.T) {
 	c := wsSample(t)
+	original, err := store.OpenReadOnly(c.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, node, err := original.FullProfileOrigin()
+	original.Close()
+	if err != nil || workspace == "" || node == "" {
+		t.Fatalf("исходный профиль не закреплён: %q, %q, %v", workspace, node, err)
+	}
 	out := filepath.Join(t.TempDir(), "closed")
 	before, err := PrepareWorkspace(c, "")
 	if err != nil || before.Ready || before.Files != 1 || before.Counts["file_sources"] != 1 {
@@ -63,6 +72,17 @@ func TestWorkspaceMigrationAndRestore(t *testing.T) {
 		}
 		t.Fatalf("запуск закрытого профиля: %v", err)
 	}
+	sealed, err := store.OpenReadOnly(filepath.Join(out, "source", "sema.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealedWorkspace, sealedNode, err := sealed.FullProfileOrigin()
+	sealedID, idErr := sealed.FullProfileWorkspace()
+	sealed.Close()
+	if err != nil || idErr != nil || sealedWorkspace != workspace || sealedNode != node || sealedID == workspace {
+		t.Fatalf("закрытый профиль должен сохранить происхождение при смене ID: %q, %q, %q, %v, %v",
+			sealedWorkspace, sealedNode, sealedID, err, idErr)
+	}
 	restore := testConf(t)
 	if err = Restore(restore, filepath.Join(out, "original.tgz")); err != nil {
 		t.Fatal(err)
@@ -71,6 +91,9 @@ func TestWorkspaceMigrationAndRestore(t *testing.T) {
 		s, err := store.Open(conf.DB)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if currentWorkspace, currentNode, err := s.FullProfileOrigin(); err != nil || currentWorkspace != workspace || currentNode != node {
+			t.Fatalf("происхождение изменилось: %q, %q, %v", currentWorkspace, currentNode, err)
 		}
 		v := s.Setting("migration.check", "")
 		if v != "до переноса" || len(s.FileSources(1)) != 1 {

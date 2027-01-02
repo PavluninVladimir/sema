@@ -169,6 +169,14 @@ func verifyWorkspace(dst string, st *store.Store, files map[string]string, r Wor
 		return err
 	}
 	hash, err := sha256File(snap)
+	// Старые квитанции содержат хеш исходного снимка. Новые архивы
+	// исключают историю памяти, поэтому повторяем обработку на временной копии.
+	if err == nil && hash != rec.Snapshot {
+		if err = store.RemoveMemoryHistoryFromSnapshot(snap); err != nil {
+			return err
+		}
+		hash, err = sha256File(snap)
+	}
 	if err != nil || hash != rec.Snapshot {
 		return errMismatch
 	}

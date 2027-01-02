@@ -36,13 +36,23 @@ const visionPrompt = `Ты видишь картинку из письма. Ве
 func (e *Engine) imageText(ctx context.Context, path string, data []byte, mime string) (string, string) {
 	ocr := clip(normalizeWS(e.ourOCR(ctx, path)), 20000)
 
+	if mailReceiveOnly(ctx) {
+		if ocr != "" {
+			return ocr, "OCR"
+		}
+		return "", ""
+	}
+
 	if len(data) == 0 {
 		data, _ = os.ReadFile(path)
 	}
 	show, class := e.mayShowImage(path, ocr)
 	// журналу «Что ушло» класс нужен от картинки: в промпте одна служебная
 	// инструкция, и по её тексту скан паспорта записывался как «обычное»
-	ctx = llm.WithClass(ctx, class)
+	previousClass := llm.ClassOf(ctx)
+	if previousClass != store.ClassSecret && (previousClass != store.ClassSensitive || class == store.ClassSecret) {
+		ctx = llm.WithClass(ctx, class)
+	}
 	// большие картинки моделям не нужны и стоят дорого; а если модель уже
 	// отказалась смотреть картинки, не долбимся в неё на каждом файле —
 	// проверка инструментов в настройках сбрасывает этот запрет
@@ -167,7 +177,7 @@ func (e *Engine) SetNoTextMode(mode string) error {
 // нет и быть не может.
 func (e *Engine) mayShowImage(path, ocr string) (bool, string) {
 	class := sentClass(filepath.Base(path) + "\n" + ocr)
-	if !e.ModelIsCloud(e.VisionModel()) {
+	if !e.modelOutside(e.VisionModel()) {
 		return true, class // домашней модели показываем всё: наружу ничего не уходит
 	}
 	if strings.TrimSpace(ocr) == "" {

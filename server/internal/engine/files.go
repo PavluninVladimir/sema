@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -154,10 +156,10 @@ func extractJSONBlock(s string) string {
 
 // similarAttachments — ближайшие по смыслу файлы к вектору вопроса, не
 // больше k, из открытых ящиков.
-func (e *Engine) similarAttachments(vec []float32, k int, closed map[string]bool) []*store.Attachment {
+func (e *Engine) similarAttachments(vec []float32, k int, closed map[string]bool) ([]*store.Attachment, error) {
 	rows, err := e.store.AttEmbeddings()
 	if err != nil || len(rows) == 0 {
-		return nil
+		return nil, err
 	}
 	type cand struct {
 		id  int64
@@ -184,28 +186,30 @@ func (e *Engine) similarAttachments(vec []float32, k int, closed map[string]bool
 	}
 	atts, err := e.store.AttachmentsByIDs(ids)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	atts = openAttachments(atts, closed)
 	if len(atts) > k {
 		atts = atts[:k]
 	}
-	return atts
+	return atts, nil
 }
 
 // attContext — контекст из вложений для «Спросить Сёму»: ближайшие по
 // смыслу файлы (чеки — с суммами) и файлы, названные в вопросе.
-func (e *Engine) attContext(query string, vec []float32, k int, closed map[string]bool, cloud bool) (text string, secret, sensitive int) {
+func (e *Engine) attContext(query string, vec []float32, k int, closed map[string]bool, cloud bool) (text string, secret, sensitive int, err error) {
 	var atts []*store.Attachment
 	// похожие по смыслу — только когда есть вектор вопроса; названные в
 	// вопросе файлы — всегда, вектор им не нужен
 	if vec != nil {
-		atts = e.similarAttachments(vec, k, closed)
+		atts, err = e.similarAttachments(vec, k, closed)
 	}
 	// файлы, названные в самом вопросе, идут первыми и всегда
-	atts = append(openAttachments(e.namedFiles(query, atts), closed), atts...)
+	named, namedErr := e.namedFiles(query, atts)
+	err = errors.Join(err, namedErr)
+	atts = append(openAttachments(named, closed), atts...)
 	if len(atts) == 0 {
-		return "", 0, 0
+		return "", 0, 0, err
 	}
 	// личное облачной модели не показываем
 	var open []*store.Attachment
@@ -222,13 +226,14 @@ func (e *Engine) attContext(query string, vec []float32, k int, closed map[strin
 	}
 	atts = open
 	if len(atts) == 0 {
-		return "", secret, sensitive
+		return "", secret, sensitive, err
 	}
 	ids := make([]int64, len(atts))
 	for i, a := range atts {
 		ids[i] = a.ID
 	}
-	codes := e.store.FileCodesFor(ids)
+	codes, codesErr := e.store.LookupFileCodes(ids)
+	err = errors.Join(err, codesErr)
 	var b strings.Builder
 	b.WriteString("\nAttached files from the mailbox:\n")
 	for _, a := range atts {
@@ -245,7 +250,7 @@ func (e *Engine) attContext(query string, vec []float32, k int, closed map[strin
 		}
 		b.WriteString("\n")
 	}
-	return b.String(), secret, sensitive
+	return b.String(), secret, sensitive, err
 }
 
 // DeleteAttachment удаляет локальную копию файла: сам файл с диска и
@@ -438,8 +443,9 @@ var reFileName = regexp.MustCompile(`(?i)[^\s"'(<>]+(?:[ ][^\s"'(<>]+){0,4}\.(pd
 
 // namedFiles достаёт вложения, названные в вопросе по имени: похожесть
 // векторов на длинных документах ошибается, а прямое имя — нет.
-func (e *Engine) namedFiles(query string, already []*store.Attachment) []*store.Attachment {
+func (e *Engine) namedFiles(query string, already []*store.Attachment) ([]*store.Attachment, error) {
 	var out []*store.Attachment
+	var lookupErr error
 	seen := map[int64]bool{}
 	for _, a := range already {
 		seen[a.ID] = true
@@ -447,6 +453,7 @@ func (e *Engine) namedFiles(query string, already []*store.Attachment) []*store.
 	for _, name := range reFileName.FindAllString(query, 3) {
 		found, err := e.store.AttachmentsByName(strings.TrimSpace(name), 2)
 		if err != nil {
+			lookupErr = errors.Join(lookupErr, err)
 			continue
 		}
 		for _, a := range found {
@@ -465,9 +472,11 @@ func (e *Engine) namedFiles(query string, already []*store.Attachment) []*store.
 		if a, err := e.store.AttachmentByID(id); err == nil {
 			seen[a.ID] = true
 			out = append(out, a)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			lookupErr = errors.Join(lookupErr, err)
 		}
 	}
-	return out
+	return out, lookupErr
 }
 
 var reFileRef = regexp.MustCompile(`#(\d{1,9})\b`)

@@ -3,7 +3,9 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/store"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -210,23 +212,44 @@ func (s *Server) vaultAction(req actionRequest) (string, error) {
 func (s *Server) handleVaultField(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if s.auth.Identify(r).Kind != "desk" {
+	if s.auth.Identify(r).Kind != "desk" || auth.ProfilePeer(r) != "" {
 		w.WriteHeader(403)
 		return
 	}
-	var input struct{ Target string }
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 512)).Decode(&input) != nil {
+	var input struct{ Target, Project string }
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
 		w.WriteHeader(400)
 		return
 	}
 	id, key, _ := strings.Cut(input.Target, ":")
 	st := s.eng.Store()
-	items, err := st.PersonalItems()
-	v := vaultFind(items, id)
-	if err != nil || v == nil || v.Fields[key] == "" {
+	var v *store.PersonalItem
+	note := "Копирование поля"
+	if input.Project != "" {
+		if !exactHeader(r, localSecretsHeader, "1") || !exactHeader(r, profilePeerHeader, "local") ||
+			!st.IsSourceDesk() || !projectVaultRecordID.MatchString(id) {
+			w.WriteHeader(403)
+			return
+		}
+		if item, err := st.PersonalProjectItem(input.Project, id); err == nil {
+			if typ := vaultKind(item.Kind); typ != nil {
+				for _, field := range typ.fields {
+					if field.key == key {
+						v = &item
+						break
+					}
+				}
+			}
+		}
+		note = "Открытие поля"
+	} else if items, err := st.PersonalItems(); err == nil {
+		v = vaultFind(items, id)
+	}
+	if v == nil || v.Fields[key] == "" {
 		w.WriteHeader(404)
 		return
 	}
-	st.LogSecret(store.SecretUse{Name: id, Who: "Сёма Desk", Granted: true, Note: "Копирование поля"})
+	st.LogSecret(store.SecretUse{Name: id, Who: "Сёма на Mac", Granted: true, Note: note})
 	_, _ = w.Write([]byte(v.Fields[key]))
 }

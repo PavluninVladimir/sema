@@ -1,6 +1,7 @@
+import {editSnippets} from './snippets.js'
 import {propertyBatch} from './property-batch.js'
 import {canvas,atOffset,processJump,processKey} from './modules.js'
-import {formats,language,insertion,readDiagrams,openDiagram} from './diagrams.js'
+import {formats,language,insertion,readDiagrams,removeDiagramBlock,openDiagram} from './diagrams.js'
 import {taskPositions,wordCount} from './markers.js'
 import {remember,recover} from './drafts.js'
 import {EditorView,lineNumbers,highlightActiveLineGutter,keymap,drawSelection} from '@codemirror/view'
@@ -252,7 +253,14 @@ function mount({page,bar,p,pages,title,changed,open,screen,showTag,processes=[],
      switchTo('read')
    })
  }
+ function deleteDiagram(item){
+   const change=removeDiagramBlock(view.state.doc.toString(),item)
+   if(!change||!window.confirm('Удалить выбранную схему из документа?'))return false
+   if(display==='read')switchTo('live')
+   view.dispatch({changes:change,selection:{anchor:change.from},scrollIntoView:true})
+   return true
+ }
  host.addEventListener('wiki-edit-diagram',event=>editDiagram(event.detail))
- return {focus:()=>view.focus(),insertDiagram,editDiagram,refresh,restore:update,destroy:()=>{page.querySelector('dialog.wk-canvas')?.close();clearTimeout(meetingTimer);view.destroy()}}
+ return {focus:()=>view.focus(),insertDiagram,editDiagram,deleteDiagram,refresh,restore:update,destroy:()=>{page.querySelector('dialog.wk-canvas')?.close();clearTimeout(meetingTimer);view.destroy()}}
 }
-window.SemaWiki={propertyBatch,formats,language,atOffset,processJump,processKey,readDiagrams,taskPositions,wordCount,mount,remember,recover,read:(host,p,showTag)=>panel(host,p,()=>p.Body,null,[],showTag),front}
+window.SemaWiki={editSnippets,propertyBatch,formats,language,atOffset,processJump,processKey,readDiagrams,taskPositions,wordCount,mount,remember,recover,read:(host,p,showTag)=>panel(host,p,()=>p.Body,null,[],showTag),front}

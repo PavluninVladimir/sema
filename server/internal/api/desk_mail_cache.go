@@ -242,6 +242,26 @@ func (s *Server) deskMailRead(key deskMailKey) (deskMailValue, error) {
 
 func (s *Server) readDeskPage(key deskMailKey, directory *ews.PreviewFolders) (deskMailValue, error) {
 	cache := &s.deskData.mail
+	if routeErr := s.eng.RequireMailSource(key.source.name); routeErr != nil {
+		cache.mu.Lock()
+		row := cache.items[key]
+		if row != nil && !row.value.loaded.IsZero() {
+			value := row.value
+			cache.mu.Unlock()
+			return value, nil
+		}
+		cache.mu.Unlock()
+		if s.offlineTTL(key) > 0 {
+			if key.uid == 0 {
+				if local, ok := s.savedPage(key); ok {
+					return local, nil
+				}
+			} else if local, ok := s.savedMessage(key); ok {
+				return deskMailValue{letter: local}, nil
+			}
+		}
+		return deskMailValue{}, routeErr
+	}
 	cache.mu.Lock()
 	cold := cache.items[key] == nil
 	cache.mu.Unlock()
@@ -331,7 +351,7 @@ func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (de
 	}
 	key := deskMailKey{source: doc.deskSource, folder: pos.Folder, validity: pos.Validity, uid: pos.UID, limit: limit, before: pos.Before}
 	value, err := s.deskMailRead(key)
-	if err == nil && pos.UID != 0 {
+	if err == nil && pos.UID != 0 && s.eng.RequireMailSource(pos.Account) == nil {
 		value.picturesLoading = s.deskPictures(key, value.letter)
 		// The attachment may have arrived between the cache read and the
 		// check above. Don't return a stale body with the loading flag cleared.

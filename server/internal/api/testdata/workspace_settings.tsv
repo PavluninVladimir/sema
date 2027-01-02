@@ -59,6 +59,7 @@ mcp.token_retries	count	true	engine/setting_defs.go:45 mcpTokenRetriesDef	SQLite
 mcp.token_retry_ms	count	true	engine/setting_defs.go:46 mcpTokenPauseDef	SQLite/settings	engine/mcp_oauth.go:78, api/integrations.go:372, api/settings_mcp.go:371	S
 mcp.tool_hint_chars	positive	false	engine/setting_defs.go:37 mcpToolHintCharsDef	SQLite/settings	engine/mcp_chat.go:70, engine/mcp_error.go:466, api/integrations.go:323, api/settings_mcp.go:353	S
 mcp.tool_hint_days	count	false	engine/setting_defs.go:36 mcpToolHintDaysDef	SQLite/settings	engine/mcp_error.go:478, api/integrations.go:322, api/settings_mcp.go:351	S
+memory.chat_required	flag	true	engine/chat.go:342 chatMemoryRequired	SQLite/settings	engine/chat.go requireChatMemory, api/settings_work.go buildWorkChats	S
 models.max_output	count	false	engine/setting_defs.go:81 modelsMaxOutputDef	SQLite/settings	engine/models.go:706, api/actions_models.go:364, api/settings_provider.go:223	S
 night.every_h	positive	true	engine/setting_defs.go:68 nightEveryDef	SQLite/settings	engine/night_shift.go:334, api/settings_servers.go:624, api/settings_servers.go:899	S
 night.look_max	positive	true	engine/setting_defs.go:66 nightLookMaxDef	SQLite/settings	engine/night_shift.go:149, api/settings_servers.go:621, api/settings_servers.go:897	S

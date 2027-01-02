@@ -127,10 +127,13 @@ func (s *Store) SaveProject(p PersonalProject) error {
 	if p.Code == "" {
 		p.Code = p.ID
 	}
-	args := []any{p.Name, p.Code, p.Goal, p.Details, p.Owner, p.Lead, p.Members, p.Deadline, p.Phase, p.MeetingColor, p.ID}
-	q := "INSERT INTO personal_projects(name,code,goal,details,owner,lead,members,deadline,phase,meeting_color,id) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING"
+	if p.Version == 0 && p.CustomFields == "" {
+		p.CustomFields = "[]"
+	}
+	args := []any{p.Name, p.Code, p.Goal, p.Details, p.Owner, p.Lead, p.Members, p.Deadline, p.Phase, p.MeetingColor, p.CustomFields, p.ID}
+	q := "INSERT INTO personal_projects(name,code,goal,details,owner,lead,members,deadline,phase,meeting_color,custom_fields,id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING"
 	if p.Version > 0 {
-		q = "UPDATE personal_projects SET name=?,code=?,goal=?,details=?,owner=?,lead=?,members=?,deadline=?,phase=?,meeting_color=?,version=version+1 WHERE id=? AND version=?"
+		q = "UPDATE personal_projects SET name=?,code=?,goal=?,details=?,owner=?,lead=?,members=?,deadline=?,phase=?,meeting_color=?,custom_fields=COALESCE(NULLIF(?, ''), custom_fields),version=version+1 WHERE id=? AND version=?"
 		args = append(args, p.Version)
 	}
 	r, e := s.db.Exec(q, args...)

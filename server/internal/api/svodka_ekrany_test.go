@@ -358,11 +358,11 @@ func TestNodeCardGroupsByRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	mid, err := st.SaveMemory(&store.Memory{Kind: store.MemLesson, Area: "код",
-		Text: "Сёма живёт на Raspberry Pi и говорит с жителем машины", Agent: "Claude Code · ~/repo/sema"})
+		Text: "Сёма живёт на Raspberry Pi и говорит с агентом", Agent: "Claude Code · ~/repo/sema"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Raspberry Pi", "житель машины"} {
+	for _, name := range []string{"Raspberry Pi", "агент"} {
 		id, err := st.EnsureMemoryNode("сущность", name, "код")
 		if err != nil {
 			t.Fatal(err)

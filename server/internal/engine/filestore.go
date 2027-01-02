@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/embed"
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"github.com/PavluninVladimir/sema/server/internal/storage"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
@@ -347,6 +348,12 @@ func (e *Engine) addFile(ctx context.Context, name, mime string, data []byte, sr
 	}
 	parseStart := time.Now()
 	var text, via, note string
+	if e.modelRemote() {
+		if src.Kind == store.SourceMail && e.mailboxClosedForCloud(e.accountOr(src.Account)) {
+			ctx = llm.WithLocalModels(ctx, func() bool { return true })
+		}
+		ctx = llm.WithClass(ctx, e.PromptClass(name))
+	}
 	var codes []store.FileCode
 	switch {
 	case known != nil:
@@ -408,18 +415,18 @@ func (e *Engine) addFile(ctx context.Context, name, mime string, data []byte, sr
 	class, why := sentClassWhy(att.Filename + "\n" + clip(att.Extracted, 2000))
 	e.raiseClass(store.ClassFile, att.ID, class, why)
 	log.Printf("файл сохранён: %s (%s, %s)", att.Filename, src.Kind, att.Kind)
-	if e.embedder != nil {
+	if !mailReceiveOnly(ctx) && e.embedder != nil {
 		from := ""
 		if msg != nil {
 			from = "\nFrom: " + msg.FromAddr
 		}
-		if vec, err := e.embedIfAllowed(ctx, "File: "+att.Filename+from+"\n"+att.Summary+"\n"+clip(att.Extracted, 800)); err == nil && vec != nil {
+		if vec, err := e.embedIfAllowed(llm.WithSubject(ctx, store.ClassFile, att.ID), "File: "+att.Filename+from+"\n"+att.Summary+"\n"+clip(att.Extracted, 800)); err == nil && vec != nil {
 			_ = e.store.SaveAttEmbedding(att.ID, embed.EncodeVec(vec))
 		}
 	}
 	// коды — такой же повод разбудить модули и разбор, как и текст: на
 	// фотографии чека OCR иногда не находит ни слова, а QR ФНС читается
-	if att.Extracted != "" || len(codes) > 0 {
+	if !mailReceiveOnly(ctx) && (att.Extracted != "" || len(codes) > 0) {
 		e.emitModuleEvent(EventFileAdded, att.ID)
 		// разбор ядром идёт очередью: модель думает долго, а на Pi она
 		// занимает процессор целиком — приём файла ждать этого не должен

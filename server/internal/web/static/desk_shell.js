@@ -100,7 +100,10 @@
       event.preventDefault();
       return;
     }
-    if (menu && keyboardItems(event, Array.from(menu.querySelectorAll('.dropdown button:not(:disabled), .dropdown a[href]')))) return;
+    if (menu) {
+      const items = [...menu.querySelectorAll('.dropdown button:not(:disabled), .dropdown a[href]')];
+      if (keyboardItems(event, items.filter((item) => item.getClientRects().length))) return;
+    }
     if (event.key === 'Escape' && closeRolePreferences(event.target)) {
       event.preventDefault();
       return;
@@ -663,7 +666,8 @@
       background.querySelectorAll('[data-centre-open]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
       launch?.setAttribute('aria-expanded', 'false');
       const target = launch?.isConnected ? launch : background.querySelector('[data-centre-open]');
-      target?.focus({ preventScroll: true });
+      const trigger = target?.closest('.row-menu')?.querySelector('summary') || target;
+      trigger?.focus({ preventScroll: true });
     }
 
     panel.addEventListener('focusin', (event) => {
@@ -702,6 +706,9 @@
         data.set('value', value);
       } else if (confirmation && !await sema.confirm(confirmation, source.dataset.confirmOk || 'Да', !!source.dataset.danger)) {
         return;
+      }
+      if (confirmation && ['space_profile_allow', 'space_profile_revoke', 'space_full_profile_allow', 'space_full_profile_revoke', 'space_full_profile_enable', 'space_full_profile_disable'].includes(data.get('action'))) {
+        data.set('confirmed', 'true');
       }
       await openDocument(url, 'POST', data);
     }
@@ -899,7 +906,8 @@
   });
   document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing || event.key !== ',' || !(event.metaKey || event.ctrlKey) || event.altKey) return;
-    const launch = document.querySelector('#screen [data-centre-open], #panel [data-centre-open]');
+    const launches = [...document.querySelectorAll('#screen [data-centre-open], #panel [data-centre-open]')];
+    const launch = launches.find((node) => (node.closest('.row-menu') || node).getClientRects().length) || launches[0];
     if (!launch) return;
     event.preventDefault();
     centre ??= setupCentre();

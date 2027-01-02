@@ -23,6 +23,43 @@ type WikiDiagram struct {
 	xml                      string // временно, только для редактора; никогда не сериализуется в Diagrams
 }
 
+const semaDiagramLanguage = "sema"
+const semaDiagramLabel = "Схема Сёмы"
+
+func wikiDiagramLanguage(name string) string {
+	switch language := strings.ToLower(name); language {
+	case "draw.io", "drawio":
+		return semaDiagramLanguage
+	default:
+		return language
+	}
+}
+
+var wikiDiagramLabels = map[string]string{
+	semaDiagramLanguage: semaDiagramLabel,
+	"excalidraw":        "Схема Excalidraw",
+	"bpmn":              "Процесс BPMN",
+	"mermaid":           "Схема Mermaid",
+	"swagger":           "Описание API",
+	"openapi":           "Описание API",
+}
+
+func wikiLabelMatches(label, query string) bool {
+	return strings.Contains(strings.ReplaceAll(strings.ToLower(label), "ё", "е"), strings.ReplaceAll(query, "ё", "е"))
+}
+
+func wikiDiagramLabelQuery(query string) bool {
+	if query == "" {
+		return false
+	}
+	for _, label := range wikiDiagramLabels {
+		if wikiLabelMatches(label, query) {
+			return true
+		}
+	}
+	return false
+}
+
 // WikiDiagrams использует те же область проекта, поиск и порядок, что WikiPages.
 // Текст нужен только при разборе очередной строки запроса.
 func (s *Store) WikiDiagrams(project, query string) ([]WikiDiagram, error) {
@@ -36,6 +73,7 @@ func (s *Store) wikiDiagrams(project, query string, onlyBPMN bool, xmlBudget int
 	}
 	defer rows.Close()
 	query = strings.ToLower(strings.TrimSpace(query))
+	labelQuery := wikiDiagramLabelQuery(query)
 	parser := goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
 	out := make([]WikiDiagram, 0)
 	for rows.Next() {
@@ -44,7 +82,8 @@ func (s *Store) wikiDiagrams(project, query string, onlyBPMN bool, xmlBudget int
 		if err := rows.Scan(&d.PageID, &d.Version, &d.Title, &d.Project, &body); err != nil {
 			return nil, err
 		}
-		if query != "" && !strings.Contains(strings.ToLower(d.Title), query) && !strings.Contains(strings.ToLower(body), query) {
+		pageMatches := query == "" || strings.Contains(strings.ToLower(d.Title), query) || strings.Contains(strings.ToLower(body), query)
+		if !pageMatches && !labelQuery {
 			continue
 		}
 		if onlyBPMN && !strings.Contains(strings.ToLower(body), "bpmn") {
@@ -69,7 +108,10 @@ func (s *Store) wikiDiagrams(project, query string, onlyBPMN bool, xmlBudget int
 			if n < 0 {
 				continue
 			}
-			d.Language = strings.ToLower(string(info[0]))
+			d.Language = wikiDiagramLanguage(string(info[0]))
+			if !pageMatches && !wikiLabelMatches(wikiDiagramLabels[d.Language], query) {
+				continue
+			}
 			d.Offset = len(body) - len(raw) + start + n + 1
 			item := d
 			if item.Language == "bpmn" {
@@ -193,40 +235,37 @@ func (s *Store) WikiProcesses(includeXML bool) ([]WikiProcess, error) {
 // Поиск и редактирование используют исходное содержимое страницы.
 func wikiSummary(body string) string {
 	body = WikiContent(body)
-	if !strings.Contains(body, "```") && !strings.Contains(body, "~~~") {
+	if !strings.Contains(body, "```") && !strings.Contains(body, "~~~") && !strings.Contains(body, "](data:image/") {
 		return strings.Join(strings.Fields(body), " ")
 	}
 	var out strings.Builder
 	var fence string
+	var hidden bool
 	for _, line := range strings.Split(body, "\n") {
 		trim := strings.TrimSpace(line)
 		if fence != "" {
 			if strings.HasPrefix(trim, fence) && strings.Trim(trim, fence[:1]) == "" {
 				fence = ""
-			}
-			continue
-		}
-		if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
-			info := strings.TrimLeft(trim, trim[:1])
-			fields := strings.Fields(info)
-			if len(fields) > 0 {
-				var label string
-				switch strings.ToLower(fields[0]) {
-				case "draw.io", "drawio":
-					label = "Схема draw.io"
-				case "excalidraw":
-					label = "Схема Excalidraw"
-				case "bpmn":
-					label = "Процесс BPMN"
-				case "mermaid":
-					label = "Схема Mermaid"
-				case "swagger", "openapi":
-					label = "Описание API"
+				if hidden {
+					hidden = false
+					continue
 				}
-				if label != "" {
-					fence = trim[:len(trim)-len(info)]
+			} else if hidden {
+				continue
+			}
+		} else if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
+			info := strings.TrimLeft(trim, trim[:1])
+			fence = trim[:len(trim)-len(info)]
+			if fields := strings.Fields(info); len(fields) > 0 {
+				if label := wikiDiagramLabels[wikiDiagramLanguage(fields[0])]; label != "" {
+					hidden = true
 					line = label
 				}
+			}
+		}
+		if fence == "" && strings.HasPrefix(trim, "![") && strings.HasSuffix(trim, ")") {
+			if alt, _, ok := strings.Cut(trim[2:], "](data:image/"); ok {
+				line = alt
 			}
 		}
 		out.WriteString(line)

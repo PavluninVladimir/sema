@@ -2,12 +2,15 @@ package store
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/PavluninVladimir/sema/server/internal/secret"
 	"sort"
 	"time"
+
+	"github.com/PavluninVladimir/sema/server/internal/secret"
 )
 
 const personalKind = "desk-private"
@@ -15,6 +18,21 @@ const personalKind = "desk-private"
 type PersonalItem struct {
 	ID, Kind, Title, Folder string
 	Fields                  map[string]string
+	ReplaceBy               string `json:",omitempty"`
+	Version                 int64  `json:",omitempty"`
+}
+
+var ErrPersonalItemReplaceBy = errors.New("укажите дату следующей замены в формате ГГГГ-ММ-ДД")
+
+func validatePersonalItemReplaceBy(value string) error {
+	if value == "" {
+		return nil
+	}
+	date, err := time.Parse(time.DateOnly, value)
+	if err != nil || date.Year() == 0 || date.Format(time.DateOnly) != value {
+		return ErrPersonalItemReplaceBy
+	}
+	return nil
 }
 
 // В обычном каталоге секретов нет даже названий. Ротация ключа
@@ -42,6 +60,18 @@ func (s *Store) PersonalItems() ([]PersonalItem, error) {
 }
 
 func (s *Store) AddPersonalItem(item PersonalItem) (string, error) {
+	return s.addPersonalItem(s.db, item)
+}
+
+type personalVaultWriter interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func (s *Store) addPersonalItem(writer personalVaultWriter, item PersonalItem) (string, error) {
+	if err := validatePersonalItemReplaceBy(item.ReplaceBy); err != nil {
+		return "", err
+	}
+	item.Version = 0
 	if s.box == nil || s.SecretProblem() != "" {
 		return "", fmt.Errorf("проверьте ключ шифрования пространства")
 	}
@@ -58,7 +88,7 @@ func (s *Store) AddPersonalItem(item PersonalItem) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = s.db.Exec("INSERT INTO secrets(name,kind,value,public,note,created,created_by) VALUES(?,?,?,'','',?,?)", item.ID, personalKind, sealed, time.Now().UTC().Format(time.RFC3339), SecretByCore)
+	_, err = writer.Exec("INSERT INTO secrets(name,kind,value,public,note,created,created_by) VALUES(?,?,?,'','',?,?)", item.ID, personalKind, sealed, time.Now().UTC().Format(time.RFC3339), SecretByCore)
 	return item.ID, err
 }
 

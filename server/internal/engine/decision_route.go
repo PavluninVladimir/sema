@@ -55,6 +55,9 @@ func (p JevPolicy) decisionName() string {
 }
 func (e *Engine) chooseDecision(ctx context.Context, p JevPolicy, key string, req decision.Request, instruction string, state map[string]string, before func() error) (llm.TypeSafeChoiceResult, bool, error) {
 	if p.Connection == "" {
+		if e.modelRemote() {
+			return llm.TypeSafeChoiceResult{}, false, fmt.Errorf("модель решений недоступна на другой станции")
+		}
 		return llm.ChooseTypeSafe(ctx, e.jevTransport, key, p.Model, req, instruction, state, before)
 	}
 	var result llm.TypeSafeChoiceResult
@@ -89,6 +92,9 @@ func (e *Engine) chooseDecision(ctx context.Context, p JevPolicy, key string, re
 }
 func (e *Engine) decideSpam(ctx context.Context, p JevPolicy, key string, m llm.Email, before func() error) (llm.TypeSafeSpamResult, bool, error) {
 	if p.Connection == "" {
+		if e.modelRemote() {
+			return llm.TypeSafeSpamResult{}, false, fmt.Errorf("модель решений недоступна на другой станции")
+		}
 		return llm.ClassifyTypeSafeSpam(ctx, e.jevTransport, key, p.Model, m, before)
 	}
 	req := decision.Request{Scenario: "mail.spam", CriteriaVersion: "1", Questions: []decision.Question{{ID: "spam", Kind: decision.Classify, Criteria: map[string]string{"spam": "Спам", "not_spam": "Не спам"}}}}

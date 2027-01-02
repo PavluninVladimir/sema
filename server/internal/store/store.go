@@ -113,9 +113,20 @@ func Open(path string) (*Store, error) {
 		}
 		return nil, ErrClosedProfile
 	}
+	var fresh bool
+	if err := s.db.QueryRow("SELECT NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%')").Scan(&fresh); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if fresh {
+		if _, _, err := s.EnsureFullProfileOrigin(); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -373,6 +384,12 @@ CREATE TABLE IF NOT EXISTS tasks (
 	if err := s.migrateAgents(); err != nil {
 		return err
 	}
+	if err := s.migrateMemoryHistory(); err != nil {
+		return err
+	}
+	if err := s.migrateMemoryHistoryReview(); err != nil {
+		return err
+	}
 	if err := s.migrateTelegram(); err != nil {
 		return err
 	}
@@ -458,6 +475,12 @@ CREATE TABLE IF NOT EXISTS tasks (
 	if err := s.migrateMailProjects(); err != nil {
 		return err
 	}
+	if err := s.migrateProjectSecrets(); err != nil {
+		return err
+	}
+	if err := s.migratePersonalVaultReminders(); err != nil {
+		return err
+	}
 	if err := s.migrateMeetingLinks(); err != nil {
 		return err
 	}
@@ -469,6 +492,11 @@ CREATE TABLE IF NOT EXISTS tasks (
 	}
 	if !s.hasColumn("personal_projects", "meeting_color") {
 		if _, err := s.db.Exec("ALTER TABLE personal_projects ADD COLUMN meeting_color TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	if !s.hasColumn("personal_projects", "custom_fields") {
+		if _, err := s.db.Exec("ALTER TABLE personal_projects ADD COLUMN custom_fields TEXT NOT NULL DEFAULT '[]'"); err != nil {
 			return err
 		}
 	}
@@ -700,10 +728,15 @@ func (s *Store) ByStatusAccount(status, account string, ex *Exclusion, limit int
 
 // MessagesWithoutBody — письма без локальной копии текста (для архиватора).
 func (s *Store) MessagesWithoutBody(account string, limit int) ([]*Message, error) {
+	return s.MessagesWithoutBodyBefore(account, limit, 0)
+}
+
+// MessagesWithoutBodyBefore пропускает уже проверенную часть ящика до следующего прохода.
+func (s *Store) MessagesWithoutBodyBefore(account string, limit int, before int64) ([]*Message, error) {
 	rows, err := s.db.Query(selectMsg+`
 WHERE id NOT IN (SELECT message_id FROM message_bodies)
-  AND status <> ? AND (account = ? OR account = '')
-ORDER BY id DESC LIMIT ?`, StatusPurged, account, limit)
+  AND status <> ? AND (account = ? OR account = '') AND (? = 0 OR id < ?)
+ORDER BY id DESC LIMIT ?`, StatusPurged, account, before, before, limit)
 	if err != nil {
 		return nil, err
 	}

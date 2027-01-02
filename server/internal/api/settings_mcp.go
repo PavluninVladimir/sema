@@ -30,7 +30,7 @@ const mcpLogPage = 20
 // mcpDayAgo — граница «за сутки» для счётчика вызовов, RFC3339 как в базе.
 func mcpDayAgo() string { return time.Now().Add(-24 * time.Hour).Format(time.RFC3339) }
 
-// mcpTile — буква и цвет плитки: сервер жителя машины отличается цветом от
+// mcpTile — буква и цвет плитки: сервер агента отличается цветом от
 // серверов по адресу.
 func mcpTile(m *store.MCPServer) (letter, color string) {
 	letter, color = firstRuneOfName(m.Name), "#7A5AE0"

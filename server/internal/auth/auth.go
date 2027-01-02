@@ -497,6 +497,9 @@ func IsLocal(r *http.Request) bool {
 
 // Identify разбирает заголовок Authorization и cookie.
 func (a *Auth) Identify(r *http.Request) Identity {
+	if peer := ProfilePeer(r); peer != "" {
+		return Identity{Kind: "desk", Who: "profile:" + peer}
+	}
 	bearer := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer"))
 	candidates := []string{}
 	if bearer != "" {
@@ -505,7 +508,7 @@ func (a *Auth) Identify(r *http.Request) Identity {
 	if c, err := r.Cookie("sema_session"); err == nil && c.Value != "" {
 		candidates = append(candidates, c.Value)
 	}
-	// пропуск Sema Desk проверяется первым: по виду он похож на токен,
+	// пропуск приложения на Mac проверяется первым: по виду он похож на токен,
 	// и разбор токенов назвал бы его неизвестным
 	if deskIdentity(r, bearer) {
 		return Identity{Kind: "desk", Who: "desk"}
@@ -559,7 +562,7 @@ func ScopeFor(path string) string {
 		return "ui" // подписка на пуши, провод живого обновления и замеры скорости — часть интерфейса, не отдельное право
 	}
 	// маршрутов памяти по сети больше нет: и `/mcp`, и `/api/memory/*`
-	// сняты, память ходит проводом к жителю машины. Право «память» в
+	// сняты, память ходит проводом к агенту. Право «память» в
 	// справочнике осталось, но открывать ему нечего — разбирать эти пути
 	// значило бы обещать дверь, которой нет
 	return "all"

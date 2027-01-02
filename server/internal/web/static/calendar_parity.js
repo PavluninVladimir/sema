@@ -1,4 +1,4 @@
-/* Календарный документ ядра используется в PWA и в Sema Desk. */
+/* Календарный документ ядра используется в PWA и в приложении на Mac. */
 (() => {
   'use strict';
   const hourHeight = 48;
@@ -213,6 +213,7 @@
     const response = await fetch('/api/pwa/calendar?screen=' + encodeURIComponent(screen), {
       method, credentials: 'same-origin', headers, body, signal, cache: 'no-store', redirect: 'error',
     });
+    if (response.status === 404) throw Error('Календарь недоступен по этому адресу. Проверьте обновление сервера и шлюза.');
     if (!response.ok) throw Error((await response.text()).trim() || 'Календарь недоступен');
     return response.json();
   }
@@ -230,6 +231,7 @@
       this.aborter = new AbortController();
       this.compact.addEventListener('change', () => {
         this.setSidebar(!this.compact.matches && prefs.sidebar !== false);
+        if (this.nav) this.render(this.doc);
       }, {signal:this.aborter.signal});
       this.live = dom('div', 'cp-status', 'Загружаю календарь…');
       this.live.setAttribute('role', 'status');
@@ -335,7 +337,10 @@
       if (this.node.querySelector('dialog[open], form[data-typing]:not(.cp-quick)')) return;
       const quickFocus = this.node.querySelector('.cp-quick input') === document.activeElement;
       const scroll = this.node.querySelector('.cp-scroll');
-      if (scroll) this.position = scroll.scrollTop;
+      if (scroll) {
+        this.position = scroll.scrollTop;
+        this.inlinePosition = scroll.scrollLeft;
+      }
       if (this.nav) {
         previousTimeline = this.screen;
         this.node.replaceChildren(this.live, this.planner());
@@ -347,8 +352,11 @@
       this.node.classList.remove('cp-fallback');
       this.node.closest('#screen')?.classList.add('calendar-enhanced');
       const next = this.node.querySelector('.cp-scroll');
-      if (next) next.scrollTop = this.position ?? prefs.top ?? Math.max(0, (minute(this.grid?.meta?.split('-')[0]) ?? 540) - 60) * minuteHeight;
-      if (quickFocus) this.node.querySelector('.cp-quick input')?.focus({preventScroll:true});
+      if (next) {
+        next.scrollTop = this.position ?? prefs.top ?? Math.max(0, (minute(this.grid?.meta?.split('-')[0]) ?? 540) - 60) * minuteHeight;
+        next.scrollLeft = this.inlinePosition ?? 0;
+      }
+      if (quickFocus) this.focusQuick();
     }
     planner() {
       const [mini, sources, agenda] = this.nav.children || [];
@@ -366,7 +374,8 @@
       const panel = this.side(mini, sources, newEvent);
       panel.hidden = !this.sidebar;
       const head = dom('header','cp-planner-head');
-      head.append(this.toolbar(this.nav, newEvent));
+      const toolbar = this.toolbar(this.nav, newEvent);
+      head.append(toolbar);
       if (newEvent || this.planCommand) {
         const quick = dom('div','cp-quick-row');
         if (newEvent) quick.append(this.quickForm(newEvent));
@@ -376,6 +385,8 @@
             else {
               this.planOpen = true;
               this.runPlan();
+              const menu = toggle.closest('details');
+              if (menu) menu.open = false;
               this.node.querySelector('.cp-plan h2')?.focus({preventScroll:true});
             }
           }, 'cp-plan-toggle');
@@ -384,7 +395,8 @@
           toggle.setAttribute('aria-expanded',String(!!this.planOpen));
           quick.append(toggle);
         }
-        head.append(quick);
+        if (this.compact.matches) toolbar.querySelector('.cp-menu-items').append(quick);
+        else head.append(quick);
       }
       main.append(head);
       if (this.planCommand) main.append(this.planPanel());
@@ -407,6 +419,14 @@
       quickSeed = quickEntry(this.quickText || '', this.nav.id || today, today);
       this.quickText = '';
       switchTo(quickSeed?.target || action.target);
+    }
+    focusQuick() {
+      const input = this.node.querySelector('.cp-quick input');
+      if (!input) return false;
+      const menu = input.closest('details');
+      if (menu) menu.open = true;
+      input.focus({preventScroll:true});
+      return true;
     }
     quickForm(newEvent) {
       const form = dom('form','cp-quick');
@@ -465,20 +485,25 @@
         persist();
       } else if (focus) {
         const rail = this.railToggle && matchMedia('(min-width: 721px)').matches;
-        const target = visible ? side.querySelector('.cp-close-side') : rail ? this.railToggle : toggle;
+        const target = visible ? side.querySelector('.cp-close-side') : rail ? this.railToggle : toggle.closest('details')?.querySelector('summary') || toggle;
         target?.focus({preventScroll:true});
         target?.scrollIntoView({block:'nearest'});
       }
     }
     toolbar(nav, newEvent) {
+      const compact = this.compact?.matches;
       const toolbar = dom('nav', 'cp-toolbar');
       toolbar.setAttribute('aria-label', 'Период календаря');
       const first = dom('div','cp-period');
-      const toggle = button('☰', () => this.setSidebar(!this.sidebar, true), 'cp-side-toggle');
+      const toggle = button(compact ? 'Календари и приглашения' : '☰', () => {
+        if (compact) settings.open = false;
+        this.setSidebar(!this.sidebar, true);
+      }, 'cp-side-toggle');
       toggle.setAttribute('aria-controls','cp-calendar-sources');
       toggle.setAttribute('aria-label','Панель календарей и приглашений');
       toggle.setAttribute('aria-expanded',String(this.sidebar));
-      first.append(toggle, dom('strong','cp-month-title', nav.title || this.doc.heading));
+      if (!compact) first.append(toggle);
+      first.append(dom('strong','cp-month-title', nav.title || this.doc.heading));
       const [prev, today, next] = nav.actions || [];
       for (const [a, symbol] of [[prev,'chevron-left'],[today,''],[next,'chevron-right']]) {
         if (a) {
@@ -490,24 +515,36 @@
         }
       }
       const modesRow = dom('div','cp-modes');
+      const options = dom('div','cp-menu-items');
+      if (compact) Object.assign(options.style, {width:'270px', minWidth:'0', maxHeight:'65vh', overflow:'auto'});
       for (const tab of (this.doc.tabs || []).filter(tab => !tab.id.startsWith('calendar:three'))) {
         const current = !this.showList && tab.id === this.doc.activeTab;
         const tabLink = link(tab.title, tab.id, current ? 'cp-selected' : '');
         if (current) tabLink.setAttribute('aria-current','page');
         tabLink.addEventListener('click', event => {
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
           prefs.list = false; persist();
-          if (tab.id === this.screen) { event.preventDefault(); this.showList = false; this.render(this.doc); }
+          event.preventDefault();
+          if (tab.id === this.screen) {
+            this.showList = false;
+            this.render(this.doc);
+          } else {
+            openScreen(tab.id, 0, tabLink);
+          }
         });
-        modesRow.append(tabLink);
+        const secondary = tab.id === 'calendar:work' || tab.id === 'calendar:year';
+        (compact && secondary ? options : modesRow).append(tabLink);
       }
       const list = button('Список', () => {
         this.showList = true; prefs.list = true; persist(); this.render(this.doc);
       }, this.showList ? 'cp-selected' : '');
       list.setAttribute('aria-pressed', String(this.showList));
-      modesRow.append(list);
+      (compact ? options : modesRow).append(list);
+      if (compact) options.append(toggle);
       const extras = dom('div','cp-tools');
       if (!this.showList && this.grid?.style === 'calendar-hours') {
-        extras.append(button('Расписание дня', () => {
+        (compact ? options : extras).append(button('Расписание дня', () => {
+          if (compact) settings.open = false;
           const dock = this.node.querySelector('.cp-dock');
           dock?.scrollIntoView({block:'nearest'});
           dock?.querySelector('h2, button')?.focus({preventScroll:true});
@@ -515,17 +552,16 @@
       }
       const settings = dom('details','cp-menu');
       const summary = dom('summary','cp-button cp-settings-icon');
-      summary.append(icon('settings'));
-      summary.setAttribute('aria-label','Настройки календаря');
-      summary.title = 'Настройки календаря';
+      summary.append(compact ? dom('span','','Ещё') : icon('settings'));
+      summary.setAttribute('aria-label',compact ? 'Другие действия календаря' : 'Настройки календаря');
+      summary.title = summary.getAttribute('aria-label');
       settings.append(summary);
-      const options = dom('div','cp-menu-items');
       const workflows = [...(this.doc.toolbarActions || []), ...(this.doc.toolbarMenu || [])];
       for (const action of workflows) {
         if (action.action === 'desk_refresh_exchange' || action.action === 'calendar_google_refresh') {
-          const refresh = this.action(action,'⟳');
+          const refresh = this.action(action,compact ? action.label : '⟳');
           refresh.setAttribute('aria-label', action.label);
-          extras.append(refresh);
+          (compact ? options : extras).append(refresh);
         } else if (action !== newEvent && action.action !== planAction) options.append(this.action(action));
       }
       settings.append(options);
@@ -719,7 +755,7 @@
       this.paintPlan();
       const toggle = this.node.querySelector('.cp-plan-toggle');
       toggle?.setAttribute('aria-expanded','false');
-      if (focus) toggle?.focus({preventScroll:true});
+      if (focus) (toggle?.closest('details')?.querySelector('summary') || toggle)?.focus({preventScroll:true});
     }
     async runPlan() {
       if (!this.planOpen || !this.planCommand || this.planRequest) return;
@@ -780,6 +816,9 @@
       const days = grid.children || [];
       const table = dom('div','cp-timetable');
       table.style.setProperty('--cp-days', String(days.length || 1));
+      const compact = this.compact?.matches;
+      table.style.setProperty('--cp-axis-width', compact ? '44px' : '52px');
+      table.style.setProperty('--cp-day-width', compact ? '44px' : '84px');
       const scroll = dom('div','cp-scroll');
       const header = dom('div','cp-grid cp-day-head');
       header.append(dom('span'));
@@ -801,6 +840,7 @@
       const canCreate = this.doc.toolbarActions?.some(action => action.action === '$goto' && action.target?.startsWith('calendar:new'));
       for (const [index, day] of days.entries()) {
         const title = day.actions?.[0] ? this.action(day.actions[0]) : dom('span','',day.title);
+        if (compact) Object.assign(title.style, {flexDirection:'column', gap:'0', padding:'0'});
         title.replaceChildren(dom('span','cp-weekday',grid.columns?.[index] || ''), dom('span','cp-day-number',day.text || ''));
         if (day.title) title.setAttribute('aria-label',day.title);
         if (day.style === 'today') title.setAttribute('aria-current','date');
@@ -870,8 +910,9 @@
         timed.append(marker);
       }
       pinned.dataset.empty = String(!hasPinned);
-      table.append(header,pinned);
-      scroll.append(timed);
+      const headings = dom('div','cp-timetable-head');
+      headings.append(header,pinned);
+      scroll.append(headings,timed);
       scroll.addEventListener('scroll', () => { prefs.top = scroll.scrollTop; persist(); }, {passive:true});
       table.append(scroll);
       return table;
@@ -883,14 +924,35 @@
         return year;
       }
       const table = dom('div','cp-month');
+      const compact = this.compact?.matches;
+      if (compact) table.style.gridTemplateColumns = 'repeat(7,minmax(0,1fr))';
       for (const title of grid.columns || []) table.append(dom('span','cp-muted',title));
       for (const day of grid.children || []) {
         const cell = dom('div','cp-date');
         if (day.id) {
-          if (day.actions?.[0]) cell.append(this.action(day.actions[0],day.text || day.title,day.level === 'selected' ? 'cp-selected' : ''));
-          for (const row of this.dayRows(this.agenda,day.id).slice(0,4)) cell.append(this.eventRow(row,day.id));
-          const count = this.dayRows(this.agenda,day.id).length;
-          if (count > 4) cell.append(link('Ещё '+(count-4),'calendar:day~'+day.id));
+          if (day.actions?.[0]) {
+            const date = this.action(day.actions[0],day.text || day.title,day.level === 'selected' ? 'cp-selected' : '');
+            if (compact) Object.assign(date.style, {minWidth:'0',paddingInline:'0'});
+            cell.append(date);
+          }
+          const rows = this.dayRows(this.agenda,day.id);
+          for (const row of rows.slice(0,4)) {
+            const event = this.eventRow(row,day.id);
+            if (compact) {
+              event.style.gridTemplateColumns = 'minmax(0,1fr)';
+              const label = event.querySelector('.cp-event-name');
+              if (label) label.style.minWidth = '0';
+              const menu = event.querySelector('.cp-event-menu');
+              if (menu) Object.assign(menu.style, {gridColumn:'1',gridRow:'3',minWidth:'0'});
+            }
+            cell.append(event);
+          }
+          if (rows.length > 4) {
+            const more = link(compact ? '+'+(rows.length-4) : 'Ещё '+(rows.length-4),'calendar:day~'+day.id);
+            more.setAttribute('aria-label','Ещё событий: '+(rows.length-4));
+            if (compact) Object.assign(more.style, {minWidth:'0',paddingInline:'0'});
+            cell.append(more);
+          }
         }
         table.append(cell);
       }
@@ -1392,10 +1454,7 @@
   document.addEventListener('keydown', event => {
     if (!active?.nav || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
         event.target.closest('input, textarea, select, [contenteditable], dialog')) return;
-    if (event.key.toLowerCase() === 'c' && modes.has(active.screen.split('~')[0])) {
-      const input = active.node.querySelector('.cp-quick input');
-      if (input) { event.preventDefault(); input.focus(); }
-    }
+    if (event.key.toLowerCase() === 'c' && modes.has(active.screen.split('~')[0]) && active.focusQuick()) event.preventDefault();
   });
   document.addEventListener('sema:refresh', () => {
     if (active && !active.node.querySelector('form[data-typing], dialog[open]')) active.update(true);

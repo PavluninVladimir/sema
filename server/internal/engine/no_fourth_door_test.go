@@ -33,19 +33,21 @@ import (
 // не обход правила, а его исполнение. Список нарочно короткий и явный:
 // новая дверь добавляется сюда руками, и это видно в разборе изменения.
 var gateFuncs = map[string]bool{
-	"provider":       true, // заворачивает провайдера в дверь
-	"Complete":       true, // сама дверь
-	"CompleteStream": true,
-	"CompleteImage":  true,
-	"Transcribe":     true, // речь: тоже через дверь, см. speechOnlyThroughGate
-	"check":          true,
-	"AskRole":        true, // дверь роли: внутри `provider()`
-	"AskRoleSpare":   true,
-	"askRoleGuarded": true,
-	"askRoleClosed":  true,
-	"askMemory":      true,
-	"embedIfAllowed": true, // дверь эмбеддера
-	"mayEmbed":       true,
+	"provider":           true, // заворачивает провайдера в дверь
+	"Complete":           true, // сама дверь
+	"CompleteStream":     true,
+	"CompleteImage":      true,
+	"Transcribe":         true, // речь: тоже через дверь, см. speechOnlyThroughGate
+	"check":              true,
+	"AskRole":            true, // дверь роли: внутри `provider()`
+	"AskRoleSpare":       true,
+	"askRoleGuarded":     true,
+	"askRoleClosed":      true,
+	"askMemory":          true,
+	"embedIfAllowed":     true, // дверь эмбеддера
+	"mayEmbed":           true,
+	"backfillEmbeddings": true, // mayEmbed проверяет каждое письмо до расчёта пачки
+	"runModelInvocation": true, // вызван после проверки класса и бюджета в serveModelInvocation
 }
 
 func TestNoFourthGate(t *testing.T) {

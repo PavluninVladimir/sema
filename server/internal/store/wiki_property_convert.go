@@ -150,9 +150,6 @@ func wikiBatchConvert(body, key, kind string, row *WikiTypeRow) (string, bool) {
 	}
 	row.After = replacement
 	next := body[:start] + replacement + body[stop:]
-	if len(next) > 128<<10 {
-		return fail("После преобразования страница превысит 128 КиБ.")
-	}
 	changed := map[string]string{}
 	after, n, e := wikiProperties(next, changed)
 	if e != nil || changed[key] != kind || next[n:] != body[end:] {

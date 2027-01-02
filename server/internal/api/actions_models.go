@@ -16,6 +16,12 @@ import (
 // одна из них не возьмёт действие себе; чужое действие — errUnhandled.
 
 func (s *Server) modelsActions(req actionRequest) (string, error) {
+	if strings.HasPrefix(req.Action, "program_") {
+		return programScreen, s.programAction(req)
+	}
+	if op, ok := strings.CutPrefix(req.Action, modelControlActionPrefix); ok {
+		return s.modelControlAction(req, op)
+	}
 	switch req.Action {
 	case "save_settings":
 		// в списке модель показана вместе с провайдером — сохраняем имя

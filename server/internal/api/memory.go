@@ -723,7 +723,7 @@ func (s *Server) buildMemoryRecord(doc *Document, id int64) error {
 		строка := Component{Type: "row", Layout: "wide",
 			ID:   fmt.Sprintf("rec-место-%d", i),
 			Icon: "chevron.left.forwardslash.chevron.right",
-			// координату сверяет житель машины: файлы репозитория видит
+			// координату сверяет агент: файлы репозитория видит
 			// только он, Сёма живёт в контейнере
 			Subtitle: name, Facts: координата}
 		switch {
@@ -1471,6 +1471,9 @@ func (s *Server) memoryActions(req actionRequest) (string, error) {
 	case "create_area":
 		return "", s.eng.CreateArea(req.Target, "")
 	case "create_area_form":
+		if req.Screen == deskGuardrailsScreen {
+			return "", createGuardrailsArea(st, req.Params["name"], req.Params["title"])
+		}
 		return "", s.eng.CreateArea(req.Params["name"], strings.TrimSpace(req.Params["title"]))
 	case "drop_area_suggestion":
 		s.eng.DropAreaSuggestion(req.Target)
@@ -1653,7 +1656,7 @@ func (s *Server) memoryActions(req actionRequest) (string, error) {
 // ---- Память и внешние агенты ----
 //
 // Ручек памяти по сети здесь больше нет. Хуки и инструменты агентов
-// разработки ходят к жителю машины, а он спрашивает Сёму своим проводом
+// разработки ходят к агенту, а он спрашивает Сёму своим проводом
 // (`engine/agent_ask.go`): по сети к памяти не ведёт ни одного пути.
 
 // pendingRecordsFragment — записи памяти, ждущие решения человека: первые

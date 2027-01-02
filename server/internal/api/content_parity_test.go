@@ -139,7 +139,7 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 	id := deskLetterAddress(0, m.ID, "")
 	desk, err := s.buildScreenForPhone(id, "", "", 50, false, false, deskLayout)
 	if err != nil || desk.ActivePanel != id {
-		t.Fatal("письмо в Desk", err)
+		t.Fatal("письмо в приложении на Mac", err)
 	}
 	r := serve(s, asBrowser("GET", "/ui?screen="+url.QueryEscape(id), "", session))
 	if r.Code != 200 {

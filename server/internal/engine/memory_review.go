@@ -91,7 +91,7 @@ func (e *Engine) reviewMemories(ctx context.Context) int {
 	// сначала — привязки к местам, которых больше нет: заметку не теряем,
 	// но и делать вид, что она про живой код, нельзя. Сверка с кодом идёт
 	// в сведении (задача «Память»): работа очереди разбирает одну запись,
-	// а спрашивать жителя машины о координатах имеет смысл пачкой
+	// а спрашивать агента о координатах имеет смысл пачкой
 	e.parseDoubtfulPlaces()
 
 	list, err := e.store.MemoriesForReview(e.memoryReviewBatch())
@@ -166,7 +166,7 @@ func (e *Engine) askVerdict(ctx context.Context, m *store.Memory, allowSpare boo
 		// модели, как и всё закрытое. Нет ни одной доверенной — вот тогда
 		// работа честно ждёт человека
 		closed = true
-		if allowSpare && e.ModelIsCloud(e.Role(RoleMemory).Spare) {
+		if allowSpare && e.modelOutside(e.Role(RoleMemory).Spare) {
 			allowSpare = false // облачная запасная такой области не положена
 		}
 	}
@@ -241,7 +241,7 @@ func (e *Engine) noteReviewRun(n int) {
 }
 
 // verifyPlacesWithCode — жив ли ещё символ, на который показывает запись.
-// Спрашивает житель машины: файлы репозитория видит только он, Сёма живёт
+// Спрашивает агент: файлы репозитория видит только он, Сёма живёт
 // в контейнере и о коде знает лишь то, что ему рассказали.
 //
 // Ответ «не знаю» ничего не меняет. Языкового сервера может не быть,
@@ -257,7 +257,7 @@ func (e *Engine) verifyPlacesWithCode(ctx context.Context) {
 	}
 	agent := e.agentWithCode()
 	if agent == "" {
-		return // некому спросить: житель машины не на связи
+		return // некому спросить: агент не на связи
 	}
 	roots := e.store.ConsumerRoots(10)
 	if len(roots) == 0 {
@@ -287,7 +287,7 @@ func (e *Engine) verifyPlacesWithCode(ctx context.Context) {
 			continue
 		}
 		if m.Symbol == "" && m.Dir != "" {
-			// житель прежней сборки папок не понимает и ответил бы про
+			// агент прежней сборки папок не понимает и ответил бы про
 			// файл «нет»: без поля «папка» в ответе — это «не знаю»
 			if reply.Папка == nil {
 				continue
@@ -321,7 +321,7 @@ func placeDir(m store.Place) string {
 
 // placePath — координата хранится по-разному: у старых записей путь от
 // корня репозитория, у новых — от корня зонтика. Репозиторий приписываем,
-// когда его в пути ещё нет, а искать файл всё равно будет житель машины.
+// когда его в пути ещё нет, а искать файл всё равно будет агент.
 func placePath(m store.Place) string {
 	if m.Repo == "" || strings.HasPrefix(m.File, m.Repo+"/") {
 		return m.File
@@ -329,7 +329,7 @@ func placePath(m store.Place) string {
 	return m.Repo + "/" + m.File
 }
 
-// agentWithCode — первый житель машины на связи, которому разрешён «код».
+// agentWithCode — первый агент на связи, которому разрешён «код».
 func (e *Engine) agentWithCode() string {
 	list, err := e.store.Agents()
 	if err != nil {

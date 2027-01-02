@@ -46,7 +46,7 @@ func TestPWAMailReviewKeepsMailboxAndDoesNotOpenMail(t *testing.T) {
 	result := serve(s, r)
 	page := result.Body.String()
 	if result.Code != http.StatusOK || strings.Count(page, "data-mail-spam-review") != 1 ||
-		!strings.Contains(page, "Письмо не выбрано") || !strings.Contains(page, "Входящее для проверки") ||
+		!strings.Contains(page, `id="middle" class="mail-index"`) || !strings.Contains(page, "Письмо не выбрано") || !strings.Contains(page, "Входящее для проверки") ||
 		strings.Contains(page, "Не из выбранного ящика") || strings.Contains(page, `class="letter-heading"`) {
 		t.Fatal("письмо открыто без выбора или разбор не соответствует ящику владельца")
 	}

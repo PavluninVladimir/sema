@@ -15,8 +15,8 @@ func deskLetterAddress(offset int, id int64, account string) string {
 	return deskLetters + strconv.Itoa(offset) + "~" + strconv.FormatInt(id, 10) + "~" + account
 }
 
-// Только локальный список. Выбор строки не читает IMAP, не меняет флаги
-// на сервере и не включает анализ содержимого.
+// Список берётся из локального архива. Явное открытие письма в приложении на Mac может
+// догрузить его тело без изменения флагов и анализа содержимого.
 func (s *Server) deskMail(doc *Document, screen, account, query string, limit int) error {
 	unlinked := strings.HasPrefix(screen, mailClientScreen+"unlinked~")
 	address := deskLetterAddress
@@ -57,16 +57,22 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	doc.ActiveTab = inbox
 	doc.Active = inbox
 	doc.Tabs = append([]Filter{{ID: inbox, Title: "Входящие"}}, deskFolderTabs()...)
-	if len(s.eng.Accounts()) == 0 {
+	accountsConfigured := s.eng.Accounts()
+	if len(accountsConfigured) == 0 {
 		doc.Tabs = nil
 		doc.PanelKind, doc.PanelTitle, doc.Searchable = "", "", false
 		doc.ToolbarActions = []Action{{Action: "$goto", Target: mailScreen, Label: "Подключить ящик", Style: "primary"}}
 		doc.Components = []Component{emptyState("Нет подключённых ящиков", "Подключите почту, чтобы получать и отправлять письма.", "envelope")}
 		return nil
 	}
-	compose := mailClientLink(newPage, "Написать")
-	compose.Style = "primary"
-	doc.ToolbarActions = []Action{compose}
+	for _, cfg := range accountsConfigured {
+		if (account == "" || account == cfg.Name) && s.eng.RequireMailSource(cfg.Name) == nil {
+			compose := mailClientLink(newPage, "Написать")
+			compose.Style = "primary"
+			doc.ToolbarActions = []Action{compose}
+			break
+		}
+	}
 	doc.ToolbarMenu = []Action{{Action: "refresh", Label: "Обновить"}}
 	if selected != 0 {
 		doc.ToolbarMenu = append(doc.ToolbarMenu, Action{Action: "$goto", Target: inbox, Label: "К списку писем"})
@@ -196,7 +202,29 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	if err != nil {
 		return err
 	}
-	body := bodies[m.ID]
+	body, cached := bodies[m.ID]
+	mailRunsHere := s.eng.RequireMailSource(m.Account) == nil
+	if !cached && doc.deskLive && !unlinked && !mailRunsHere {
+		doc.Notice = &Notice{Text: "Почту загружает другое устройство. Показана локальная копия."}
+	}
+	if !cached && doc.deskLive && !unlinked && mailRunsHere && m.UID != 0 {
+		if m.Account == "" {
+			cfg = s.eng.DeskMailConfig("")
+		}
+		state := s.loadDeskInboxBody(*m, cfg)
+		if state.loading {
+			doc.Notice = &Notice{Text: "Загружаем текст письма…"}
+		} else if state.problem != "" {
+			doc.Notice = &Notice{Text: state.problem}
+		} else if !state.loaded.IsZero() {
+			// The background load can commit after the first Bodies query.
+			bodies, err = s.eng.Store().Bodies([]int64{m.ID})
+			if err != nil {
+				return err
+			}
+			body = bodies[m.ID]
+		}
+	}
 	entry := mail.FolderMessage{Body: mail.RichBody{Text: body.Text, HTML: body.HTML}}
 	if !doc.pwaLive {
 		s.archivedDeskPictures(m.ID, &entry)
@@ -209,7 +237,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 	sender := strings.TrimSpace(m.FromName + "  " + m.FromAddr)
 	doc.Components = []Component{{Type: "header", Text: subject}, {Type: "row", Subtitle: sender, Caption: m.Date.Local().Format("02.01.2006 15:04") + " · " + m.Account}}
 	var actions []Action
-	if !s.eng.MailboxReadOnly(m.Account) {
+	if mailRunsHere && !s.eng.MailboxReadOnly(m.Account) {
 		actions = []Action{mailClientLink("reply~"+id, "Ответить"), mailClientLink("all~"+id, "Ответить всем"), mailClientLink("forward~"+id, "Переслать")}
 	}
 	actions = append(actions, calendarLink("calendar:from-mail~"+id, "В календарь"))
@@ -219,6 +247,10 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 			return err
 		}
 	}
+	emptyBody := "Текст не загружен. Откройте письмо в папке на сервере."
+	if !mailRunsHere || m.UID == 0 {
+		emptyBody = "Текст письма пока отсутствует в локальной копии."
+	}
 	if doc.pwaLive {
 		// В HTML тело письма открывается существующей изолированной рамкой.
 		text := entry.Body.Text
@@ -226,7 +258,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 			text = mail.DisplayText(m.Snippet)
 		}
 		if strings.TrimSpace(text) == "" {
-			text = "Текст не загружен. Откройте письмо в папке на сервере."
+			text = emptyBody
 		}
 		letter := Component{Type: "row", ID: "thr-" + id, Detail: text, Expanded: true, Expandable: true}
 		if strings.TrimSpace(entry.Body.HTML) != "" {
@@ -242,7 +274,7 @@ func (s *Server) deskMail(doc *Document, screen, account, query string, limit in
 		}
 		return nil
 	}
-	s.deskLetterContent(doc, screen, entry, m.Snippet, "Текст не загружен. Откройте письмо в папке на сервере.", false)
+	s.deskLetterContent(doc, screen, entry, m.Snippet, emptyBody, false)
 	if files := s.messageAttachments(m.ID); len(files) > 0 {
 		addDeskFiles(doc, files, entry.Parts)
 	}

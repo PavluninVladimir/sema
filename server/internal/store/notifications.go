@@ -256,6 +256,29 @@ func scanNotification(r rowScanner) (*Notification, error) {
 	}
 	_ = json.Unmarshal([]byte(fields), &n.Fields)
 	_ = json.Unmarshal([]byte(actions), &n.Actions)
+	if n.Source == "core" {
+		n.Title = MacDisplayName(n.Title)
+		n.Summary = MacDisplayName(n.Summary)
+		n.DecidedBy = MacDisplayName(n.DecidedBy)
+		if strings.HasPrefix(n.Key, "agent:") || strings.HasPrefix(n.Key, "agent-role:") {
+			if title, legacy := strings.CutPrefix(n.Title, "Агент «"); legacy {
+				n.Title = "Сёма Агент «" + title
+			}
+			for i := range n.Fields {
+				field := &n.Fields[i]
+				switch field.Label {
+				case "Роль", "Закреплена", "Назвался":
+					previous := field.Value
+					field.Value = AgentRoleTitle(previous)
+					if previous == "" {
+						field.Value = "Неизвестная роль"
+					}
+					n.Summary = strings.Replace(n.Summary, "«"+previous+"»", "«"+field.Value+"»", 1)
+				}
+			}
+			n.Summary = AgentRoleText(n.Summary)
+		}
+	}
 	return n, nil
 }
 
@@ -662,7 +685,7 @@ func (s *Store) UndeliveredSince(since, minLevel string) (undelivered, total int
 
 // UndeliveredOpen — открытые записи уровня minLevel и выше, которые не
 // дошли ни одним каналом и не старше срока. По ним идёт повтор доставки:
-// тихие часы кончаются, житель машины просыпается, канал включают — а
+// тихие часы кончаются, агент просыпается, канал включают — а
 // прежняя посылка была одноразовой. Отложенное человеком не берём: он уже
 // сказал «не сейчас».
 func (s *Store) UndeliveredOpen(since, minLevel string, limit int) ([]*Notification, error) {

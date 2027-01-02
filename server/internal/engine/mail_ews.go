@@ -95,7 +95,7 @@ func (e *Engine) dialEWSPreview(name string, preview bool, remember func(uint32,
 		return nil, err
 	}
 	sess, err := mail.DialEWS(acct, ews.Options{
-		Account:       acct.Name,
+		Account: acct.Name, BeforeRequest: func() error { return e.RequireMailSource(acct.Name) },
 		HeaderPreview: preview, PreviewID: remember, PreviewFolders: directory,
 		Cache:          ewsStoreCache{e.store},
 		MIMECacheBytes: int64(e.EWSCacheMB()) << 20,
@@ -124,7 +124,7 @@ func (e *Engine) sendEWS(name string, to []string, msg []byte) error {
 // sendFrom отправляет письмо из ящика: по SMTP, если он задан, а у ящика
 // Exchange своего сервера без SMTP — через EWS.
 func (e *Engine) sendFrom(account, from string, to []string, msg []byte) error {
-	if err := RequireSource(e.store, "mail", e.accountOr(account)); err != nil {
+	if err := e.RequireMailSource(account); err != nil {
 		return err
 	}
 	k, err := e.smtpConf(account)
@@ -205,11 +205,11 @@ func (e *Engine) AddEWSAccount(email, login, password, url, auth, purpose string
 		}
 	}
 	conf := config.Mail{Name: email, Auth: config.AuthEWS, EWSURL: url, EWSAuth: auth, Username: login, Password: password}
-	if err := RequireSource(e.store, "mail", email); err != nil {
+	if err := e.RequireMailSource(email); err != nil {
 		return err
 	}
 	ews.Forget(ewsFingerprint(conf)) // человек ввёл пароль сам — одна попытка
-	sess, err := mail.DialEWS(conf, ews.Options{Account: email, Cache: ewsStoreCache{e.store}})
+	sess, err := mail.DialEWS(conf, ews.Options{Account: email, Cache: ewsStoreCache{e.store}, BeforeRequest: func() error { return e.RequireMailSource(email) }})
 	if err != nil {
 		return fmt.Errorf("не удалось войти: %w", err)
 	}

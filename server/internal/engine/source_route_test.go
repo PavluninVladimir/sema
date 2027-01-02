@@ -62,3 +62,23 @@ func TestExchangeSourceRouteSeparatesMailAndCalendar(t *testing.T) {
 	}
 	session.Close()
 }
+
+func TestOpenExchangeSessionStopsAfterMailReassignment(t *testing.T) {
+	e, st, provider := ewsEngine(t)
+	st.SetSourceDesk(true)
+	session, err := e.dialAccount(mustAcct(t, e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if err := st.SetSourceRoute(store.SourceRoute{Kind: "mail", ID: ewsBox, Executor: "server", Mode: "query"}); err != nil {
+		t.Fatal(err)
+	}
+	provider.ResetOps()
+	if _, err := session.FetchInbox(); err == nil {
+		t.Fatal("открытый сеанс принял запрос после передачи ящика")
+	}
+	if ops := provider.Ops(); len(ops) != 0 {
+		t.Fatalf("запрос после передачи дошёл до Exchange: %v", ops)
+	}
+}

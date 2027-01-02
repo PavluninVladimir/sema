@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -53,7 +54,7 @@ func TestPrefetchableScreensWriteNothing(t *testing.T) {
 // Подогрев собирается, ничего не делая наружу (ревью perf-pass 7): экран,
 // которому без сети, агента или эмбеддера показать нечего, отвечает 204, и
 // нажатие идёт обычным запросом. Наведение — не намерение человека: вопрос
-// жителю машины («Сэкономлено») или серверу эмбеддингов от пролёта курсора
+// агенту («Сэкономлено») или серверу эмбеддингов от пролёта курсора
 // писал бы журнал агента и ходил в сеть. Экран вне списка — тоже 204.
 func TestPrefetchGoesNowhere(t *testing.T) {
 	s := healthLiveSized(t)
@@ -82,5 +83,27 @@ func TestPrefetchGoesNowhere(t *testing.T) {
 	// обычный запрос того же экрана — целиком
 	if body := listMarkup(t, s, "settings:tools"); !strings.Contains(body, "pdftotext") {
 		t.Error("обычный запрос «Инструментов» потерял список")
+	}
+}
+
+func TestPhonePrefetchKeepsWikiNavigation(t *testing.T) {
+	s, st := testServer(t)
+	owner, _ := makeSession(t, s, st)
+	request := func(screen string, warm bool) *httptest.ResponseRecorder {
+		r := asBrowser(http.MethodGet, "/ui?screen="+url.QueryEscape(screen), "", owner)
+		r.Header.Set("X-Sema-Phone", "1")
+		if warm {
+			r.Header.Set("X-Sema-Prefetch", "1")
+		}
+		return serve(s, r)
+	}
+	for _, screen := range []string{"tasks", wikiScreen} {
+		if w := request(screen, true); w.Code != http.StatusNoContent {
+			t.Errorf("%s: phone prefetch must fall back to normal navigation, got %d", screen, w.Code)
+		}
+		w := request(screen, false)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Вики") {
+			t.Errorf("%s: normal phone screen lost Wiki navigation, status %d", screen, w.Code)
+		}
 	}
 }

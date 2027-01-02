@@ -17,7 +17,7 @@ package api
 func (s *Server) buildAgentNew(doc *Document) error {
 	st := s.eng.Store()
 	doc.Heading = "Пригласить агента"
-	doc.Subheading = "Агент входит один раз — одноразовым кодом, который живёт несколько минут и сгорает при первом же использовании"
+	doc.Subheading = "Подключите Сёма Агент одноразовым кодом. Код действует несколько минут."
 	doc.Layout = "read"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
 	add(Component{Type: "crumb", Actions: []Action{{Action: "$goto", Target: agentsScreen, Label: "‹ Агенты"}}})
@@ -40,10 +40,10 @@ func (s *Server) buildAgentNew(doc *Document) error {
 	add(Component{Type: "form", ID: "agent-invite", Style: formRows,
 		Fields: []Field{
 			{Type: "text", Name: "name", Label: "Как назвать", Hint: "мак, рабочая, шлюз; по имени строится адрес экрана, поэтому «new» и «~» нельзя"},
-			{Type: "segments", Name: "role", Label: "Тип подключения", Value: agentResidentLabel,
+			{Type: "segments", Name: "role", Label: "Роль", Value: agentResidentLabel,
 				Options: []string{agentResidentLabel, agentGatewayLabel},
-				Hint: "Агент работает на устройстве и подключает код, память и уведомления. " +
-					"Шлюз даёт доступ к Сёме из интернета. Чтобы сменить тип подключения, создайте новое приглашение."},
+				Hint: "У Сёма Агента две роли. В роли «Устройство» агент работает на устройстве и подключает код, память и уведомления. " +
+					"В роли «Шлюз» агент даёт доступ к Сёме из интернета. Чтобы сменить роль, создайте новое приглашение."},
 			{Type: "segments", Name: "update", Label: "Обновлять", Value: "по кнопке", Options: agentUpdateModes, More: true,
 				Hint: "«сам» — агент ставит новый выпуск, как только его найдёт; «по кнопке» — новый выпуск приходит карточкой. " +
 					"Поменять можно потом на экране агента"},

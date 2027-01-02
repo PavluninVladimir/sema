@@ -13,7 +13,7 @@ func (e *Engine) WatchDeskMail(ctx context.Context, name string, ready, changed 
 		return err
 	}
 	acct, _ := e.mailAccount(name)
-	check := func() error { return RequireSource(e.store, "mail", acct.Name) }
+	check := func() error { return e.RequireMailSource(acct.Name) }
 	if err := check(); err != nil {
 		return err
 	}
@@ -66,5 +66,5 @@ func (e *Engine) watchDeskMail(ctx context.Context, name string, check func() er
 	if err := check(); err != nil {
 		return err
 	}
-	return mail.WatchInbox(ctx, acct, tokens, ready, changed)
+	return mail.WatchInboxGuarded(ctx, acct, tokens, check, ready, changed)
 }

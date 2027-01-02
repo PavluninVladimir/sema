@@ -2,9 +2,12 @@ import {parse} from 'yaml'
 import {draw} from './graph.js'
 import {markdownLanguage} from '@codemirror/lang-markdown'
 import {front} from './properties.js'
+import {semaSample,showSema} from './sema.js'
+import {parseXML} from './sema_legacy.js'
+export {parseXML} from './sema_legacy.js'
 
 export const formats=new Map([
- ['swagger','Swagger'],['mermaid','Mermaid'],['bpmn','BPMN 2.0'],['drawio','draw.io'],['excalidraw','Excalidraw']
+ ['swagger','Swagger'],['mermaid','Mermaid'],['bpmn','BPMN 2.0'],['sema','Схема Сёмы'],['excalidraw','Excalidraw']
 ])
 export const samples=new Map([
  ['swagger','{"openapi":"3.0.3","info":{"title":"Мой API","version":"1.0.0"},"paths":{"/status":{"get":{"summary":"Проверить состояние","responses":{"200":{"description":"OK"}}}}}}'],
@@ -18,12 +21,7 @@ export const samples=new Map([
     <sequenceFlow id="Flow_2" sourceRef="Task" targetRef="End"/>
   </process>
 </definitions>`],
- ['drawio',`<mxGraphModel><root>
-  <mxCell id="0"/><mxCell id="1" parent="0"/>
-  <mxCell id="a" parent="1" vertex="1" value="Источник"><mxGeometry x="20" y="20" width="130" height="60" as="geometry"/></mxCell>
-  <mxCell id="b" parent="1" vertex="1" value="Получатель"><mxGeometry x="240" y="20" width="130" height="60" as="geometry"/></mxCell>
-  <mxCell id="link" parent="1" edge="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
-</root></mxGraphModel>`],
+ ['sema',semaSample],
  ['excalidraw',`{"type":"excalidraw","version":2,"source":"sema","elements":[
   {"id":"a","type":"rectangle","x":0,"y":0,"width":180,"height":80,"strokeColor":"#254dcc","backgroundColor":"transparent"},
   {"id":"t","type":"text","x":25,"y":25,"width":125,"height":26,"text":"Новый блок","fontSize":20,"containerId":"a"}
@@ -31,7 +29,7 @@ export const samples=new Map([
 ])
 export function language(name){
  const key=name?.toLowerCase()
- return key==='openapi'?'swagger':key==='draw.io'?'drawio':key
+ return key==='openapi'?'swagger':/^draw\.?io$/.test(key)?'sema':key
 }
 export function insertion(body,pos,kind){
  if(!samples.has(kind)||pos<front(body).end||pos>body.length)return null
@@ -53,7 +51,7 @@ export function diagramBlock(node,slice){
  if(!info||!data)return
  const kind=language(slice(info.from,info.to).trim().split(/\s/)[0])
  if(!formats.has(kind))return
- return {kind,from:data.from,code:slice(data.from,data.to)}
+ return {kind,from:data.from,code:slice(data.from,data.to),fenceStart:node.from,fenceEnd:node.to,closed:node.getChildren('CodeMark').length===2}
 }
 export function blocks(body){
  const out=[],offset=front(body).end
@@ -61,27 +59,10 @@ export function blocks(body){
  markdownLanguage.parser.parse(md).iterate({enter(cursor){
    if(cursor.name!=='FencedCode')return
    const item=diagramBlock(cursor.node,(a,b)=>md.slice(a,b))
-   if(item)out.push({...item,from:offset+item.from})
+   if(item)out.push({...item,from:offset+item.from,fenceStart:offset+item.fenceStart,fenceEnd:offset+item.fenceEnd})
    return false
  }})
  return out
-}
-export function parseXML(code){
- if(/<!DOCTYPE|<!ENTITY/i.test(code))throw Error()
- const doc=new DOMParser().parseFromString(code,'application/xml')
- if(doc.querySelector('parsererror'))throw Error()
- return doc
-}
-export async function expand(raw){
- const data=Uint8Array.from(atob(raw.trim()),c=>c.charCodeAt(0))
- const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
- let text='',size=0
- for await(const part of stream){
-   size+=part.length
-   if(size>1048576)throw Error()
-   text+=new TextDecoder().decode(part)
- }
- return decodeURIComponent(text)
 }
 export async function structure(kind,code){
  const nodes=new Map(),edges=[],shapes=new Map()
@@ -128,24 +109,14 @@ export async function structure(kind,code){
      else if(['arrow','line'].includes(item.type))edge(item.startBinding?.elementId,item.endBinding?.elementId)
      else throw Error()
    }
- }else if(kind==='drawio'||kind==='bpmn'){
-   let doc=parseXML(code)
-   if(kind==='drawio'&&doc.documentElement.localName==='mxfile'){
-     const sheets=doc.querySelectorAll('diagram')
-     if(sheets.length!==1)throw Error()
-     if(!sheets[0].firstElementChild)doc=parseXML(await expand(sheets[0].textContent))
-   }
+ }else if(kind==='bpmn'){
+   const doc=parseXML(code)
    for(const n of doc.getElementsByTagName('*')){
      const attr=k=>n.getAttribute(k),tag=n.localName
-     if(kind==='bpmn'){
-       if(tag.endsWith("Gateway"))shapes.set(attr("id"),"gate")
-       if(["startEvent","endEvent"].includes(tag))shapes.set(attr("id"),"event")
-       if(['sequenceFlow' ,'messageFlow'].includes(tag))edge(attr('sourceRef'),attr('targetRef'),attr('name'))
-       else if(/(?:Task|Gateway|Event)$/.test(tag)||['task','subProcess','callActivity'].includes(tag))add(attr('id'),attr('name'))
-     }else if(tag==='mxCell'){
-       if(attr('vertex')==='1')add(attr('id'),attr('value'))
-       if(attr('edge')==='1')edge(attr('source'),attr('target'),attr('value'))
-     }
+     if(tag.endsWith("Gateway"))shapes.set(attr("id"),"gate")
+     if(["startEvent","endEvent"].includes(tag))shapes.set(attr("id"),"event")
+     if(['sequenceFlow','messageFlow'].includes(tag))edge(attr('sourceRef'),attr('targetRef'),attr('name'))
+     else if(/(?:Task|Gateway|Event)$/.test(tag)||['task','subProcess','callActivity'].includes(tag))add(attr('id'),attr('name'))
    }
  }
  if(!nodes.size||edges.some(([a,b])=>!nodes.has(a)||!nodes.has(b)))throw Error()
@@ -171,31 +142,44 @@ export function diagramCard(kind,code,edit){
  const toggle=button('Код',()=>{
    source.hidden=!source.hidden
    chart.hidden=!source.hidden
-   status.textContent=source.hidden?'Структура':'Исходник'
+   status.textContent=source.hidden?(legacy?'Только просмотр':'Схема'):'Исходник'
    toggle.textContent=source.hidden?'Код':'Схема'
  })
  toggle.hidden=true
- if(edit)button('Изменить схему',edit)
+ const legacy=kind==='sema'&&code.trimStart().startsWith('<')
+ if(edit&&!legacy)button('Изменить схему',edit)
  root.append(header,chart,source)
- structure(kind,code).then(graph=>{
-   draw(chart,graph)
-   status.textContent='Структура'
+ const rendered=kind==='sema'?showSema(chart,code):structure(kind,code).then(graph=>draw(chart,graph))
+ rendered.then(()=>{
+   status.textContent=legacy?'Только просмотр':'Схема'
    source.hidden=true;toggle.hidden=false
- }).catch(()=>{status.textContent='Нет упрощённого просмотра';chart.hidden=true;if(edit){source.hidden=true;toggle.hidden=false}})
+ }).catch(()=>{status.textContent='Предпросмотр недоступен';chart.hidden=true;source.hidden=false})
+
  return root
 }
-export function readDiagrams(root,body,edit){
+export function readDiagrams(root,body,edit,current=()=>body){
  const items=blocks(body.replace(/\r\n?/g,'\n'))
+ const order=items.slice()
  for(const el of root.querySelectorAll('pre > code')){
    const kind=language([...el.classList].find(c=>c.startsWith('language-'))?.slice(9))
    if(!formats.has(kind))continue
    const code=el.textContent.replace(/\n$/,'')
    const i=items.findIndex(v=>v.kind===kind&&v.code===code)
    const item=i>=0?items.splice(i,1)[0]:null
-   el.parentElement.replaceWith(diagramCard(kind,code,item&&edit?()=>edit(item):null))
+   const index=order.indexOf(item)
+   el.parentElement.replaceWith(diagramCard(kind,code,item&&edit?()=>{
+     const live=blocks(current().replace(/\r\n?/g,'\n'))[index]
+     if(live?.kind===kind&&live.code===code)edit(live)
+   }:null))
  }
 }
 
+export function removeDiagramBlock(body,item){
+ const current=blocks(body).find(v=>v.from===item.from&&v.kind===item.kind&&v.code===item.code)
+ if(!current?.closed)return null
+ const from=current.fenceStart,end=current.fenceEnd
+ return {from,to:body[end]==='\n'?end+1:end,insert:''}
+}
 export function replacement(body,{from,kind,code},insert){
  if(!insert.trim()||body.slice(from,from+code.length)!==code)return null
  const to=from+code.length

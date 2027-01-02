@@ -100,7 +100,7 @@ func (e *Engine) chatCloudOf(chatID int64) bool {
 // ---- что видит чат ----
 
 // mcpChatServers — серверы, о которых чат вообще может говорить: включённые
-// и не агентские. Сервер жителя машины (инструменты кода) чату не нужен.
+// и не агентские. Сервер агента (инструменты кода) чату не нужен.
 func (e *Engine) mcpChatServers() []*store.MCPServer {
 	list, err := e.store.MCPServers()
 	if err != nil {

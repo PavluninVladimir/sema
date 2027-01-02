@@ -11,7 +11,7 @@ import (
 
 const sourceRouteSchema = `CREATE TABLE IF NOT EXISTS source_routes(
  kind TEXT NOT NULL, resource TEXT NOT NULL, executor TEXT NOT NULL,
- mode TEXT NOT NULL, fields TEXT NOT NULL, PRIMARY KEY(kind,resource));`
+ mode TEXT NOT NULL, fields TEXT NOT NULL, PRIMARY KEY(kind,resource));` + mailReturnSchema
 
 type SourceRoute struct {
 	Kind, ID, Executor, Mode string
@@ -20,6 +20,8 @@ type SourceRoute struct {
 
 // Роль задаёт процесс при запуске. Её нельзя сменить запросом клиента.
 func (s *Store) SetSourceDesk(desk bool) { s.sourceDesk.Store(desk) }
+
+func (s *Store) IsSourceDesk() bool { return s.sourceDesk.Load() }
 
 func (s *Store) SourceExecutors() (map[string]string, error) {
 	agents, err := s.Agents()
@@ -106,6 +108,15 @@ func saveSourceRoute(tx *sql.Tx, r SourceRoute) error {
 	if err := r.validate(); err != nil {
 		return err
 	}
+	if r.Kind == "mail" {
+		var linked bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM mail_control WHERE account=? AND grant_side=0)", r.ID).Scan(&linked); err != nil {
+			return err
+		}
+		if linked {
+			return errors.New("сначала верните управление почтой на компьютер")
+		}
+	}
 	// Проверка и запись в одной транзакции. Уже начатую попытку
 	// нельзя передать другому исполнителю даже через общий экран.
 	if r.Kind == "task" {
@@ -160,6 +171,11 @@ func (s *Store) SetSourceRoute(r SourceRoute) error {
 
 // Недоступность или отзыв удалённого агента не передаёт его права этому процессу.
 func (s *Store) CanRunSource(kind, id string) (bool, error) {
+	if kind == "mail" {
+		if paused, err := s.MailReturnPaused(id); paused || err != nil {
+			return false, err
+		}
+	}
 	r, err := s.SourceRoute(kind, id)
 	if err != nil {
 		return false, err

@@ -134,7 +134,7 @@ func (e *Engine) ConnectMailbox(ctx context.Context, account string) (string, er
 	defer e.mu.Unlock()
 
 	acct, c := e.mailAccount(account)
-	if err := RequireSource(e.store, "mail", acct.Name); err != nil {
+	if err := e.RequireMailSource(acct.Name); err != nil {
 		return "", err
 	}
 	if e.isEWS(acct) {

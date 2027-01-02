@@ -8,7 +8,7 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
-// Житель машины добирает пропущенное сам: лента отдаёт записи после
+// Агент добирает пропущенное сам: лента отдаёт записи после
 // названного номера, помечает их доставленными и не отдаёт повторно.
 func TestFeedNotificationsForAgentMachine(t *testing.T) {
 	e, st := newTestEngine(t, "", nil)
@@ -51,7 +51,7 @@ func removeQuietHours(t *testing.T, st *store.Store) {
 	}
 }
 
-// Тихие часы канала действуют и на ленту: ночью житель машины ничего не
+// Тихие часы канала действуют и на ленту: ночью агент ничего не
 // получает, и это не ошибка связи.
 func TestFeedSilentInQuietHours(t *testing.T) {
 	e, st := newTestEngine(t, "", nil)
@@ -73,7 +73,7 @@ func TestFeedSilentInQuietHours(t *testing.T) {
 	}
 }
 
-// Ответ Сёмы на вопросы жителя машины: только память и уведомления, и
+// Ответ Сёмы на вопросы агента: только память и уведомления, и
 // только по разрешённой способности.
 func TestSemaRepliesOnlyByAllowed(t *testing.T) {
 	e, st := newTestEngine(t, "", nil)

@@ -134,7 +134,7 @@ func main() {
 		log.SetFlags(log.Ldate | log.Ltime)
 		defer jrn.Close()
 	}
-	// пропуск Sema Desk забирается сразу: до первой запущенной команды и до
+	// пропуск приложения на Mac забирается сразу: до первой запущенной команды и до
 	// первой строки журнала, где он мог бы оказаться
 	deskToken, derr := auth.TakeDeskToken()
 	if derr != nil {
@@ -144,7 +144,7 @@ func main() {
 		if jrn != nil {
 			jrn.Hide(deskToken)
 		}
-		log.Printf("Sema Desk: вход по пропуску приложения, только по петле")
+		log.Printf("Сёма на Mac: вход по пропуску приложения, только по петле")
 	}
 	// первой строкой — откуда взялся каталог данных. Это самый частый
 	// вопрос при разборе «а где мои письма», и он должен остаться в файле,
@@ -219,10 +219,6 @@ func main() {
 	}
 	go eng.Run(ctx)
 	// приём агентов: только если человек задал адрес на экране «Агенты»
-	// Telegram присылает сообщения сам: держим соединение, а не опрашиваем
-	go eng.ListenTelegram(ctx)
-	go eng.ListenMAX(ctx)
-	go eng.ListenWeChat(ctx)
 	go func() {
 		if err := eng.ServeAgents(ctx); err != nil {
 			log.Printf("агенты: слушать не вышло: %v", err)

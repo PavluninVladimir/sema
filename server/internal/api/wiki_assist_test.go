@@ -46,3 +46,27 @@ func TestWikiAdviceSelectedText(t *testing.T) {
 		}
 	}
 }
+
+func TestWikiDiagramEditReceivesOnlyCommentAndCells(t *testing.T) {
+	q := deskQuestion{
+		Op: "wiki_diagram_edit", Screen: wikiScreen + ":view:ABC",
+		Fields: map[string]string{
+			"body":  `{"comment":"Переименовать участника","object":"a","cells":[{"id":"a","kind":"vertex","label":"Участник","x":0,"y":0}]}`,
+			"other": "скрытый текст страницы",
+		},
+	}
+	instruction, body, status := wikiAdvice(q)
+	if status != "" || body != q.Fields["body"] || !strings.Contains(instruction, `"operation":"rename"`) {
+		t.Fatal(instruction, body, status)
+	}
+	for _, invalid := range []string{
+		`{"comment":"Правка","object":"missing","cells":[]}`,
+		`{"comment":"Правка","cells":[],"code":"лишнее"}`,
+		`{"comment":"Правка","cells":[{"id":"a","kind":"vertex"},{"id":"a","kind":"edge"}]}`,
+	} {
+		q.Fields["body"] = invalid
+		if _, data, status := wikiAdvice(q); data != "" || status == "" {
+			t.Fatalf("принят неверный запрос: %s", invalid)
+		}
+	}
+}

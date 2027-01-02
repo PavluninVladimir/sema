@@ -82,7 +82,7 @@ func (s *Server) buildMailClient(doc *Document, page string, limit int) error {
 		if err != nil {
 			return err
 		}
-		// В веб-редакторе ответ начинается с пустого поля. В Desk цитата редактируется вместе с подписью.
+		// В веб-редакторе ответ начинается с пустого поля. В приложении на Mac цитата редактируется вместе с подписью.
 		if !doc.desk && (part == "reply" || part == "all") {
 			draft.Content.Text = ""
 		}

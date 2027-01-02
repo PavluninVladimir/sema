@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/PavluninVladimir/sema/server/internal/embed"
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -118,8 +119,8 @@ func (e *Engine) fileGotText(ctx context.Context, att *store.Attachment) {
 	class, why := sentClassWhy(att.Filename + "\n" + clip(att.Extracted, 2000))
 	e.raiseClass(store.ClassFile, att.ID, class, why)
 	e.EnqueueFileParse(att.ID)
-	if e.embedder != nil {
-		if vec, err := e.embedIfAllowed(ctx, "File: "+att.Filename+"\n"+att.Summary+"\n"+clip(att.Extracted, 800)); err == nil && vec != nil {
+	if e.embedder != nil && (!e.modelRemote() || !e.fileClosedForCloud(att)) {
+		if vec, err := e.embedIfAllowed(llm.WithSubject(ctx, store.ClassFile, att.ID), "File: "+att.Filename+"\n"+att.Summary+"\n"+clip(att.Extracted, 800)); err == nil && vec != nil {
 			_ = e.store.SaveAttEmbedding(att.ID, embed.EncodeVec(vec))
 		}
 	}

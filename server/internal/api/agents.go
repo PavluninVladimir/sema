@@ -22,8 +22,29 @@ func stayOnAgents(req actionRequest, def string) string {
 }
 
 func (s *Server) agentsActions(req actionRequest) (string, error) {
+	switch req.Action {
+	case profileMemorySendOn, profileMemorySendOff, profileMemoryReceiveOn, profileMemoryReceiveOff,
+		folderMemorySendOn, folderMemorySendOff, folderMemoryReceiveOn, folderMemoryReceiveOff:
+		return s.profileMemoryCopyAction(req)
+	}
+	if req.Action == "space_reset_permissions" || req.Action == "space_pair_device" || req.Action == "space_profile_select" || req.Action == "space_full_profile_enable" || req.Action == "space_full_profile_disable" {
+		return s.spaceOwnerAction(req)
+	}
 	if req.Action == "personal_sync_on" || req.Action == "personal_sync_off" {
-		return syncScreen, s.eng.Federation().SetPersonalChannel(req.Target, req.Action == "personal_sync_on")
+		f := s.eng.Federation()
+		if req.Action == "personal_sync_off" {
+			return syncScreen, f.SetPersonalChannel(req.Target, false)
+		}
+		peers, err := f.Peers()
+		if err != nil {
+			return syncScreen, err
+		}
+		for _, p := range peers {
+			if p.ID == req.Target && p.Active() && f.Enabled() && availableForExchange(s.agentLinks(), p.Agent, s.eng.AgentAllowed(p.Agent, "обмен")) {
+				return syncScreen, f.SetPersonalChannel(req.Target, true)
+			}
+		}
+		return syncScreen, fmt.Errorf("Для обмена нужен подтверждённый узел и подключённый агент с правом «Обмен»")
 	}
 	if req.Action == "set_federation" || strings.HasPrefix(req.Action, "fed1_") {
 		return s.federationAction(req)
@@ -44,11 +65,11 @@ func (s *Server) agentsActions(req actionRequest) (string, error) {
 			name = req.Target
 		}
 		// «Новое приглашение» из строки агента: роль берём его, а не
-		// значение формы — иначе кнопка молча переводила бы жителя в
+		// значение формы — иначе кнопка молча переводила бы агента в
 		// шлюзы тем, что в форме стоит другой вариант
 		role := strings.TrimSpace(req.Params["role"])
 		switch role {
-		case agentResidentLabel:
+		case agentResidentLabel, "Агент":
 			role = engine.RoleResident
 		case agentGatewayLabel:
 			role = engine.RoleGateway

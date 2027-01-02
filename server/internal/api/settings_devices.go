@@ -20,6 +20,16 @@ var (
 func (s *Server) buildDevices(doc *Document) error {
 	doc.Heading = sectionTitle[devicesScreen]
 	doc.Layout = "wide"
+	if doc.modelControlLive && !doc.deskLive && !doc.guest && !doc.offline && !s.eng.Store().IsSourceDesk() {
+		if err := s.profileAccessSection(doc); err != nil {
+			return err
+		}
+		s.gmailRequests(doc)
+	}
+	if doc.modelControlLive && !doc.guest && !doc.offline {
+		doc.Components = append(doc.Components, Component{Type: "row", Subtitle: "Копии памяти папок",
+			Actions: []Action{{Action: "$goto", Target: folderMemoryCopyScreen, Label: "Настроить"}}})
+	}
 	st := s.eng.Store()
 	choices, err := st.SourceExecutors()
 	if err != nil {
@@ -45,20 +55,46 @@ func (s *Server) buildDevices(doc *Document) error {
 		section.Children = append(section.Children, Component{Type: "row", Subtitle: choices[key]})
 	}
 	doc.Components = append(doc.Components, section, Component{Type: "text", Style: "secondary",
-		Text: "Здесь можно сохранить назначение и правила обмена. Копии и запросы между устройствами пока недоступны."})
+		Text: "Здесь можно выбрать загрузчик для каждого источника. Почту профиля можно передать серверу по отдельному разрешению."})
 
 	accounts := s.eng.Accounts()
+	mailControl := s.eng.MailControl()
+	mailKeys := keys
+	if mailControl.Desk {
+		mailKeys = slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return key == "server" })
+	}
+	// Этот признак означает живой экран владельца и не зависит от того, где работают модели.
+	var mailReview []profileMailReviewAccount
+	if doc.modelControlLive && mailControl.Desk {
+		mailReview, err = s.profileMailReview(mailControl, "")
+		if err != nil {
+			return err
+		}
+		doc.Components = append(doc.Components, profileMailBulk(mailControl, mailReview))
+	}
 	for _, account := range accounts {
 		conf := s.eng.MailConf(account.Name)
 		mailStatus := "Успешный вход ещё не зафиксирован"
 		if conf.Connected != "" {
 			mailStatus = "Последний успешный вход " + whenText(conf.Connected)
 		}
-		mail, err := s.sourceRouteForm("mail", account.Name, "Почта", keys, choices, mailStatus)
-		if err != nil {
-			return err
+		block := Component{Type: "section", Title: account.Username}
+		link, linked := profileMailLink(mailControl, account.Name)
+		if !linked {
+			mail, err := s.sourceRouteForm("mail", account.Name, "Почта", mailKeys, choices, mailStatus)
+			if err != nil {
+				return err
+			}
+			block.Children = append(block.Children, mail)
 		}
-		block := Component{Type: "section", Title: account.Username, Children: []Component{mail}}
+		if doc.modelControlLive {
+			var accountReview []profileMailReviewAccount
+			idx := slices.IndexFunc(mailReview, func(a profileMailReviewAccount) bool { return a.ID == account.Name })
+			if idx >= 0 {
+				accountReview = mailReview[idx : idx+1]
+			}
+			block.Children = append(block.Children, s.profileMailAccount(mailControl, link, linked, account.Name, accountReview)...)
+		}
 		if supportsGoogleCalendar(conf) || conf.Auth == store.AuthEWS {
 			calendarStatus, err := s.sourceCalendarStatus(account.Name)
 			if err != nil {
@@ -120,10 +156,15 @@ func (s *Server) sourceRouteForm(kind, id, title string, keys []string, choices 
 	}
 	state := "Загрузка назначена этому экземпляру Сёмы"
 	switch {
-	case choices[route.Executor] == "":
+	case !slices.Contains(keys, route.Executor):
 		options = append(options, route.Executor)
-		labels = append(labels, "Ранее назначенное устройство недоступно")
-		state = "Назначенное устройство недоступно"
+		if name := choices[route.Executor]; name != "" {
+			labels = append(labels, name)
+			state = "Ранее выбрана загрузка на устройстве «" + name + "»"
+		} else {
+			labels = append(labels, "Ранее назначенное устройство недоступно")
+			state = "Назначенное устройство недоступно"
+		}
 	case !runsHere:
 		state = "Ожидает загрузки на устройстве «" + choices[route.Executor] + "»"
 	}
@@ -153,6 +194,17 @@ func (s *Server) sourceRouteForm(kind, id, title string, keys []string, choices 
 }
 
 func (s *Server) sourceRouteActions(req actionRequest) (string, error) {
+	switch req.Action {
+	case "space_profile_allow", "space_profile_revoke", "space_full_profile_allow", "space_full_profile_revoke",
+		"space_profile_memory_allow", "space_profile_memory_revoke":
+		return s.profileAccessAction(req)
+	}
+	if req.Action == "profile_mail_gmail" || req.Action == "profile_mail_accept" || req.Action == "profile_mail_decline" {
+		return s.gmailAction(req)
+	}
+	if op, ok := strings.CutPrefix(req.Action, profileMailActionPrefix); ok {
+		return s.profileMailAction(req, op)
+	}
 	if req.Action != "save_source_route" {
 		return "", errUnhandled
 	}
@@ -177,12 +229,23 @@ func (s *Server) sourceRouteActions(req actionRequest) (string, error) {
 
 	s.sourceRouteMu.Lock()
 	defer s.sourceRouteMu.Unlock()
+	var deskMail bool
+	if kind == "mail" {
+		info := s.eng.MailControl()
+		deskMail = info.Desk
+		if _, linked := profileMailLink(info, id); linked {
+			return "", fmt.Errorf("сначала верните загрузку почты на этот компьютер")
+		}
+	}
 	st := s.eng.Store()
 	current, err := st.SourceRoute(kind, id)
 	if err != nil {
 		return "", err
 	}
 	route := store.SourceRoute{Kind: kind, ID: id, Executor: req.Params["executor"], Mode: req.Params["mode"]}
+	if deskMail && route.Executor == "server" && route.Executor != current.Executor {
+		return "", fmt.Errorf("воспользуйтесь передачей почты профиля серверу")
+	}
 	if route.Executor != current.Executor && !truthy(req.Params["confirm_executor"]) {
 		return "", fmt.Errorf("подтвердите смену загрузчика")
 	}

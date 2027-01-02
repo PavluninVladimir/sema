@@ -179,6 +179,10 @@ func (e *Engine) emitModuleEvent(kind string, refID int64) {
 // модулей»: она остаётся страховкой и местом для повторов. Один разборщик за
 // раз — второй вызов лишь помечает, что после текущего прохода нужен ещё.
 func (e *Engine) wakeModuleEvents() {
+	parent := e.localProfileContext()
+	if parent == nil || parent.Err() != nil {
+		return
+	}
 	e.eventsMu.Lock()
 	if e.eventsRunning {
 		e.eventsAgain = true
@@ -189,11 +193,12 @@ func (e *Engine) wakeModuleEvents() {
 	e.eventsMu.Unlock()
 	go func() {
 		for {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 			e.moduleEventsPass(ctx)
 			cancel()
 			e.eventsMu.Lock()
-			if !e.eventsAgain {
+			if !e.eventsAgain || parent.Err() != nil {
+				e.eventsAgain = false
 				e.eventsRunning = false
 				e.eventsMu.Unlock()
 				return
@@ -210,6 +215,9 @@ func (e *Engine) moduleEventsPass(ctx context.Context) string {
 	// не должны взять одно событие вдвоём — иначе модуль отработает дважды
 	e.eventsPassMu.Lock()
 	defer e.eventsPassMu.Unlock()
+	if ctx.Err() != nil || e.profileWorkersPaused() {
+		return "события ожидают обработки"
+	}
 	events, err := e.store.PendingModuleEvents(50)
 	if err != nil || len(events) == 0 {
 		return "событий нет"

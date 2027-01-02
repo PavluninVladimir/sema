@@ -40,6 +40,13 @@ func hubTabs(project string) []Filter {
 	}
 	return tabs
 }
+func projectTabs(doc *Document, project string) []Filter {
+	tabs := hubTabs(project)
+	if doc.deskLive && project != "" {
+		tabs[len(tabs)-1].Title = "Настройки проекта"
+	}
+	return tabs
+}
 func pick(name, label, value string, options ...string) Field {
 	return Field{Type: "picker", Name: name, Label: label, Value: value, Options: options}
 }
@@ -90,6 +97,14 @@ func projectForm(doc *Document, projects []store.PersonalProject, id string) err
 	}
 	doc.Components = []Component{backCrumb(wikiScreen+wikiScope(id), "Вики", doc.Heading), workForm("new-project", "", "personal_project", fmt.Sprintf("%s~%d", p.ID, p.Version), "Сохранить проект",
 		workField("name", "Название проекта", p.Name), workField("code", "Код", p.Code), projectColorField(p.MeetingColor), workField("goal", "Цель", p.Goal), Field{Type: "textarea", Name: "details", Label: "Описание", Value: p.Details}, workField("owner", "Владелец", p.Owner), workField("lead", "Ответственный", p.Lead), workField("members", "Участники", p.Members), Field{Type: "date", Name: "deadline", Label: "Срок", Value: p.Deadline}, pick("phase", "Статус", p.Phase, "Планирование", "В работе", "Пауза", "Завершён"))}
+	if doc.deskLive {
+		value := p.CustomFields
+		if value == "" {
+			value = "[]"
+		}
+		form := &doc.Components[1]
+		form.Fields = append(form.Fields, Field{Type: "project_fields", Name: "custom_fields", Label: "Дополнительные поля", Value: value})
+	}
 	return nil
 }
 func parseChecks(v string) []store.CheckItem {
@@ -250,6 +265,7 @@ func (s *Server) pageExtras(doc *Document, p store.WikiPage) error {
 			}
 			if linked[t.ID] {
 				workRow(doc, t.Title, workCaption(t), workGo(taskAddr(t.ID), "Открыть"), workButton("Отвязать", "unlink", t.ID+"~"+p.ID))
+				doc.Components[len(doc.Components)-1].ID = diagramTaskRowID(p.ID, t.ID, t.Details)
 			} else {
 				f.Options = append(f.Options, t.ID)
 				f.OptionLabels = append(f.OptionLabels, workCaption(t)+" · "+t.Title)
@@ -310,6 +326,8 @@ func (s *Server) knowledgeAction(r actionRequest) (string, error) {
 	id := args[0]
 	params := r.Params
 	switch op {
+	case "project_secret_link", "project_secret_unlink", "project_secret_create", "project_secret_update":
+		return s.projectSecretAction(r)
 	case "project_file", "project_query":
 		return s.projectDocumentAction(r)
 	case "import":

@@ -41,7 +41,7 @@ type deskAnswer struct {
 
 func (s *Server) handleDeskAssist(w http.ResponseWriter, r *http.Request) {
 	if s.auth.Identify(r).Kind != "desk" {
-		http.Error(w, "Только в приложении Desk", http.StatusForbidden)
+		http.Error(w, "Только в приложении на Mac", http.StatusForbidden)
 		return
 	}
 	var q deskQuestion
@@ -224,7 +224,7 @@ func (s *Server) deskAssist(ctx context.Context, q deskQuestion) (a deskAnswer) 
 	}
 	var instruction, data string
 	switch q.Op {
-	case "wiki_document", "wiki_diagram", "wiki_compare", "wiki_shorten", "wiki_clarify":
+	case "wiki_document", "wiki_diagram", "wiki_diagram_edit", "wiki_compare", "wiki_shorten", "wiki_clarify":
 		instruction, data, a.Status = wikiAdvice(q)
 		if a.Status != "" {
 			return

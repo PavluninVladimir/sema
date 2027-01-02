@@ -79,7 +79,7 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 		}
 		doc.ToolbarActions = []Action{{Action: "$goto", Target: wikiScreen + ":new" + scope, Label: "Новая страница", Style: "primary"}}
 		doc.Tabs = []Filter{{ID: back, Title: "Страницы"}, {ID: personalScreen + scope, Title: "Задачи"}}
-		for _, tab := range hubTabs(project) {
+		for _, tab := range projectTabs(doc, project) {
 			tab.ID += scope
 			doc.Tabs = append(doc.Tabs, tab)
 		}
@@ -104,7 +104,7 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 		}
 		section := Component{Type: "section", Title: "Страницы · " + strconv.Itoa(len(pages))}
 		for _, p := range pages {
-			section.Children = append(section.Children, Component{Type: "row", Subtitle: pageLabel(p), Caption: p.Body, Meta: names[p.Project] + " · " + time.Unix(p.Updated, 0).Format("02.01.2006 15:04"), Actions: []Action{calendarLink(wikiScreen+":view:"+p.ID+scope, "Открыть")}})
+			section.Children = append(section.Children, Component{Type: "row", Subtitle: pageLabel(p), Caption: p.Body, Meta: names[p.Project] + " · " + time.Unix(p.Updated, 0).Format("02.01.2006 15:04"), Actions: []Action{calendarLink(wikiScreen+":view:"+p.ID+scope, "Открыть"), wikiDeleteButton(p)}})
 		}
 		doc.Components = append(doc.Components, section)
 	case strings.HasPrefix(part, "new:") || part == "new" || strings.HasPrefix(part, "edit:") || strings.HasPrefix(part, "view:"):
@@ -139,7 +139,7 @@ func (s *Server) wikiView(doc *Document, screen, query string) error {
 			}
 			if strings.HasPrefix(part, "view:") {
 				doc.Heading, doc.Subheading = p.Title, names[p.Project]+" · "+time.Unix(p.Updated, 0).Format("02.01.2006 15:04")
-				doc.ToolbarActions = []Action{calendarLink(wikiScreen+":edit:"+p.ID+scope, "Изменить")}
+				doc.ToolbarActions = []Action{calendarLink(wikiScreen+":edit:"+p.ID+scope, "Изменить"), wikiDeleteButton(p)}
 				body := store.WikiContent(p.Body)
 				if strings.TrimSpace(body) == "" {
 					body = "У страницы пока нет текста. Нажмите «Изменить», чтобы добавить его."

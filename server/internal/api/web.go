@@ -39,6 +39,9 @@ func (s *Server) webViewerOpts(r *http.Request) []screenOpt {
 }
 
 func (s *Server) handleWebUI(w http.ResponseWriter, r *http.Request) {
+	if isModelControlRolesScreen(r.URL.Query().Get("screen")) {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if !s.allowScreen(w, r, r.URL.Query().Get("screen")) {
 		return
 	}
@@ -68,7 +71,9 @@ func (s *Server) handleWebUI(w http.ResponseWriter, r *http.Request) {
 	// обычно
 	подогрев := r.Header.Get("X-Sema-Prefetch") == "1"
 	if подогрев {
-		if снимок || !prefetchable(r.URL.Query().Get("screen")) {
+		// Подогрев собирает обычное меню, без режима PWA владельца.
+		// На телефоне ответ сразу используется для перехода и может скрыть Вики.
+		if phoneUA(r) || снимок || !prefetchable(r.URL.Query().Get("screen")) {
 			noPrefetch(w)
 			return
 		}
@@ -114,10 +119,17 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	t, r := startTiming(r)
 	defer s.stopTiming(t, r)
 	composeForm := r.URL.Query().Get("mail-compose") == "1"
+	maxBody := int64(engine.ProfileMaxBody)
 	if composeForm {
-		r.Body = http.MaxBytesReader(w, r.Body, 24<<20)
+		maxBody = 24 << 20
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "Запрос превышает допустимый размер.", http.StatusRequestEntityTooLarge)
+			return
+		}
 		if composeForm {
 			http.Error(w, "проверьте общий размер вложений", http.StatusUnprocessableEntity)
 			return
@@ -195,12 +207,12 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	projectAction := req.Action == "desk_transfer_meeting" || req.Action == "desk_mail_link" || req.Action == "desk_mail_unlink" ||
 		req.Action == "knowledge_project_file" || req.Action == "knowledge_project_query" ||
 		(todayReturn(req.Screen) != "" && strings.HasPrefix(req.Action, "personal_"))
-	if projectAction && (r.Header.Get("X-Sema-Prefetch") == "1" || r.URL.Query().Get("snapshot") == "1") {
+	if (projectAction || req.Action == "desk_wiki_delete") && (r.Header.Get("X-Sema-Prefetch") == "1" || r.URL.Query().Get("snapshot") == "1") {
 		http.Error(w, "Откройте актуальную страницу", http.StatusForbidden)
 		return
 	}
 	composeEdit := req.Action == "mail_draft_save" || req.Action == "mail_draft_send"
-	if projectAction || req.Action == "desk_wiki_save" || req.Action == "personal_project" || req.Action == "desk_mail_signature" ||
+	if projectAction || req.Action == "desk_wiki_delete" || req.Action == "desk_wiki_save" || req.Action == "personal_project" || req.Action == "desk_mail_signature" ||
 		req.Action == "refresh" && req.Screen == deskFoldersPage ||
 		composeEdit && (composeForm || r.Form.Has("format") || r.Form.Has("signature")) {
 		if !s.pwaOwner(w, r) {
@@ -270,6 +282,9 @@ func (s *Server) handleWebDo(w http.ResponseWriter, r *http.Request) {
 	}
 	if redirect == "" {
 		redirect = req.Screen
+	}
+	if isModelControlRolesScreen(redirect) {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	if !s.allowScreen(w, r, redirect) {
 		return
@@ -505,7 +520,7 @@ func toScreen(d *Document) web.Screen {
 			счёт, level = childSummary(в, счёт, level)
 		}
 		icon := в.Icon
-		if в.ID == "tasks" {
+		if в.ID == "tasks" || в.ID == personalScreen {
 			icon = "checklist"
 		}
 		э.TabBar = append(э.TabBar, web.Item{Addr: в.ID, Name: в.Title, Icon: icon,

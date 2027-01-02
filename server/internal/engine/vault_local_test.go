@@ -54,7 +54,7 @@ func TestVaultLocal(t *testing.T) {
 		t.Fatal("audit", err, len(logs))
 	}
 	for _, row := range logs {
-		if row.Note != "restart-service" || row.Who != "Desk" {
+		if row.Note != "restart-service" || row.Who != "Сёма на Mac" {
 			t.Fatal("unsafe log")
 		}
 	}

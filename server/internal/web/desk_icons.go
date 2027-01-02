@@ -2,7 +2,7 @@ package web
 
 import _ "embed"
 
-// Значки из gpui-kit-assets 1.0.0 (Lucide), как в Sema Desk.
+// Значки из gpui-kit-assets 1.0.0 (Lucide), как в Сёма на Mac.
 // Исходные элементы SVG сохраняют координаты, общая рамка задаётся в icons.go.
 //
 //go:embed LICENSE-LUCIDE

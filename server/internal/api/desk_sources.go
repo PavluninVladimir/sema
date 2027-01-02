@@ -18,6 +18,7 @@ type deskSources struct {
 	materials            deskCache[meetingMaterial]
 	folders              deskCache[deskFolder]
 	mail                 deskMailCache
+	inboxBodies          deskCache[struct{}]
 	images               deskImageOffers
 	rendered             letterRenderCache
 	initSlots            sync.Once
@@ -29,6 +30,7 @@ type deskSourceKey struct {
 	name, login, host, url, auth string
 	connection                   [32]byte
 	port                         int
+	inboxLetter                  int64
 	from, to                     time.Time
 }
 

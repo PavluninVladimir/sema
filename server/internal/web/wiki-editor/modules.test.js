@@ -10,13 +10,13 @@ test('Смещение UTF-8 после кириллицы и CRLF выбира�
  assert.equal(atOffset(body,1),undefined)
  assert.equal(language('OpenAPI'),'swagger')
 })
-test('Вставка в середину документа сохраняет обе части, лимит учитывает байты и ограждение',()=>{
- for(const kind of ['bpmn','excalidraw','swagger','drawio']){
+test('Вставка в середину документа сохраняет обе части, лимит схемы учитывает байты и ограждение',()=>{
+ for(const kind of ['bpmn','excalidraw','swagger','sema']){
    const plan=prepare('АБ',kind,1)
    const {from,insert}=plan.change(samples.get(kind))
    assert.equal(from,1)
    assert.equal(blocks('А'+insert+'Б')[0].code,samples.get(kind))
-   assert.equal(plan.limit,131072-Buffer.byteLength('А'+insert+'Б')+Buffer.byteLength(samples.get(kind)))
+   assert.equal(plan.limit,128*1024)
    assert.equal(plan.change('Я'.repeat(plan.limit)),undefined)
    assert.ok(!plan.change('x\n```\nвне схемы'))
  }

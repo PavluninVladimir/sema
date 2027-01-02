@@ -46,6 +46,7 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
     {{if and .Group (ne .Group $group)}}{{if hasIcon .GroupIcon}}<div class="group with-icon">{{icon .GroupIcon "group-icon"}}<span>{{.Group}}</span></div>{{else}}<button type="button" class="group collapsible" data-menu-section="{{.Group}}" aria-expanded="true" data-act="menu-section"><span>{{.Group}}</span><svg class="group-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5l3 3 3-3"></path></svg></button>{{end}}{{$group = .Group}}{{end}}
     {{template "menu-item" .}}
   {{end}}
+  <div class="phone-theme"><button type="button" class="item" data-shell-update><span class="item-name">Обновить приложение</span></button></div>
   {{if .Footer}}<div class="footer">
     {{range .Footer}}
     <div class="line">
@@ -57,8 +58,10 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
   </div>{{end}}
 </aside>
 
-<main id="middle">
 {{$mailPanel := eq .PanelKind "mail"}}
+{{$mailIndex := false}}
+{{if $mailPanel}}{{range .Blocks}}{{if eq .Style "mail-empty"}}{{$mailIndex = true}}{{end}}{{end}}{{end}}
+<main id="middle"{{if $mailIndex}} class="mail-index"{{end}}>
 {{$mailWorkspace := or $mailPanel (deskAddress .Addr "mail-client:folders") (deskAddress .Addr "mail-client:folder") (deskAddress .Addr "mail-client:letter") (deskAddress .Addr "mail-client:drafts") (deskAddress .Addr "mail-client:sent")}}
 {{$mailSearch := and .Search $mailPanel}}
 {{$memoryPage := deskAddress .Addr "memory"}}
@@ -155,6 +158,7 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
 {{end}}
 {{$contentKind := deskKind .}}
 {{$files := eq $contentKind "files"}}
+{{$wikiToolbar := and (eq $contentKind "wiki") .Tabs (gt (len .Buttons) 1)}}
 <section id="screen"{{if .Day}} data-day-view{{end}}{{if .WikiData}} data-wiki="{{.WikiData}}"{{end}} class="screen" data-content-parity="{{$contentKind}}"{{if $mailWorkspace}} data-mail-workspace{{end}}{{if deskAddress .Addr "tasks:personal"}} data-personal-parity{{end}}{{if $memoryPage}} data-memory-content{{end}}
   data-screen="{{.Addr}}" data-limit="{{.Limit}}" data-filter="{{.Filter}}"
   data-poll="{{.PollSec}}" data-poll-wired="{{.PollSecWired}}"
@@ -172,7 +176,7 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
   hx-get="/ui?screen={{.Addr | urlquery}}{{if .Filter}}&filter={{.Filter | urlquery}}{{end}}{{if .SearchQuery}}&search={{.SearchQuery | urlquery}}{{end}}{{if .Limit}}&limit={{.Limit}}{{end}}"
   hx-select="#feed" hx-target="#feed" hx-swap="outerHTML" hx-select-oob="#menu"
   hx-trigger="sema:refresh{{if .Composer}}, every {{.PollSec}}s{{end}}">
-  <div class="header">
+  <div class="header{{if $wikiToolbar}} wiki-toolbar{{end}}">
     {{if not (or $mailWorkspace (and (eq .PanelKind "sections") .Search))}}{{template "centre-launch" .}}{{end}}
     <button class="action burger" data-panel="menu" aria-label="меню" data-act="panel">☰</button>
     {{/* Список слева — содержимое экрана (скрипты), а на телефоне места
@@ -181,6 +185,10 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
     {{if and (or .Panel $mailSearch) (ne .PanelKind "sections")}}<button class="action panel-picker" data-panel="panel" type="button"
       aria-label="{{.PanelTitle}} — открыть список" aria-haspopup="dialog" aria-controls="panel" aria-expanded="false"
       data-act="panel">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
+    {{if and $mailPanel (not $mailIndex) .Tab}}
+    {{$back := .Tab}}{{range .Panel}}{{if and .Selected (eq .Kind "letter")}}
+    <button class="action mail-compact-return" type="button" hx-get="/ui?screen={{$back | urlquery}}" hx-target="#window" hx-swap="innerHTML">‹ К письмам</button>
+    {{end}}{{end}}{{end}}
     <div class="heading">
       {{if not (and (eq .PanelKind "sections") .Search)}}{{template "phone-bell" .}}{{end}}
       {{if $memoryReturn}}<button class="action memory-return-page" type="button" data-memory-return hidden></button>{{end}}
@@ -219,11 +227,12 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
         {{if .OptionSet}}<option value="{{.Value}}" selected>{{.Value}}</option>{{else}}{{$val := .Value}}{{range .Options}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}{{end}}
       </select></label>
       {{end}}
-      {{range .Buttons}}{{if and $mailWorkspace (eq .Action "$goto") (deskAddress .Target "mail-client:new")}}
+      {{range .Buttons}}{{if eq .Action "desk_wiki_delete"}}{{template "wiki-delete-button" .}}{{else if and $mailWorkspace (eq .Action "$goto") (deskAddress .Target "mail-client:new")}}
       <div class="mail-compose-reader">{{template "mail-compose-launch" .}}</div>
       {{else}}<button class="action {{.Kind}}" {{attrs .}}>{{if and (eq .Name "Добавить задачу") (eq .Action "$goto") (deskAddress .Target "tasks:personal~new")}}Открыть полную форму{{else}}{{.Name}}{{end}}</button>{{end}}{{end}}
       {{$otherMailActions := false}}
       {{if $mailWorkspace}}
+        <div class="mail-wide-actions">
         {{range .MenuButtons}}
         {{if or (eq .Action "refresh") (and (eq .Action "$goto") (deskAddress .Target "mail-client:folder"))}}
         <button type="button" class="action mail-tool" aria-label="{{.Name}}" title="{{.Name}}" {{attrs .}}>
@@ -238,21 +247,33 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
           <svg class="icon-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
         </button>
         {{end}}
+        </div>
       {{end}}
       {{$storagesOnly := false}}
       {{if $files}}{{range .MenuButtons}}{{if and (eq .Action "$goto") (eq .Target "settings:storages")}}
       <button class="action {{.Kind}} files-wide-action" {{attrs .}}>{{.Name}}</button>
       {{$storagesOnly = eq (len $.MenuButtons) 1}}
       {{end}}{{end}}{{end}}
-      {{if and .MenuButtons (or (not $mailWorkspace) $otherMailActions)}}
-      <details class="row-menu{{if $storagesOnly}} files-narrow-menu{{end}}">
+      {{if or .MenuButtons $wikiToolbar (and $mailWorkspace $navigation.Settings)}}
+      <details class="row-menu{{if $wikiToolbar}} wiki-toolbar-menu{{if not .MenuButtons}} wiki-mobile-action{{end}}{{end}}{{if $storagesOnly}} files-narrow-menu{{end}}{{if and $mailWorkspace (not $otherMailActions)}} mail-mobile-action{{end}}">
         <summary class="more" aria-label="Ещё действия"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></summary>
         <div class="dropdown">
-          {{range .MenuButtons}}{{if not (and $mailWorkspace (or (eq .Action "refresh") (and (eq .Action "$goto") (deskAddress .Target "mail-client:folder"))))}}
-          <button class="menu-item {{if eq .Kind "destructive"}}danger{{end}}{{if and $files (eq .Action "$goto") (eq .Target "settings:storages")}} files-narrow-action{{end}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+          {{if $wikiToolbar}}{{range .Buttons}}{{if and (ne .Kind "primary") (ne .Action "desk_wiki_delete")}}
+          <button type="button" class="menu-item wiki-mobile-action{{if eq .Kind "destructive"}} danger{{end}}" {{attrs .}}>{{.Name}}</button>
+          {{end}}{{end}}{{end}}
+          {{range .MenuButtons}}
+          {{$mailShortcut := and $mailWorkspace (or (eq .Action "refresh") (and (eq .Action "$goto") (deskAddress .Target "mail-client:folder")))}}
+          <button class="menu-item{{if eq .Kind "destructive"}} danger{{end}}{{if and $files (eq .Action "$goto") (eq .Target "settings:storages")}} files-narrow-action{{end}}{{if $mailShortcut}} mail-mobile-action{{end}}" {{attrs .}}>{{.Name}}</button>
+          {{end}}
+          {{if and $mailWorkspace $navigation.Settings}}
+          <button type="button" class="menu-item mail-mobile-action" data-centre-open data-centre-owner="{{.Owner}}" aria-controls="desk-settings" aria-expanded="false">Настройки</button>
+          <button type="button" class="menu-item mail-mobile-action" data-mail-section="assist" aria-controls="mail-assist" aria-expanded="false">Помощник Сёма</button>
+          <button type="button" class="menu-item mail-mobile-action" data-mail-section="day" aria-controls="mail-day" aria-expanded="false">Календарь и задачи</button>
+          {{end}}
         </div>
       </details>
-      {{else if and (not $mailWorkspace) (or .Buttons .Selects)}}
+      {{end}}
+      {{if and (not .MenuButtons) (not $mailWorkspace) (or .Buttons .Selects)}}
       {{/* место под «···» занято всегда: на «В спаме» меню есть, на «Белом
            списке» нет, и «Разрешить адрес» ездила на ширину кнопки */}}
       <span class="more-slot" aria-hidden="true"></span>
@@ -1108,7 +1129,7 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
         </div>
         {{end}}
         {{if and .Title .MetaInline}}<div class="main">{{if $linkInTitle}}{{template "row-link" .}}{{else}}{{.Title}}{{end}}</div>{{end}}
-        {{if .Caption}}<div class="caption">{{.Caption}}</div>{{end}}
+        {{with wikiRowCaption .}}<div class="caption">{{.}}</div>{{end}}
         {{if .Facts}}<div class="facts">{{range .Facts}}<span><span class="label">{{.Label}}</span><span class="value">{{.Value}}</span></span>{{end}}</div>{{end}}
         {{if and .Meta (eq .Style "mail-inbox-row")}}<div class="mail-source" title="{{.Meta}}">{{.Meta}}</div>
         {{else if and .Meta (not .MetaInline)}}<div class="meta">{{.Meta}}</div>{{end}}
@@ -1192,7 +1213,8 @@ const markupTemplate = quickTaskTemplate + dayTemplate + `
 {{/* Кнопка действия. С вариантами (Options) — короткое меню: «Позже» →
      через час, завтра в 9, в понедельник; варианты — те же кнопки и
      смахиванием строки находятся так же */}}
-{{define "action-button"}}{{if .Options}}<details class="row-menu action-options"><summary class="action {{.Kind}}"{{if .Swipe}} data-swipe-menu="{{.Swipe}}"{{end}}>{{.Name}}</summary><div class="dropdown">{{range .Options}}<button class="menu-item" {{attrs .}}>{{.Name}}</button>{{end}}</div></details>{{else}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+{{define "wiki-delete-button"}}<button type="button" class="action wk-delete" aria-label="{{.Name}}" title="{{.Name}}" {{attrs .}}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6m4-6v6"/></svg></button>{{end}}
+{{define "action-button"}}{{if eq .Action "desk_wiki_delete"}}{{template "wiki-delete-button" .}}{{else if .Options}}<details class="row-menu action-options"><summary class="action {{.Kind}}"{{if .Swipe}} data-swipe-menu="{{.Swipe}}"{{end}}>{{.Name}}</summary><div class="dropdown">{{range .Options}}<button class="menu-item" {{attrs .}}>{{.Name}}</button>{{end}}</div></details>{{else}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
 
 {{define "row-controls"}}
   {{$row := .}}

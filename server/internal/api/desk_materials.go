@@ -322,7 +322,7 @@ func (s *Server) meetingFile(id, token string) (string, []byte, bool) {
 }
 func (s *Server) handleMeetingFile(w http.ResponseWriter, r *http.Request) {
 	if s.auth.Identify(r).Kind != "desk" {
-		http.Error(w, "Только в приложении Desk", http.StatusForbidden)
+		http.Error(w, "Только в приложении на Mac", http.StatusForbidden)
 		return
 	}
 	name, data, ok := s.meetingFile(r.PathValue("id"), r.PathValue("file"))

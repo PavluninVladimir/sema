@@ -334,13 +334,24 @@ func (e *Engine) SessionEnd(ctx context.Context, agent, path string, sessionID i
 
 // dropSecretLines убирает из текста строки, где сработала маска.
 func dropSecretLines(text string, e *Engine) string {
+	// Dropping the PEM header line alone would leave the unlabelled key body.
+	if memoryPrivateKeyPEM.MatchString(text) {
+		return ""
+	}
+	if e.secretMask(text) == "" {
+		return text
+	}
 	var keep []string
 	for _, line := range strings.Split(text, "\n") {
 		if e.secretMask(line) == "" {
 			keep = append(keep, line)
 		}
 	}
-	return strings.Join(keep, "\n")
+	result := strings.Join(keep, "\n")
+	if e.secretMask(result) != "" {
+		return ""
+	}
+	return result
 }
 
 // ExternalRecall / ExternalRemember — инструменты MCP.

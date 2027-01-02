@@ -344,7 +344,7 @@ func (s *Server) canRegister(r *http.Request) bool {
 	case "local":
 		return true // с самой машины, пока ей доверяют без входа
 	case "desk":
-		return true // Sema Desk на этой машине: та же рука, что у окна
+		return true // Сёма на Mac на этой машине: та же рука, что у окна
 	case "session":
 		if id.Session.BySetupCode() {
 			return s.eng.Store().CountPasskeys() == 0
@@ -1631,10 +1631,46 @@ func adminSettingsScreen(screen string) bool {
 }
 
 func (s *Server) allowScreen(w http.ResponseWriter, r *http.Request, screen string) bool {
-	if baseScreen(screen) == "vault" {
+	if screen == localCodeMemoryScreen && (r.Method != http.MethodGet || r.URL.Path != "/api/ui" ||
+		s.auth.Identify(r).Kind != "desk" || auth.ProfilePeer(r) != "" || !s.eng.Store().IsSourceDesk()) {
+		http.Error(w, "Экран доступен только в локальном приложении на Mac.", http.StatusForbidden)
+		return false
+	}
+	if auth.ProfilePeer(r) != "" && !profileScreen(screen) &&
+		!(r.Method == http.MethodGet && r.URL.Path == "/api/ui" && screen == "memory") {
+		http.Error(w, "Экран недоступен в удалённом профиле.", http.StatusForbidden)
+		return false
+	}
+	if baseScreen(screen) == deskMemorySettings {
+		w.Header().Set("Cache-Control", "no-store")
+		if !modelControlOwner(s.auth.Identify(r).Kind) {
+			http.Error(w, "Настройки памяти доступны только владельцу", http.StatusForbidden)
+			return false
+		}
+		if r.URL.Query().Get("snapshot") == "1" || r.Header.Get("X-Sema-Prefetch") == "1" {
+			noPrefetch(w)
+			return false
+		}
+	}
+	if isModelControlScreen(screen) || screen == programScreen {
+		w.Header().Set("Cache-Control", "no-store")
+		if !modelControlOwner(s.auth.Identify(r).Kind) {
+			http.Error(w, "Управление моделями доступно только владельцу", http.StatusForbidden)
+			return false
+		}
+		if r.URL.Query().Get("snapshot") == "1" || r.Header.Get("X-Sema-Prefetch") == "1" {
+			noPrefetch(w)
+			return false
+		}
+	}
+	if baseScreen(screen) == "vault" || isProjectSecretsScreen(screen) {
 		w.Header().Set("Cache-Control", "no-store")
 		if s.auth.Identify(r).Kind != "desk" {
-			http.Error(w, "Только в приложении Desk", http.StatusForbidden)
+			http.Error(w, "Только в приложении на Mac", http.StatusForbidden)
+			return false
+		}
+		if isProjectSecretsScreen(screen) && (r.URL.Query().Get("snapshot") == "1" || r.Header.Get("X-Sema-Prefetch") == "1") {
+			noPrefetch(w)
 			return false
 		}
 	}
@@ -1665,6 +1701,21 @@ func (s *Server) isWeChatChatScreen(screen string) bool {
 }
 
 func (s *Server) allowAction(w http.ResponseWriter, r *http.Request, req actionRequest) bool {
+	if strings.HasPrefix(req.Action, "program_") {
+		w.Header().Set("Cache-Control", "no-store")
+		if !modelControlOwner(s.auth.Identify(r).Kind) || auth.ProfilePeer(r) != "" || crossSite(r) || r.URL.Query().Get("snapshot") == "1" || r.Header.Get("X-Sema-Prefetch") == "1" || (req.Screen != programScreen && req.Screen != connectClientScreen) {
+			http.Error(w, "Откройте настройки на управляющем узле как владелец", http.StatusForbidden)
+			return false
+		}
+	}
+	if strings.HasPrefix(req.Action, modelControlActionPrefix) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !modelControlOwner(s.auth.Identify(r).Kind) ||
+			!isModelControlScreen(req.Screen) || r.URL.Query().Get("snapshot") == "1" || r.Header.Get("X-Sema-Prefetch") == "1" {
+			http.Error(w, "Откройте актуальный экран управления моделями как владелец", http.StatusForbidden)
+			return false
+		}
+	}
 	if !limitedActions[req.Action] && !s.mayAdmin(r) {
 		http.Error(w, "действие доступно хозяину или токену с правом «всё»", http.StatusForbidden)
 		return false
