@@ -1075,7 +1075,7 @@ button.action:disabled { opacity: 0.5; cursor: default; }
     width: 100%;
     background: var(--card);
     border-top: 1px solid var(--border);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: calc(9px + env(safe-area-inset-bottom, 0px));
     z-index: 21;
   }
   .tab {

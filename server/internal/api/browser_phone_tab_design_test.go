@@ -29,7 +29,7 @@ func TestBrowserPhoneTabBarDesign(t *testing.T) {
  if(label.y!==806||label.height!==20||label.x!==78*i||label.width!==78) errors.push(name.innerText+' '+JSON.stringify(label));
  if(icon.y!==781||icon.x!==78*i+28||icon.width!==22||icon.height!==22) errors.push('иконка '+i);
  if(i===2 && (name.textContent!=='Календарь' || getComputedStyle(name).fontWeight!=='700' || !tab.querySelector('svg rect[rx]'))) errors.push('вид календаря');
- if(i===3 && (name.textContent!=='Задачи' || tab.getAttribute('hx-get')!=='/ui?screen=tasks')) errors.push('переход к задачам');
+ if(i===3 && (name.textContent!=='Вики' || new URL(tab.getAttribute('hx-get'),location.href).searchParams.get('screen')!=='tasks:personal~wiki')) errors.push('переход в Вики');
  });
  const bell=document.querySelector('.header .phone-bell');
  if(!bell || bell.getAttribute('hx-get')!=='/ui?screen=notifications' || bell.offsetWidth!==44 || bell.offsetHeight!==44) errors.push('уведомления в шапке');

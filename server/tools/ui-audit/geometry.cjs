@@ -261,13 +261,13 @@ test('Почта · при изменении ширины действия до
 test('Нижняя панель · «Меню» выделено только вне закреплённых разделов', async ({page}) => {
   for (const width of [320,390,600]) {
     await page.setViewportSize({width,height:844});
-    for (const screen of ['settings','health','calendar','inbox','tasks']) {
+    for (const screen of ['settings','health','calendar','inbox','tasks','tasks:personal~wiki']) {
       await page.goto('/#screen='+screen);
       await page.locator('#screen[data-screen="'+screen+'"]').waitFor();
       const active = await page.locator('#tabbar .tab').evaluateAll(tabs => tabs
         .filter(t => getComputedStyle(t).backgroundColor !== 'rgba(0, 0, 0, 0)')
         .map(t => t.querySelector('.tab-name').innerText));
-      expect.soft(active,screen+' '+width).toEqual([{calendar:'Календарь', inbox:'Почта', tasks:'Задачи'}[screen] || 'Меню']);
+      expect.soft(active,screen+' '+width).toEqual([{calendar:'Календарь', inbox:'Почта', 'tasks:personal~wiki':'Вики'}[screen] || 'Меню']);
     }
   }
 });
@@ -526,7 +526,7 @@ test.describe('Телефон · сенсорный ввод', () => {
     for (const width of [320,390,720]) {
       await page.setViewportSize({width,height:844});
       await page.goto('/#screen=inbox');
-      await expect(page.locator('#tabbar .tab-name')).toHaveText(['Меню','Почта','Календарь','Задачи','Чаты']);
+      await expect(page.locator('#tabbar .tab-name')).toHaveText(['Меню','Почта','Календарь','Вики','Чаты']);
       const bell=page.locator('.header .phone-bell');
       await expect(bell).toBeVisible();
       await page.locator('#tabbar .tab').filter({hasText:'Календарь'}).tap();
@@ -536,8 +536,8 @@ test.describe('Телефон · сенсорный ввод', () => {
       await bell.press('Enter');
       await expect(page.locator('#screen')).toHaveAttribute('data-screen','notifications');
       await expect(bell).toHaveCount(0);
-      await page.locator('#tabbar .tab').filter({hasText:'Задачи'}).tap();
-      await expect(page.locator('#screen')).toHaveAttribute('data-screen','tasks');
+      await page.locator('#tabbar .tab').filter({hasText:'Вики'}).tap();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','tasks:personal~wiki');
       await page.locator('#tabbar .tab').filter({hasText:'Чаты'}).tap();
       await expect(page.locator('#screen')).toHaveAttribute('data-screen','ask');
       await page.locator('#tabbar .tab').filter({hasText:'Почта'}).tap();
