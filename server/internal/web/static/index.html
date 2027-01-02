@@ -62,17 +62,15 @@ html, body { background: #FBFAF7; }
   } catch (e) {}
   var features = {
     calendar: '/calendar_parity.js?v=__СБОРКА__',
-    agenda: '/agenda_parity.js?v=__СБОРКА__'
+    agenda: '/agenda_parity.js?v=__СБОРКА__',
+    content: '/content_parity.js?v=__СБОРКА__'
   };
   var loading = new Set();
   var failed = new Set();
   function showFeatureFallback(name) {
     if (name === 'calendar') document.querySelector('[data-calendar-parity]')?.classList.add('cp-fallback');
   }
-  window.semaLoadScreenFeature = function (address, initial) {
-    var match = /^(calendar|agenda)(?:$|[:~])/.exec(address || '');
-    if (!match) return;
-    var name = match[1];
+  function loadFeature(name, initial) {
     if (failed.has(name)) showFeatureFallback(name);
     if (loading.has(name)) return;
     loading.add(name);
@@ -88,6 +86,30 @@ html, body { background: #FBFAF7; }
       showFeatureFallback(name);
     };
     document.head.appendChild(script);
+  }
+  // Почта и Вики не участвуют в отрисовке календаря. Для остальных
+  // экранов запрашиваем файл заранее, исполняем после запуска app.js.
+  var calendarRoute = /^calendar(?:$|[:~])/;
+  var initialRoute = screen || new URLSearchParams(location.search).get('section');
+  if (!calendarRoute.test(initialRoute)) {
+    var hint = document.createElement('link');
+    hint.rel = 'preload';
+    hint.as = 'script';
+    hint.href = features.content;
+    document.head.appendChild(hint);
+  }
+  function loadContent(address) {
+    if (!calendarRoute.test(address)) loadFeature('content', false);
+  }
+  document.addEventListener('DOMContentLoaded', function () { loadContent(initialRoute); });
+  document.addEventListener('htmx:after:swap', function () {
+    var current = document.getElementById('screen');
+    if (current) loadContent(current.dataset.screen);
+  });
+  window.semaLoadScreenFeature = function (address, initial) {
+    if (!initial && window.sema) loadContent(address);
+    var match = /^(calendar|agenda)(?:$|[:~])/.exec(address || '');
+    if (match) loadFeature(match[1], initial);
   };
   try {
     window.semaLoadScreenFeature(screen || new URLSearchParams(location.search).get('section'), true);
@@ -116,7 +138,6 @@ html, body { background: #FBFAF7; }
 <script src="/desk_shell.js?v=__СБОРКА__" defer></script>
 <script src="/task_quick.js?v=__СБОРКА__" defer></script>
 <script src="/personal_signals.js?v=__СБОРКА__" defer></script>
-<script src="/content_parity.js?v=__СБОРКА__" defer></script>
 </head>
 <body>
 <!-- «К содержимому» — первая остановка Tab: без неё до экрана было 37
