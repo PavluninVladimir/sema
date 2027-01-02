@@ -22,6 +22,24 @@ func parseWorkToken(v string, dst any) error {
 	}
 	return json.Unmarshal(b, dst)
 }
+func validateWorkDates(f map[string]string) error {
+	day, month := f["day"], f["month"]
+	if day != "" {
+		if _, err := time.Parse(time.DateOnly, day); err != nil {
+			return errors.New("Укажите дату в формате ГГГГ-ММ-ДД.")
+		}
+	}
+	if month != "" {
+		if _, err := time.Parse("2006-01", month); err != nil {
+			return errors.New("Укажите месяц в формате ГГГГ-ММ.")
+		}
+		if day != "" && !strings.HasPrefix(day, month+"-") {
+			return errors.New("Дата и месяц не совпадают. Измените дату или очистите месяц.")
+		}
+	}
+	return nil
+}
+
 func filterTarget(r actionRequest) (string, error) {
 	_, project, _ := strings.Cut(r.Screen, "@")
 	mode, _, _ := strings.Cut(r.Target, ":")
@@ -33,6 +51,9 @@ func filterTarget(r actionRequest) (string, error) {
 		if v := strings.TrimSpace(r.Params[key]); v != "" {
 			f[key] = v
 		}
+	}
+	if err := validateWorkDates(f); err != nil {
+		return "", err
 	}
 	return hub + mode + ":" + workToken(f) + wikiScope(project), nil
 }
@@ -51,7 +72,7 @@ func (s *Server) knowledgePage(doc *Document, part, project string, projects []s
 		doc.Panel[0].ID = wikiScreen
 	}
 	doc.ActivePanel = panel + scope
-	doc.Tabs = append([]Filter{{ID: wikiScreen, Title: "Вики"}, {ID: personalScreen, Title: "Задачи"}}, hubTabs(project)...)
+	doc.Tabs = append([]Filter{{ID: wikiScreen, Title: "Вики"}, {ID: personalScreen, Title: "Задачи"}}, projectTabs(doc, project)...)
 	for i, tab := range doc.Tabs {
 		if arg != "" && (mode == "list" || mode == "board" || mode == "calendar") && (tab.ID == hub+"board" || tab.ID == hub+"list" || tab.ID == hub+"calendar") {
 			doc.Tabs[i].ID += ":" + arg
@@ -62,6 +83,10 @@ func (s *Server) knowledgePage(doc *Document, part, project string, projects []s
 	switch mode {
 	case "audit", "shared", "access", "share", "review", "incoming", "retained", "withdrawn":
 		return s.sharePage(doc, mode, arg, project)
+	case "secrets":
+		return s.projectSecretsPage(doc, project, arg)
+	case "files":
+		return s.projectDocumentPage(doc, project, arg)
 	case "import":
 		return s.importForm(doc, project)
 	case "templates":
@@ -108,10 +133,14 @@ func (s *Server) knowledgePage(doc *Document, part, project string, projects []s
 		back := taskAddr(arg)
 		if wiki {
 			back = wikiAddr(arg)
+			doc.Heading = "История версий"
 		}
 		doc.Components = []Component{backCrumb(back, "Назад", doc.Heading)}
 		for i, v := range list {
 			c := Component{Type: "section", Collapsed: true, Title: fmt.Sprintf("№ %d · %s · %s", v.Version, v.Author, time.Unix(v.Stamp, 0).Format("02.01.2006 15:04")), Caption: v.Title, Children: []Component{{Type: "text", Text: v.Body}}}
+			if wiki {
+				c.Children[0].Style = "wiki-body"
+			}
 			if wiki && i > 0 {
 				a := workButton("Восстановить", "restore", fmt.Sprintf("%s~%d~%d", arg, list[0].Version, v.Version))
 				a.Confirm = "Восстановить редакцию как новую?"
@@ -157,6 +186,9 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 			return store.ErrPersonalTaskChanged
 		}
 	}
+	if err := validateWorkDates(f); err != nil {
+		return err
+	}
 	q := strings.ToLower(strings.TrimSpace(f["q"]))
 	matches := func(v string) bool { return strings.Contains(strings.ToLower(v), q) }
 	var all []store.PersonalTask
@@ -190,10 +222,41 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 			if p.ID != project {
 				continue
 			}
+			edit := workGo(personalScreen+"~manage"+scope, "Изменить проект")
+			if doc.deskLive {
+				edit.Style = "primary"
+				doc.ToolbarActions = append([]Action{edit}, doc.ToolbarActions...)
+			}
 			doc.Heading = p.Name
-			doc.Subheading = strings.Join([]string{p.Code, p.Phase, p.Deadline}, " · ")
+			doc.Subheading = projectOverviewDetails(p.Code, p.Phase, p.Deadline)
 			workRow(doc, p.Goal, p.Details)
-			workRow(doc, "Владелец · "+p.Owner, "Ответственный · "+p.Lead+" · Участники · "+p.Members)
+			owner := projectOverviewFact("Владелец", p.Owner)
+			people := projectOverviewDetails(projectOverviewFact("Ответственный", p.Lead), projectOverviewFact("Участники", p.Members))
+			if owner == "" {
+				owner, people = people, ""
+			}
+			if owner != "" {
+				workRow(doc, owner, people)
+			}
+			if doc.deskLive && !doc.guest {
+				counts, err := st.ProjectCounts(p.ID)
+				if err != nil {
+					return err
+				}
+				doc.Components = append(doc.Components, projectCountsSection(counts))
+				if !doc.delegated {
+					workButtons(doc, workGo(projectSecretsScreen+scope, "Секреты проекта"))
+				}
+				color, tint := projectOverviewColor(p.MeetingColor)
+				doc.Components = append(doc.Components, Component{Type: "row", Subtitle: "Цвет проекта", Caption: color, Tint: tint})
+				if fields, err := parseProjectFields(p.CustomFields); err == nil && len(fields) > 0 {
+					section := Component{Type: "section", Title: "Дополнительные поля"}
+					for _, field := range fields {
+						section.Children = append(section.Children, Component{Type: "row", Subtitle: field.Name, Detail: field.Value})
+					}
+					doc.Components = append(doc.Components, section)
+				}
+			}
 			var n [3]int
 			over := 0
 			var soon []store.PersonalTask
@@ -215,7 +278,17 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 			for _, page := range pages {
 				workRow(doc, page.Title, "Вики", workGo(wikiAddr(page.ID), "Открыть"))
 			}
-			workButtons(doc, workGo(personalScreen+"~manage"+scope, "Изменить проект"), workGo(hub+"share:project:"+project, "Материалы проекта"), workGo(hub+"share:dates:"+project, "Опубликовать сроки"), workGo(hub+"access"+scope, "Разрешения"))
+			if doc.deskLive || doc.pwaLive {
+				workButtons(doc, workGo(hub+"files"+scope, "Поиск по документам проекта"))
+				if err := s.projectMailMaterials(doc, project); err != nil {
+					return err
+				}
+			}
+			actions := []Action{workGo(hub+"share:project:"+project, "Материалы проекта"), workGo(hub+"share:dates:"+project, "Опубликовать сроки"), workGo(hub+"access"+scope, "Разрешения")}
+			if !doc.deskLive {
+				actions = append([]Action{edit}, actions...)
+			}
+			workButtons(doc, actions...)
 			return nil
 		}
 		return store.ErrPersonalTaskChanged
@@ -238,6 +311,7 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 	}
 	doc.Components = append(doc.Components, Component{Type: "section", Title: "Поиск и фильтры", Collapsed: true, Children: []Component{workForm("filters", "", "knowledge_filters", mode, "Применить", fields...)}})
 	workButtons(doc, workGo(hub+mode+scope, "Сбросить фильтры"))
+	color := ""
 	if mode == "calendar" {
 		day := f["day"]
 		if day == "" {
@@ -254,7 +328,26 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 		} else {
 			doc.Heading = "Календарь проекта"
 		}
-		workButtons(doc, workGo(hub+"calendar:"+workToken(map[string]string{"day": today})+scope, "Сегодня"), workGo(personalScreen+"~new:date:"+day+scope, "Задача на "+day), workGo(hub+"shared", "Общий календарь"))
+		todayFilters := maps.Clone(f)
+		todayFilters["day"] = today
+		delete(todayFilters, "month")
+		controls := []Action{workGo(hub+"calendar:"+workToken(todayFilters)+scope, "Сегодня"), workGo(personalScreen+"~new:date:"+day+scope, "Задача на "+day), workGo(hub+"shared", "Общий календарь")}
+		if project != "" && (doc.deskLive || doc.pwaLive) {
+			for _, pr := range projects {
+				if pr.ID == project {
+					color = pr.MeetingColor
+					break
+				}
+			}
+			label := "Выбрать цвет проекта"
+			if color != "" {
+				label = "Изменить цвет проекта"
+			}
+			action := workGo(personalScreen+"~manage"+scope, label)
+			action.Value = color
+			controls = append(controls, action)
+		}
+		workButtons(doc, controls...)
 	}
 	var filtered []store.PersonalTask
 	for _, t := range all {
@@ -309,7 +402,7 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 		return a.Number > b.Number
 	})
 	if mode == "calendar" && f["when"] != "Без срока" {
-		filtered, e = s.workMonth(doc, f, scope, filtered)
+		filtered, e = s.workMonth(doc, f, scope, filtered, color)
 		if e != nil {
 			return e
 		}
@@ -360,7 +453,7 @@ func (s *Server) workList(doc *Document, mode, arg, project string, projects []s
 
 // Сетка использует существующие компоненты календаря. Для дат задач
 // отсутствует промежуточное преобразование в UTC.
-func (s *Server) workMonth(doc *Document, f map[string]string, scope string, tasks []store.PersonalTask) ([]store.PersonalTask, error) {
+func (s *Server) workMonth(doc *Document, f map[string]string, scope string, tasks []store.PersonalTask, color string) ([]store.PersonalTask, error) {
 	now := s.calendarTime().In(time.Local)
 	month := f["month"]
 	if f["day"] != "" {
@@ -381,8 +474,12 @@ func (s *Server) workMonth(doc *Document, f map[string]string, scope string, tas
 	}
 	to := from.AddDate(0, 1, 0)
 	prev := from.AddDate(0, -1, 0)
-	grid := calendarGrid(from, to, now, nil, true)
-	doc.Subheading = grid.Title
+	events, err := s.projectEvents(doc, from, to, strings.TrimPrefix(scope, "@"), f["q"])
+	if err != nil {
+		return nil, err
+	}
+	grid := calendarGrid(from, to, now, events, true)
+	doc.Subheading = grid.Title + doc.Subheading
 	workButtons(doc, workGo(link(prev.Format("2006-01"), ""), "‹ Предыдущий месяц"), workGo(link(month, ""), "Весь месяц"), workGo(link(to.Format("2006-01"), ""), "Следующий месяц ›"))
 	byDay := map[string][]store.PersonalTask{}
 	var selected []store.PersonalTask
@@ -406,11 +503,18 @@ func (s *Server) workMonth(doc *Document, f map[string]string, scope string, tas
 			day.Level = "selected"
 		}
 		items := byDay[day.ID]
-		day.Caption = fmt.Sprintf("%s · задач %d", day.Title, len(items))
+		for j := range day.Children {
+			day.Children[j].Badge = color
+			day.Children[j].Style = "project-meeting"
+		}
+		day.Caption = fmt.Sprintf("%s · задач %d", day.Caption, len(items))
 		for _, t := range items[:min(3, len(items))] {
 			day.Children = append(day.Children, Component{Title: t.Title, Text: workStatuses[workStatus(t)], Actions: []Action{calendarLink(taskAddr(t.ID), t.Title)}})
 		}
 	}
 	doc.Components = append(doc.Components, grid)
+	if color != "" || len(events) > 0 {
+		appendProjectMeetings(doc, events, f["day"])
+	}
 	return selected, nil
 }

@@ -52,7 +52,7 @@ var settingsGroups = []settingsGroup{
 	}},
 	{ID: settingsSystem, Legacy: "settings:система", Name: "Система", Icon: "server.rack", Blocks: []settingsBlock{
 		{Title: "Инфраструктура", Sections: []string{serversScreen, storagesScreen, mcpScreen}},
-		{Title: "Агенты и инструменты", Sections: []string{agentsScreen, toolsScreen, watchScreen}},
+		{Title: "Агенты и инструменты", Sections: []string{devicesScreen, agentsScreen, toolsScreen, watchScreen}},
 	}},
 	{ID: settingsSecurity, Legacy: "settings:безопасность", Name: "Безопасность", Icon: "lock", Blocks: []settingsBlock{
 		{Title: "Учётная запись", Sections: []string{accessScreen, secretsScreen, agentCAScreen}},
@@ -91,6 +91,7 @@ var sectionTitle = map[string]string{
 	learningScreen:       "Развитие",
 	serversScreen:        "Серверы",
 	agentsScreen:         "Агенты",
+	devicesScreen:        "Устройства и синхронизация",
 	agentCAScreen:        "Удостоверяющий центр",
 	mcpScreen:            "Интеграции",
 	storagesScreen:       "Хранилища",
@@ -153,7 +154,7 @@ func (s *Server) sectionIndex(doc *Document) map[string]settingsSection {
 				Title: "Память", Why: "Автоматический разбор памяти и порог уверенности"})
 		}
 		if doc.desk {
-			doc.sections = slices.DeleteFunc(doc.sections, func(sec settingsSection) bool { return sec.Screen == serversScreen })
+			doc.sections = slices.DeleteFunc(doc.sections, func(sec settingsSection) bool { return hiddenDeskSetting(sec.Screen) })
 		}
 	}
 	idx := make(map[string]settingsSection, len(doc.sections))
@@ -233,7 +234,7 @@ func (s *Server) settingsFrame(doc *Document, screen string, phone bool) {
 	if doc.deskLive {
 		doc.Panel = append(doc.Panel, PanelItem{ID: developmentScreen, Title: "Разработка", Icon: "code"})
 	} else if doc.pwaLive && !doc.guest && baseScreen(screen) == agentsScreen && s.eng.Store().ProfileMode() == store.ProfileNormal {
-		doc.Panel = append(doc.Panel, PanelItem{Kind: "note", Title: "Разработка доступна в Desk"})
+		doc.Panel = append(doc.Panel, PanelItem{Kind: "note", Title: "Разработка доступна в приложении на Mac"})
 	}
 	if group.ID == "" || section == group.ID {
 		return

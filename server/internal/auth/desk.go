@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 )
 
-// Пропуск Sema Desk. Настольное приложение запускает Сёму у себя внутри и
+// Пропуск приложения на Mac. Настольное приложение запускает Сёму у себя внутри и
 // говорит с ним по петле или через файл-сокет. Браузера там нет, первый ключ
 // входа завести негде, а открыть петлю всем (auth.local_open) значит пустить
 // к Сёме любую программу этой машины. Поэтому приложение при каждом запуске
@@ -21,7 +21,7 @@ import (
 // пока жив процесс: в базу он не пишется, и после перезапуска приложение
 // придумывает новый.
 
-// DeskTokenEnv — переменная, в которой Sema Desk передаёт пропуск.
+// DeskTokenEnv — переменная, в которой Сёма на Mac передаёт пропуск.
 const DeskTokenEnv = "SEMA_DESK_TOKEN"
 
 // deskTokenMin — короче пропуск не принимается: его не придумывают руками,
@@ -41,7 +41,7 @@ func TakeDeskToken() (string, error) {
 	}
 	if len(v) < deskTokenMin {
 		deskToken.Store(nil)
-		return "", fmt.Errorf("пропуск Sema Desk короче %d знаков — не принят", deskTokenMin)
+		return "", fmt.Errorf("пропуск приложения на Mac короче %d знаков — не принят", deskTokenMin)
 	}
 	deskToken.Store(&v)
 	return v, nil
@@ -88,7 +88,7 @@ func AsDesk(r *http.Request) bool {
 	return true
 }
 
-// deskIdentity — запрос пришёл от Sema Desk: верный пропуск и петля.
+// deskIdentity — запрос пришёл от Сёма на Mac: верный пропуск и петля.
 func deskIdentity(r *http.Request, bearer string) bool {
 	return deskMatch(bearer) && IsLoopback(r)
 }

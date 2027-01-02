@@ -327,7 +327,7 @@ func TestGatewayCallsSema(t *testing.T) {
 	if !strings.Contains(strings.Join(e.AgentLinks(), " "), "край") {
 		t.Fatalf("шлюза нет среди живых соединений: %v", e.AgentLinks())
 	}
-	// и он же виден как шлюз, а не как житель
+	// и он же виден как шлюз, а не как агент
 	a, ok := e.GatewayAgent()
 	if !ok || a.Name != "край" {
 		t.Fatalf("шлюз не найден по роли: %+v", a)
@@ -539,7 +539,7 @@ func TestHomeWorksWithoutGateway(t *testing.T) {
 	t.Cleanup(cancel)
 	go e.DialGateway(ctx)
 
-	// житель машины подключается и отвечает, как будто шлюза и не было
+	// агент подключается и отвечает, как будто шлюза и не было
 	a := dialAgent(t, e, "мак", []string{"код"})
 	waitLink(t, e, "мак")
 	if err := e.AllowAgent("мак", "код", true); err != nil {
@@ -550,12 +550,12 @@ func TestHomeWorksWithoutGateway(t *testing.T) {
 		t.Fatalf("с мёртвым шлюзом своя сеть перестала работать: %v", err)
 	}
 	if !strings.Contains(string(raw), "ответ на код.symbols") {
-		t.Fatalf("ответ жителя не дошёл: %s", raw)
+		t.Fatalf("ответ агента не дошёл: %s", raw)
 	}
 	a.wait(t)
 	// и состояние честное: провода нет
 	if len(e.AgentLinks()) != 1 {
-		t.Fatalf("живых соединений должно быть одно (житель), а их %v", e.AgentLinks())
+		t.Fatalf("живых соединений должно быть одно (агент), а их %v", e.AgentLinks())
 	}
 	if _, has := e.GatewayAgent(); has {
 		t.Fatal("шлюз взялся из воздуха: его не заводили")
@@ -597,15 +597,15 @@ func TestHomeWorksWithoutGateway(t *testing.T) {
 	}
 	started := time.Now()
 	if _, err := e.AskAgent(context.Background(), "мак", "код", "код.symbols", map[string]any{"path": "y.go"}); err != nil {
-		t.Fatalf("Сёма висит на звонке шлюзу, а житель не отвечает: %v", err)
+		t.Fatalf("Сёма висит на звонке шлюзу, а агент не отвечает: %v", err)
 	}
 	if sent := time.Since(started); sent > 3*time.Second {
-		t.Fatalf("житель ответил за %s: застрявший звонок шлюзу задерживает своих",
+		t.Fatalf("агент ответил за %s: застрявший звонок шлюзу задерживает своих",
 			sent.Round(time.Millisecond))
 	}
 }
 
-// Роль называет машина, а помнит Сёма: житель, назвавшийся шлюзом, не
+// Роль называет машина, а помнит Сёма: агент, назвавшийся шлюзом, не
 // становится им — соединение отклоняется.
 func TestAgentWontCallItselfGateway(t *testing.T) {
 	e, st := newTestEngine(t, "", nil)
@@ -615,16 +615,16 @@ func TestAgentWontCallItselfGateway(t *testing.T) {
 	}
 	_, pub, _ := ca.NewKey()
 	if _, _, role, err := e.Enroll(code, pub, []string{"код"}); err != nil || role != RoleResident {
-		t.Fatalf("житель не завёлся: роль %q, ошибка %v", role, err)
+		t.Fatalf("агент не завёлся: роль %q, ошибка %v", role, err)
 	}
 	if e.rolesMatch("мак", RoleGateway) {
-		t.Fatal("житель назвался шлюзом, и Сёма согласился")
+		t.Fatal("агент назвался шлюзом, и Сёма согласился")
 	}
 	if !e.rolesMatch("мак", RoleResident) {
-		t.Fatal("житель назвался жителем, а Сёма не согласился")
+		t.Fatal("агент назвался агентом, а Сёма не согласился")
 	}
 	// удостоверение, выданное до появления ролей, знакомится молча — и это
-	// по-прежнему житель
+	// по-прежнему агент
 	if !e.rolesMatch("мак", "") {
 		t.Fatal("старое удостоверение без роли перестало знакомиться")
 	}
@@ -711,11 +711,11 @@ func TestStreamWithoutNumberDenial(t *testing.T) {
 	if _, err := e.handleAgentAsk(context.Background(), "край", CanGateway+".поток", json.RawMessage(`{}`)); err == nil {
 		t.Fatal("поток без номера приняли")
 	}
-	// и способность жителя шлюзу не открывается этим же путём
+	// и способность агента шлюзу не открывается этим же путём
 	if _, err := e.handleAgentAsk(context.Background(), "край", CanMemory+".memory_recall", json.RawMessage(`{}`)); err == nil {
 		t.Fatal("шлюз дотянулся до памяти")
 	}
-	// а житель не дотягивается до потоков
+	// а агент не дотягивается до потоков
 	code2, _ := e.NewInvite("мак", RoleResident)
 	_, pub2, _ := ca.NewKey()
 	if _, _, _, err := e.Enroll(code2, pub2, []string{"код"}); err != nil {
@@ -727,7 +727,7 @@ func TestStreamWithoutNumberDenial(t *testing.T) {
 	_, err := e.handleAgentAsk(context.Background(), "мак", CanGateway+".поток",
 		json.RawMessage(`{"поток":"abc"}`))
 	if err == nil || !strings.Contains(err.Error(), "не шлюз") {
-		t.Fatalf("житель с выданным тумблером открыл поток: %v", err)
+		t.Fatalf("агент с выданным тумблером открыл поток: %v", err)
 	}
 }
 

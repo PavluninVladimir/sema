@@ -74,11 +74,14 @@ func (e *Engine) dialAccount(acct config.Mail) (*mail.Session, error) {
 	if e.isEWS(acct) {
 		return e.dialEWS(acct.Name)
 	}
+	if err := e.RequireMailSource(acct.Name); err != nil {
+		return nil, err
+	}
 	tokens := mail.TokenSource(nil)
 	if acct.Auth == "gmail" && acct.Name == e.conf.Mail.Name {
 		tokens = e.tokens
 	}
-	return mail.Dial(acct, tokens)
+	return mail.DialGuarded(acct, tokens, func() error { return e.RequireMailSource(acct.Name) })
 }
 
 // AddAccount добавляет ящик из UI (preset: yandex|mailru|gmail|exchange|imap).
@@ -95,10 +98,13 @@ func (e *Engine) AddAccount(preset, email, password, host, purpose string) error
 	}
 	acct := &store.Account{Name: email, Email: email, Password: password, Host: host, Port: 993}
 	// проверяем вход сразу, чтобы не копить нерабочие ящики
-	sess, err := mail.Dial(config.Mail{
+	if err := e.RequireMailSource(email); err != nil {
+		return err
+	}
+	sess, err := mail.DialGuarded(config.Mail{
 		Auth: "password", Name: email, IMAPHost: host, IMAPPort: 993,
 		Username: email, Password: password,
-	}, nil)
+	}, nil, func() error { return e.RequireMailSource(email) })
 	if err != nil {
 		return fmt.Errorf("не удалось войти: %w", err)
 	}

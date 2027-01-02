@@ -80,11 +80,13 @@ type FedMessage struct {
 	Request                 Request
 	Reply                   Reply
 	Status                  int
+	Model                   *modelMessage `json:",omitempty"`
 }
 type Reply struct {
 	ID, Status, Result, Class string
 	Items                     []Projection
 	Catalog                   []Capability
+	Model                     []byte `json:",omitempty"`
 }
 
 func (f *Federation) Limit(key string) int {
@@ -172,9 +174,14 @@ func (f *Federation) unpack(p Packet) (FedMessage, error) {
 	}
 	return m, nil
 }
-func (f *Federation) reserve(p Packet) error {
+func (f *Federation) reserve(p Packet, profile bool) error {
 	now := time.Now().Unix()
 	rate := f.Limit("rate")
+	if profile {
+		// Profile transfers use many bounded frames. Keep them out of the
+		// regular federation quota while retaining the shared replay ledger.
+		rate = 1536
+	}
 	tx, err := f.s.db.Begin()
 	if err != nil {
 		return err
@@ -183,7 +190,7 @@ func (f *Federation) reserve(p Packet) error {
 	if _, err = tx.Exec("DELETE FROM federation_attempts WHERE expires<=? AND stamp<=?", now, now-60); err != nil {
 		return err
 	}
-	if !changed(tx.Exec("INSERT INTO federation_attempts SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM federation_attempts WHERE stamp>?)<?", p.From.ID, p.ID, p.Expires, now, now-60, rate)) {
+	if !changed(tx.Exec("INSERT INTO federation_attempts(sender,id,expires,stamp,profile) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM federation_attempts WHERE profile=? AND stamp>?)<?", p.From.ID, p.ID, p.Expires, now, profile, profile, now-60, rate)) {
 		return ErrFConflict
 	}
 	return tx.Commit()
@@ -225,6 +232,9 @@ func (f *Federation) exchange(ctx context.Context, p FedPeer, m FedMessage) (Rep
 			return Reply{}, ErrFederation
 		}
 	}
+	if m.Operation == "model.rpc" && !f.modelBindingActive(p) {
+		return Reply{}, ErrFederation
+	}
 	ans, err := f.Relay(c, p.Agent, packet)
 	if err != nil || c.Err() != nil {
 		return Reply{}, errors.New("нет ответа от узла")
@@ -252,7 +262,15 @@ func (f *Federation) Receive(ctx context.Context, agent string, p Packet) (Packe
 		return Packet{}, err
 	}
 	defer leave()
-	if err = f.reserve(p); err != nil {
+	profile := m.Operation == "model.rpc" && m.Model != nil && (m.Model.Operation == "profile.ui" || m.Model.Operation == "profile.full")
+	if profile {
+		peer, err := f.peer(p.From.ID)
+		if err != nil || !peer.Active() || peer.FedNode != p.From || peer.Agent != agent || peer.Cert != cert ||
+			m.Model.Binding != peer.Token || !f.ProfileAllowed(peer.ID) {
+			return Packet{}, ErrFederation
+		}
+	}
+	if err = f.reserve(p, profile); err != nil {
 		return Packet{}, err
 	}
 	var r Reply
@@ -271,6 +289,10 @@ func (f *Federation) Receive(ctx context.Context, agent string, p Packet) (Packe
 			if !changed(f.s.db.Exec("UPDATE federation_nodes SET remote_ok=1 WHERE id=? AND token=? AND revoked=0", peer.ID, m.Token)) {
 				return Packet{}, ErrFederation
 			}
+		case "model.rpc":
+			r, err = f.receiveModel(c, peer, m.Model, p.Expires)
+		case "personal.ready", "personal.part":
+			r, err = f.receivePersonal(c, peer, m)
 		case "work.read", "work.dates":
 			if !peer.Active() {
 				return Packet{}, ErrFederation

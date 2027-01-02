@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -147,7 +148,7 @@ func (e *Engine) backfillEmbeddings(ctx context.Context) {
 	if llm.LocalModelsOnly(ctx) && !llm.LoopbackModelURL(e.embedder.BaseURL) {
 		return
 	}
-	for {
+	for ctx.Err() == nil {
 		batch, err := e.store.WithoutEmbedding(16)
 		if err != nil || len(batch) == 0 {
 			return
@@ -165,12 +166,32 @@ func (e *Engine) backfillEmbeddings(ctx context.Context) {
 			}
 			texts[i] = embText(m.FromAddr, m.Subject, m.Snippet)
 		}
-		vecs, err := e.embedder.Embed(ctx, texts)
+		var vecs [][]float32
+		if e.modelRemote() {
+			vecs = make([][]float32, len(texts))
+			for i, value := range texts {
+				if skip[i] {
+					continue
+				}
+				itemCtx := llm.WithClass(ctx, e.ClassOfMessage(batch[i]))
+				vecs[i], err = e.invokeEmbedding(itemCtx, value)
+				if errors.Is(err, errDelegatedPrivacy) {
+					skip[i], err = true, nil
+					continue
+				}
+				if err != nil {
+					break
+				}
+			}
+		} else {
+			vecs, err = e.embedder.Embed(ctx, texts)
+		}
 		e.markVector(err)
 		if err != nil {
 			log.Printf("embed backfill: %v", err)
 			return
 		}
+		saved := 0
 		for i, m := range batch {
 			if skip[i] {
 				continue
@@ -179,8 +200,12 @@ func (e *Engine) backfillEmbeddings(ctx context.Context) {
 				log.Printf("save embedding %d: %v", m.ID, err)
 				return
 			}
+			saved++
 		}
-		log.Printf("embeddings: backfilled %d messages", len(batch))
+		if saved == 0 {
+			return
+		}
+		log.Printf("embeddings: backfilled %d messages", saved)
 	}
 }
 
@@ -225,7 +250,7 @@ func (e *Engine) Ask(ctx context.Context, query string) (string, error) {
 	return answer, err
 }
 func (e *Engine) askDefault(ctx context.Context, query string, vec []float32, name string) (string, bool, error) {
-	cloud := e.ModelIsCloud(name)
+	cloud := e.modelOutside(name)
 	if allow, _ := e.outsideCut(cloud, sentClass(query), ""); !allow {
 		return "", false, fmt.Errorf("запрос недоступен этой модели")
 	}
@@ -259,7 +284,7 @@ func (e *Engine) askDefault(ctx context.Context, query string, vec []float32, na
 	// вложения (чеки, документы) — отдельным блоком контекста; личное
 	// облачной модели не отдаём
 
-	files, secret, sensitive := e.attContext(query, vec, 4, closed, cloud)
+	files, secret, sensitive, _ := e.attContext(query, vec, 4, closed, cloud)
 	b.WriteString(files)
 	b.WriteString(cutNotice(secret, sensitive, nil))
 	b.WriteString(closedNotice(closed))
@@ -296,12 +321,15 @@ func (e *Engine) saveDenial(kind, why, text string) {
 // секретное не уходит и здесь, хотя дорога и выглядит служебной: вектор
 // считается по теме и выжимке, то есть по содержимому письма.
 func (e *Engine) mayEmbed(msgID int64) (bool, string) {
-	if e.embedder == nil || e.EmbedTrusted() {
+	if e.embedder == nil || (e.EmbedTrusted() && !e.modelRemote()) {
 		return true, ""
 	}
 	m, err := e.store.Message(msgID)
 	if err != nil {
-		return true, ""
+		return !e.modelRemote(), "письмо недоступно"
+	}
+	if e.modelRemote() && e.mailboxClosedForCloud(m.Account) {
+		return false, "закрытый почтовый ящик"
 	}
 	give, why := e.outsideCut(true, e.ClassOfMessage(m), m.FromAddr)
 	if !give {
@@ -352,6 +380,11 @@ func (e *Engine) embedIfAllowed(ctx context.Context, text string) ([]float32, er
 			e.saveDenial("вектор", why, text)
 			return nil, nil
 		}
+	}
+	if e.modelRemote() {
+		vector, err := e.invokeEmbedding(ctx, text)
+		e.markVector(err)
+		return vector, err
 	}
 	vector, err := e.embedder.EmbedOne(ctx, text)
 	e.markVector(err)

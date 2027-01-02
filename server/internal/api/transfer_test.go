@@ -304,8 +304,8 @@ func TestWorkspaceTransferNearBodyLimit(t *testing.T) {
 		Tasks:            []store.TransferTask{},
 		Calendar:         []store.TransferCalendar{},
 	}
-	body := strings.Repeat("sample ", (128<<10)/len("sample "))
-	for i := range 32 {
+	body := strings.Repeat("sample ", (512<<10)/len("sample "))
+	for i := range 8 {
 		b.Notes = append(b.Notes, store.TransferNote{SourceID: fmt.Sprintf("large-note-%02d", i), Title: "Синтетическая заметка", Body: body})
 	}
 	raw, err := json.Marshal(store.TransferApplyRequest{Confirmed: true, Bundle: b})

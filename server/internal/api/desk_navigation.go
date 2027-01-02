@@ -91,6 +91,56 @@ func deskRows(rows []Component) {
 	}
 }
 
+func hiddenDeskSetting(addr string) bool {
+	switch baseScreen(addr) {
+	case serversScreen, secretsScreen, agentsScreen, agentCAScreen:
+		return true
+	}
+	return false
+}
+
 func deskSettingsWords(words string) string {
+	words = strings.ReplaceAll(words, synonyms[secretsScreen], "")
 	return strings.ReplaceAll(words, synonyms[serversScreen], "")
+}
+
+// У карточки пространства свой заголовок и возврат. Каталог общих
+// настроек не должен предлагать второй вход, в том числе из «Недавних».
+func spaceAgentNavigation(doc *Document, screen string) {
+	isAgent := func(target string) bool {
+		base := baseScreen(target)
+		return base == agentsScreen || base == agentCAScreen
+	}
+	if isAgent(screen) {
+		doc.Panel = nil
+		doc.PanelTitle, doc.PanelKind, doc.ActivePanel = "", "", ""
+		doc.Components = slices.DeleteFunc(doc.Components, func(c Component) bool {
+			return c.Type == "crumb" && len(c.Actions) == 1 && !isAgent(c.Actions[0].Target)
+		})
+		return
+	}
+	strip := func(actions []Action) []Action {
+		return slices.DeleteFunc(actions, func(a Action) bool { return a.Action == "$goto" && isAgent(a.Target) })
+	}
+	doc.ToolbarActions = strip(doc.ToolbarActions)
+	doc.ToolbarMenu = strip(doc.ToolbarMenu)
+
+	clean := func(rows []Component) []Component {
+		return slices.DeleteFunc(rows, func(c Component) bool {
+			// Отдельные строки перехода не оставляем без действия.
+			return len(c.Actions) == 1 && c.Actions[0].Action == "$goto" && isAgent(c.Actions[0].Target) && len(c.Children) == 0 && (c.Style == "catalog-link" || c.Type == "crumb" || c.Type == "row" && strings.HasPrefix(screen, "settings"))
+		})
+	}
+	var visit func([]Component) []Component
+	visit = func(rows []Component) []Component {
+		rows = clean(rows)
+		for i := range rows {
+			c := &rows[i]
+			c.Actions = strip(c.Actions)
+			c.Menu = strip(c.Menu)
+			c.Children = visit(c.Children)
+		}
+		return rows
+	}
+	doc.Components = visit(doc.Components)
 }

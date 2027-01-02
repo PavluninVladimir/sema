@@ -113,11 +113,16 @@ type gate struct {
 	// имя — то, под которым модель заведена у человека. Именно оно
 	// решает доверие: провайдер зовётся своим именем («openai»), а
 	// доверие объявлено человеком имени в справочнике
-	name string
+	name              string
+	servingInvocation bool
+	delegated         bool
 }
 
 func (d *gate) Complete(ctx context.Context, prompt string) (string, error) {
 	ctx = d.e.profileModelContext(ctx)
+	if d.remote() {
+		return d.invoke(ctx, modelInvocation{Kind: "text", Prompt: prompt})
+	}
 	if err := d.check(ctx, prompt); err != nil {
 		return "", err
 	}
@@ -126,6 +131,13 @@ func (d *gate) Complete(ctx context.Context, prompt string) (string, error) {
 
 func (d *gate) CompleteStream(ctx context.Context, prompt string, onDelta func(string)) (string, error) {
 	ctx = d.e.profileModelContext(ctx)
+	if d.remote() {
+		answer, err := d.invoke(ctx, modelInvocation{Kind: "text", Prompt: prompt})
+		if err == nil && onDelta != nil {
+			onDelta(answer)
+		}
+		return answer, err
+	}
 	if err := d.check(ctx, prompt); err != nil {
 		return "", err
 	}
@@ -142,6 +154,9 @@ func (d *gate) CompleteStream(ctx context.Context, prompt string, onDelta func(s
 // методы. Обёрнутый провайдер картинок не умеет — отвечаем оговорённой
 // ошибкой, и SeeImage понимает её как «не умеет», а не как сбой.
 func (d *gate) CompleteImage(ctx context.Context, prompt string, image []byte, mime string) (string, error) {
+	if d.remote() {
+		return d.invoke(d.e.profileModelContext(ctx), modelInvocation{Kind: "image", Prompt: prompt, Image: image, MIME: mime})
+	}
 	v, ok := d.Provider.(llm.Vision)
 	if !ok {
 		return "", llm.ErrNoImages
@@ -162,6 +177,9 @@ func (d *gate) CompleteImage(ctx context.Context, prompt string, image []byte, m
 // Поэтому вместо класса текста дверь смотрит на голос — чей он и что решил
 // человек про `speech.outside` (см. speechAllowed).
 func (d *gate) Transcribe(ctx context.Context, audio []byte, mime, lang string) (string, error) {
+	if d.remote() {
+		return "", errDelegatedAudio
+	}
 	t, ok := d.Provider.(llm.Transcriber)
 	if !ok {
 		return "", llm.ErrNoTranscribe
@@ -194,6 +212,9 @@ func (d *gate) check(ctx context.Context, prompt string) error {
 }
 
 func (d *gate) checkProfile(ctx context.Context) error {
+	if remote, pinned := ctx.Value(modelRouteKey{}).(bool); pinned && remote != d.remote() {
+		return errModelState
+	}
 	if llm.LocalModelsOnly(ctx) && (!llm.ProviderOnLoopback(d.Provider) || llm.WebSearchOf(ctx)) {
 		return llm.ErrLocalModelsOnly
 	}

@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -32,11 +33,19 @@ import (
 )
 
 type Engine struct {
-	federationOnce sync.Once
-	federation     *store.Federation
-	phone          *phone.Service
-	wechatLogin    wechatLoginState
-	maxQR          maxQRState
+	archiveBefore   sync.Map // имя ящика → верхняя граница следующей порции архива
+	signalDesktop   bool
+	federationOnce  sync.Once
+	modelControl    modelController
+	profileBackend  profileBackend
+	deskNotifyCount deskNotifyCount
+	fullProfile     fullProfileControl
+	profileStream   profileStream
+	mailControl     mailController
+	federation      *store.Federation
+	phone           *phone.Service
+	wechatLogin     wechatLoginState
+	maxQR           maxQRState
 	// счётчикиДляТеста — подмена списка пар «сделано из всего».
 	//
 	// Настоящие пары приходят от живых воркеров, и поднять их в проверке
@@ -152,6 +161,9 @@ type Engine struct {
 	managed map[string]*managedOffer
 	agentMu sync.Mutex   // изменения прав и объявлений не перезаписывают друг друга
 	caMu    sync.Mutex   // корень и сертификат Сёмы заводятся по одному
+	historyReviewMu sync.Mutex
+	historyMu sync.Mutex
+	historyTickets map[string]historyTicket
 	memMu   sync.Mutex   // инструменты памяти для провода заводятся по одному
 	memSrv  *mcp.Server  // они же: одни на движок, как раньше на сервер MCP
 	provMu  sync.Mutex   // справочник провайдеров правится по одному
@@ -219,6 +231,7 @@ func NewDesk(conf *config.Config, st *store.Store) (*Engine, error) {
 }
 
 func startEngine(conf *config.Config, st *store.Store, desk bool) (*Engine, error) {
+	st.SetSourceDesk(desk)
 	if err := st.RecoverManaged(); err != nil {
 		return nil, err
 	}
@@ -233,14 +246,16 @@ func startEngine(conf *config.Config, st *store.Store, desk bool) (*Engine, erro
 	// без моделей Сёма тоже поднимается: это не поломка, а ненастроенная
 	// система — мастер в приложении доведёт её до рабочего состояния
 	e := &Engine{
-		conf:       conf,
-		store:      st,
-		providers:  providers,
-		pollNow:    make(chan struct{}, 1),
-		jobs:       make(chan struct{}, 1),
-		wakeWorker: make(chan string, 4),
-		links:      map[string]*link{},
-		live:       newLiveHub(),
+		mailControl:   mailController{wake: make(chan struct{}, 1)},
+		signalDesktop: desk,
+		conf:          conf,
+		store:         st,
+		providers:     providers,
+		pollNow:       make(chan struct{}, 1),
+		jobs:          make(chan struct{}, 1),
+		wakeWorker:    make(chan string, 4),
+		links:         map[string]*link{},
+		live:          newLiveHub(),
 	}
 	e.phone = e.newPhone()
 	// хранилище — единственное место, где меняется показываемое: сигналы
@@ -318,7 +333,7 @@ func startEngine(conf *config.Config, st *store.Store, desk bool) (*Engine, erro
 	e.MergeNestedConsumers()
 	if desk {
 		if err := e.removeDeskDefaults(); err != nil {
-			log.Printf("Сохранены прежние инструкции Desk: %v", err)
+			log.Printf("Сохранены прежние инструкции приложения на Mac: %v", err)
 		}
 	} else {
 		e.loadBuiltinModules()
@@ -399,7 +414,7 @@ func (e *Engine) provider(name string) llm.Provider {
 	if p == nil {
 		return nil
 	}
-	return &gate{Provider: p, e: e, name: name}
+	return &gate{Provider: p, e: e, name: name, delegated: e.modelRemote()}
 }
 
 func (e *Engine) hasProvider(name string) bool {
@@ -456,28 +471,42 @@ func (e *Engine) SetActiveProvider(name string) error {
 // Run запускает перенос спама и сердцебиение — единственный планировщик,
 // от которого работают все остальные задачи.
 func (e *Engine) Run(ctx context.Context) {
-	go e.runCoreIndex(ctx)
-	go e.phone.Run(ctx)
-	go e.moveWorker(ctx)
-	// своё распознавание картинок проверяется сразу, в фоне: на маке это
-	// сборка помощника, и иначе её ждал бы первый экран «Настроек»
+	go e.runPersonalChannels(ctx)
+	go e.runModelSync(ctx)
+	go e.runMailCopies(ctx)
 	e.engineUp.Store(true)
 	go systemOCR(e.conf.Files.Dir)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-e.pollNow:
-				if e.NeedsBinding() {
-					log.Printf("почта: не забираю — Сёма ждёт привязки (подтвердите на «Здоровье»)")
-					continue
-				}
-				e.poll(ctx)
+	e.checkSelectedProfile(ctx)
+	go e.runProfileMonitor(ctx)
+	go e.runProfileMemoryCopies(ctx)
+	go e.runFullProfile(ctx)
+	e.runProfileWorkers(ctx)
+}
+
+func (e *Engine) runLocalProfileWorkers(ctx context.Context) {
+	var workers sync.WaitGroup
+	for _, run := range []func(context.Context){
+		e.runSignals, e.runCoreIndex, e.phone.Run, e.moveWorker,
+		e.ListenTelegram, e.ListenMAX, e.ListenWeChat, e.heartbeat, e.runPollRequests,
+	} {
+		workers.Go(func() { run(ctx) })
+	}
+	workers.Wait()
+}
+
+func (e *Engine) runPollRequests(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-e.pollNow:
+			if e.NeedsBinding() {
+				log.Printf("почта: не забираю — Сёма ждёт привязки (подтвердите на «Здоровье»)")
+				continue
 			}
+			e.poll(ctx)
 		}
-	}()
-	e.heartbeat(ctx)
+	}
 }
 
 // purgeAll — чистка почтового сервера по всем ящикам, по одному дню за
@@ -531,6 +560,9 @@ func (e *Engine) moveWorker(ctx context.Context) {
 func (e *Engine) processQueued() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.profileWorkersPaused() {
+		return
+	}
 	queued, err := e.store.ByStatus(store.StatusQueued, nil, 500)
 	if err != nil || len(queued) == 0 {
 		return
@@ -622,6 +654,9 @@ func (e *Engine) poll(ctx context.Context) {
 }
 
 func (e *Engine) pollWithMailLock(ctx context.Context) {
+	if ctx.Err() != nil || e.profileWorkersPaused() {
+		return
+	}
 	e.polling.Store(true)
 	e.pollNew.Store(0)
 	defer e.polling.Store(false)
@@ -634,8 +669,21 @@ func (e *Engine) pollWithMailLock(ctx context.Context) {
 	}
 }
 
+// mailReceiveOnlyKey marks a mail pass that may save local copies without
+// running filters, models, or notification rules.
+type mailReceiveOnlyKey struct{}
+
+func mailReceiveOnly(ctx context.Context) bool {
+	receiveOnly, _ := ctx.Value(mailReceiveOnlyKey{}).(bool)
+	return receiveOnly
+}
+
 func (e *Engine) pollLocked(ctx context.Context) error {
-	e.backfillEmbeddings(ctx)
+	if len(e.ProviderNames()) == 0 {
+		ctx = context.WithValue(ctx, mailReceiveOnlyKey{}, true)
+	} else {
+		e.backfillEmbeddings(ctx)
+	}
 	var firstErr error
 	every := e.conf.PollEvery()
 	for _, acct := range e.Accounts() {
@@ -645,6 +693,8 @@ func (e *Engine) pollLocked(ctx context.Context) error {
 		link := "Почта · " + acct.Name
 		err := e.pollAccount(ctx, acct)
 		switch {
+		case errors.Is(err, ErrSourceAssignedElsewhere):
+			continue
 		case err == nil:
 			e.LinkAlive(link)
 		case ctx.Err() == nil:
@@ -671,9 +721,12 @@ func (e *Engine) scanInbox(ctx context.Context, sess *mail.Session, account stri
 	if err != nil {
 		return err
 	}
-	rules, err := e.store.Rules()
-	if err != nil {
-		return err
+	var rules []*store.Rule
+	if !mailReceiveOnly(ctx) {
+		rules, err = e.store.Rules()
+		if err != nil {
+			return err
+		}
 	}
 	// «только читать»: письма забираем, но не судим и не трогаем на сервере
 	readOnly := e.MailboxReadOnly(account)
@@ -709,11 +762,17 @@ func (e *Engine) processFetched(ctx context.Context, sess *mail.Session, f *mail
 		ListUnsub: f.ListUnsub,
 	}
 
+	if mailReceiveOnly(ctx) {
+		m.Status = store.StatusInboxOK
+		m.Reason = "получено без фильтра: модель не настроена"
+		return e.saveFetched(ctx, m, nil)
+	}
+
 	// вектор нужен и для RAG-решения, и для будущего поиска
 	var vec []float32
 	if e.embedder != nil {
 		var eerr error
-		vec, eerr = e.embedIfAllowed(ctx, embText(m.FromAddr, m.Subject, m.Snippet))
+		vec, eerr = e.embedMailText(ctx, m)
 		if eerr != nil {
 			log.Printf("embed %q: %v", m.Subject, eerr)
 		}
@@ -775,6 +834,10 @@ func (e *Engine) processFetched(ctx context.Context, sess *mail.Session, f *mail
 			e.spamAutoMove(sess, f.MessageID, f.UID, m)
 		}
 	}
+	return e.saveFetched(ctx, m, vec)
+}
+
+func (e *Engine) saveFetched(ctx context.Context, m *store.Message, vec []float32) error {
 	inserted, err := e.store.InsertMessageOnce(m)
 	if err != nil || !inserted {
 		return err
@@ -784,9 +847,12 @@ func (e *Engine) processFetched(ctx context.Context, sess *mail.Session, f *mail
 			log.Printf("save embedding %d: %v", m.ID, err)
 		}
 	}
+	e.pollNew.Add(1)
+	if mailReceiveOnly(ctx) {
+		return nil
+	}
 	e.emitModuleEvent(EventMessageAdded, m.ID)
 	e.EnqueueTranslate(m.ID)
-	e.pollNew.Add(1)
 	if m.Status == store.StatusPending {
 		log.Printf("suspected spam: %s — %q (%.0f%%)", m.FromAddr, m.Subject, m.Confidence*100)
 	}
@@ -812,6 +878,11 @@ func (e *Engine) classify(ctx context.Context, p llm.Provider, m *store.Message,
 	// дверь должна знать, о каком письме речь: пометка человека стоит на
 	// письме, а в промпте разметки одна тема и выжимка
 	cctx = llm.WithSubject(cctx, store.ClassMsg, m.ID)
+	if e.mailboxClosedForCloud(m.Account) {
+		cctx = llm.WithClass(cctx, store.ClassSecret)
+	} else {
+		cctx = llm.WithClass(cctx, e.ClassOfMessage(m))
+	}
 	v, err := llm.Classify(cctx, p, llm.Email{From: m.FromAddr, Subject: m.Subject, Snippet: m.Snippet}, examples, e.mailSpamSkillText())
 	if err != nil {
 		log.Printf("classify %q: %v", m.Subject, err)
@@ -1490,13 +1561,17 @@ func (e *Engine) filterModel(m *store.Message) llm.Provider {
 	// выжимке: пометка человека «это секретное» лежит именно там, и путь,
 	// который пересчитывал приметы сам, её не видел вовсе. Заодно
 	// проверяется и чувствительное — прежде его здесь не смотрели совсем
-	allow, _ := e.outsideCut(e.ModelIsCloud(name), e.ClassOfMessage(m), m.FromAddr)
+	allow, _ := e.outsideCut(e.modelOutside(name), e.ClassOfMessage(m), m.FromAddr)
 	if !e.mailboxClosedForCloud(m.Account) && allow {
 		return e.provider(name)
 	}
 	// письмо домашнее: облачной модели его не показываем
-	if !e.ModelIsCloud(name) {
+	if !e.modelOutside(name) {
 		return e.provider(name)
+	}
+	if e.modelRemote() {
+		m.Reason = reasonNoTrusted
+		return nil
 	}
 	if home := e.homeModel(); home != "" {
 		return e.provider(home)

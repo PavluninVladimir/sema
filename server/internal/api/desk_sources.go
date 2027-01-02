@@ -12,11 +12,13 @@ import (
 // Кэш только в памяти встроенного сервера. Не сохраняем содержимое
 // корпоративного календаря в локальные события и в снимки веб-клиента.
 type deskSources struct {
+	offline              sync.Map
 	syncer               deskSync
 	meetings             deskCache[calendar.Event]
 	materials            deskCache[meetingMaterial]
 	folders              deskCache[deskFolder]
 	mail                 deskMailCache
+	inboxBodies          deskCache[struct{}]
 	images               deskImageOffers
 	rendered             letterRenderCache
 	initSlots            sync.Once
@@ -28,6 +30,7 @@ type deskSourceKey struct {
 	name, login, host, url, auth string
 	connection                   [32]byte
 	port                         int
+	inboxLetter                  int64
 	from, to                     time.Time
 }
 
@@ -118,10 +121,15 @@ func (m *deskCache[T]) expireAccount(name string) {
 }
 
 func (s *Server) deskRefresh(req actionRequest) (string, error) {
+	if req.pwa && req.owner && req.Action == "desk_transfer_meeting" {
+		return s.transferMeetingProject(req)
+	}
 	if !req.desk && (!browserCalendarAction(req) || !allowPWACalendarAction(req.Action)) {
 		return "", errUnhandled
 	}
 	switch req.Action {
+	case "desk_mail_link", "desk_mail_unlink":
+		return s.mailProjectAction(req)
 	case "desk_dismiss_cancellation":
 		e, _ := s.cachedAppointment(req.Target)
 		if e.InviteStatus != "Cancelled" || req.Params["version"] != meetingStamp(e) {
@@ -130,6 +138,12 @@ func (s *Server) deskRefresh(req actionRequest) (string, error) {
 		return req.Screen, s.eng.Store().SetSetting("desk.reply."+meetingStamp(e), "dismissed")
 	case "desk_invitation_reply":
 		return s.replyInvitation(req)
+	case "desk_transfer_meeting":
+		return s.transferMeetingProject(req)
+	case "desk_calendar_links":
+		return s.saveMeetingLinks(req)
+	case "desk_calendar_shift":
+		return s.submitShift(req)
 	case "desk_calendar_move", "desk_calendar_color", "desk_calendar_delete":
 		return s.deskChangeMeeting(req)
 	case "desk_mail_signature", "desk_mail_sync":

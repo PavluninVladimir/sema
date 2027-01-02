@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/secret"
@@ -70,6 +71,8 @@ type Rule struct {
 }
 
 type Store struct {
+	sourceDesk atomic.Bool
+	signalWake chan struct{}
 	// память сводок расхода: см. UsageBy
 	usageMu    sync.Mutex
 	usageCache map[string][]usageCacheEntry
@@ -102,7 +105,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: countedDB{db}}
+	s := &Store{db: countedDB{db}, signalWake: make(chan struct{}, 1)}
 	if closed, err := s.ClosedWorkspace(); err != nil || closed {
 		db.Close()
 		if err != nil {
@@ -110,9 +113,20 @@ func Open(path string) (*Store, error) {
 		}
 		return nil, ErrClosedProfile
 	}
+	var fresh bool
+	if err := s.db.QueryRow("SELECT NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%')").Scan(&fresh); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if fresh {
+		if _, _, err := s.EnsureFullProfileOrigin(); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -130,7 +144,7 @@ func OpenReadOnly(path string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) migrate() error {
-	if _, err := s.db.Exec(mailDraftSchema); err != nil {
+	if _, err := s.db.Exec(sourceRouteSchema + mailDraftSchema); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(mailJevSchema); err != nil {
@@ -259,6 +273,11 @@ CREATE TABLE IF NOT EXISTS tasks (
 	_, _ = s.db.Exec(`ALTER TABLE tasks ADD COLUMN ref TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE tasks ADD COLUMN sort INTEGER NOT NULL DEFAULT 100`)
 	_, _ = s.db.Exec(`ALTER TABLE tasks ADD COLUMN script_id INTEGER NOT NULL DEFAULT 0`)
+	if !s.hasColumn("tasks", "single_attempt") {
+		if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN single_attempt TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
 	// у чата своя модель и свой уровень размышления
 	_, _ = s.db.Exec(`ALTER TABLE chats ADD COLUMN model TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE chats ADD COLUMN effort TEXT NOT NULL DEFAULT ''`)
@@ -365,6 +384,12 @@ CREATE TABLE IF NOT EXISTS tasks (
 	if err := s.migrateAgents(); err != nil {
 		return err
 	}
+	if err := s.migrateMemoryHistory(); err != nil {
+		return err
+	}
+	if err := s.migrateMemoryHistoryReview(); err != nil {
+		return err
+	}
 	if err := s.migrateTelegram(); err != nil {
 		return err
 	}
@@ -443,6 +468,37 @@ CREATE TABLE IF NOT EXISTS tasks (
 	}
 	if err := s.migrateKnowledge(); err != nil {
 		return err
+	}
+	if _, err := s.db.Exec(wikiPropertyBatchSchema); err != nil {
+		return err
+	}
+	if err := s.migrateMailProjects(); err != nil {
+		return err
+	}
+	if err := s.migrateProjectSecrets(); err != nil {
+		return err
+	}
+	if err := s.migratePersonalVaultReminders(); err != nil {
+		return err
+	}
+	if err := s.migrateMeetingLinks(); err != nil {
+		return err
+	}
+	if err := s.migrateMeetingTransfer(); err != nil {
+		return err
+	}
+	if err := s.migrateSignals(); err != nil {
+		return err
+	}
+	if !s.hasColumn("personal_projects", "meeting_color") {
+		if _, err := s.db.Exec("ALTER TABLE personal_projects ADD COLUMN meeting_color TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	if !s.hasColumn("personal_projects", "custom_fields") {
+		if _, err := s.db.Exec("ALTER TABLE personal_projects ADD COLUMN custom_fields TEXT NOT NULL DEFAULT '[]'"); err != nil {
+			return err
+		}
 	}
 	// умолчания входа — после таблиц ключей и сессий: по ним и по письмам
 	// видно, свежая ли база (auth_defaults.go)
@@ -672,10 +728,15 @@ func (s *Store) ByStatusAccount(status, account string, ex *Exclusion, limit int
 
 // MessagesWithoutBody — письма без локальной копии текста (для архиватора).
 func (s *Store) MessagesWithoutBody(account string, limit int) ([]*Message, error) {
+	return s.MessagesWithoutBodyBefore(account, limit, 0)
+}
+
+// MessagesWithoutBodyBefore пропускает уже проверенную часть ящика до следующего прохода.
+func (s *Store) MessagesWithoutBodyBefore(account string, limit int, before int64) ([]*Message, error) {
 	rows, err := s.db.Query(selectMsg+`
 WHERE id NOT IN (SELECT message_id FROM message_bodies)
-  AND status <> ? AND (account = ? OR account = '')
-ORDER BY id DESC LIMIT ?`, StatusPurged, account, limit)
+  AND status <> ? AND (account = ? OR account = '') AND (? = 0 OR id < ?)
+ORDER BY id DESC LIMIT ?`, StatusPurged, account, before, before, limit)
 	if err != nil {
 		return nil, err
 	}

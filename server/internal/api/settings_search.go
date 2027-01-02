@@ -237,7 +237,7 @@ func (s *Server) searchBlocks(doc *Document, req string, limit int) []Component 
 	idx := s.settingsIndex()
 	entities, settings := idx.find(words, doc.guest)
 	if doc.desk {
-		hidden := func(e *indexEntry) bool { return e.Section == serversScreen || baseScreen(e.Addr) == serversScreen }
+		hidden := func(e *indexEntry) bool { return hiddenDeskSetting(e.Section) || hiddenDeskSetting(e.Addr) }
 		entities = slices.DeleteFunc(entities, hidden)
 		settings = slices.DeleteFunc(settings, hidden)
 	}

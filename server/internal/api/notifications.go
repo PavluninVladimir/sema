@@ -56,6 +56,11 @@ func (s *Server) buildNotifications(doc *Document, filter string, limit int) err
 	closedCount := st.CountClosedNotifications
 	closedList := st.ClosedNotifications
 	if doc.desk {
+		n, err := st.DeskOpenAlertCount()
+		if err != nil {
+			return err
+		}
+		doc.DeskNotificationCount = &n
 		doc.Subheading = ""
 		if filter == "servers" || filter == "mail" || filter == "requests" {
 			filter = ""

@@ -23,6 +23,8 @@ import (
 // пакета `api` (иначе вышло бы кольцо), поэтому договор описан здесь, а
 // api складывает документ в эти же поля.
 type Screen struct {
+	Day        *DayView
+	WikiData   string
 	Title      string
 	Subheading string
 	Status     *Pill    // состояние капсулой у заголовка
@@ -466,8 +468,9 @@ type Composer struct {
 }
 
 var tmpl = template.Must(template.New("screen").Funcs(template.FuncMap{
-	"wikiMarkdown": wikiMarkdown,
-	"attrs":        attrs,
+	"wikiMarkdown":   wikiMarkdown,
+	"wikiRowCaption": wikiRowCaption,
+	"attrs":          attrs,
 	"pngDataURL": func(png []byte) template.URL {
 		// Тип и алфавит задаёт сервер, URL из данных пользователя здесь нет.
 		return template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))

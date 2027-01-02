@@ -189,7 +189,30 @@ func inlineFiles(msg mail.FolderMessage) ([]string, map[string]string) {
 	return ids, wanted
 }
 func (s *Server) inlinePictures(k deskMailKey, msg mail.FolderMessage, ids []string, wanted map[string]string) (map[string]string, int) {
-	data, err := s.eng.DeskExchangeFiles(k.source.name, ids, mail.PictureBudget)
+	data := map[string][]byte{}
+	var missing []string
+	for _, id := range ids {
+		for i, part := range msg.Parts {
+			if part.ID == id && s.offlineTTL(k) > 0 {
+				var file mail.Attachment
+				if !s.eng.Store().DeskObject(k.source.name, attachmentKey(k, i), &file).IsZero() {
+					data[id] = file.Data
+				}
+				break
+			}
+		}
+		if _, ok := data[id]; !ok {
+			missing = append(missing, id)
+		}
+	}
+	var err error
+	if len(missing) > 0 {
+		var fetched map[string][]byte
+		fetched, err = s.eng.DeskExchangeFiles(k.source.name, missing, mail.PictureBudget)
+		for id, b := range fetched {
+			data[id] = b
+		}
+	}
 	if err != nil {
 		return nil, 0
 	}

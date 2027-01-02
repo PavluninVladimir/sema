@@ -156,6 +156,10 @@ func (s *Store) migrateMemory() error {
 			forget   INTEGER NOT NULL DEFAULT 0,
 			created  TEXT NOT NULL
 		)`,
+		`CREATE TRIGGER IF NOT EXISTS federation_profile_memory_drop_area AFTER DELETE ON memory_areas
+          BEGIN DELETE FROM federation_profile_memory WHERE area=OLD.name; END`,
+		`CREATE TRIGGER IF NOT EXISTS profile_memory_send_drop_area AFTER DELETE ON memory_areas
+		  BEGIN UPDATE federation_profile_memory_send SET enabled=0,pending=1 WHERE area=OLD.name AND enabled=1; END`,
 		`CREATE TABLE IF NOT EXISTS memory_consumers (
 			id      INTEGER PRIMARY KEY AUTOINCREMENT,
 			kind    TEXT NOT NULL,
@@ -494,12 +498,17 @@ func (s *Store) MemoryAreas() ([]*MemoryArea, error) {
 }
 
 func (s *Store) MemoryArea(name string) (*MemoryArea, bool) {
+	area, err := s.LookupMemoryArea(name)
+	return area, err == nil
+}
+
+func (s *Store) LookupMemoryArea(name string) (*MemoryArea, error) {
 	a := &MemoryArea{}
 	var ob, fg int
 	err := s.db.QueryRow(`SELECT name, title, outbound, confirm, ttl_days, forget, created FROM memory_areas WHERE name = ?`, name).
 		Scan(&a.Name, &a.Title, &ob, &a.Confirm, &a.TTLDays, &fg, &a.Created)
 	a.Outbound, a.Forget = ob == 1, fg == 1
-	return a, err == nil
+	return a, err
 }
 
 func (s *Store) SaveMemoryArea(a *MemoryArea) error {
@@ -514,6 +523,15 @@ func (s *Store) SaveMemoryArea(a *MemoryArea) error {
 		ON CONFLICT(name) DO UPDATE SET title = excluded.title, outbound = excluded.outbound,
 		confirm = excluded.confirm, ttl_days = excluded.ttl_days, forget = excluded.forget`,
 		a.Name, a.Title, b2i(a.Outbound), a.Confirm, a.TTLDays, b2i(a.Forget), a.Created)
+	return err
+}
+
+// CreateMemoryArea заводит область с закрытой выдачей наружу. Повтор
+// формы сохраняет действующие настройки и не выдаёт область потребителям.
+func (s *Store) CreateMemoryArea(name, title string, ttlDays int) error {
+	_, err := s.db.Exec(`INSERT INTO memory_areas (name, title, outbound, confirm, ttl_days, forget, created)
+		VALUES (?, ?, 0, ?, ?, 0, ?) ON CONFLICT(name) DO NOTHING`,
+		name, title, ConfirmAuto, ttlDays, time.Now().UTC().Format(time.RFC3339))
 	return err
 }
 
@@ -940,7 +958,7 @@ func (s *Store) MemoriesByFTS(query string, limit int) ([]*Memory, []float64, er
 		FROM memories_fts f JOIN memories m ON m.id = f.rowid
 		WHERE memories_fts MATCH ? AND m.replaced = 0 AND m.status = 'ok' ORDER BY rank LIMIT ?`, terms, limit)
 	if err != nil {
-		return nil, nil, nil // неудачный запрос FTS — не повод ломать ответ
+		return nil, nil, err
 	}
 	defer rows.Close()
 	var out []*Memory
@@ -1720,7 +1738,7 @@ func (s *Store) PlacesToVerify(olderThan time.Time, limit int) []Place {
 	return scanPlaces(rows)
 }
 
-// ConsumerRoots — рабочие папки агентов разработки: по ним житель
+// ConsumerRoots — рабочие папки агентов разработки: по ним агент
 // машины ищет файл, на который показывает координата. Сама Сёма файлов
 // репозитория не видит — она в контейнере.
 func (s *Store) ConsumerRoots(limit int) []string {

@@ -143,8 +143,8 @@ func (s *Server) agentOverview(add func(Component), a *store.Agent, links map[st
 		connection = "на связи " + since
 	}
 	rows := []Component{
-		{Type: "row", Layout: "wide", ID: "agent-role", Subtitle: "Тип подключения",
-			Caption: "«" + agentRoleLabel(role) + "» · доступные возможности: " + allowedForRole(role) + ". Чтобы сменить тип подключения, создайте новое приглашение."},
+		{Type: "row", Layout: "wide", ID: "agent-role", Subtitle: "Роль Сёма Агента",
+			Caption: "«" + agentRoleLabel(role) + "» · доступные возможности: " + allowedForRole(role) + ". Чтобы сменить роль, создайте новое приглашение."},
 	}
 	if role == engine.RoleGateway {
 		// у шлюза направление соединения обратное, и это первое, что человек
@@ -186,7 +186,7 @@ func (s *Server) agentOverview(add func(Component), a *store.Agent, links map[st
 	}
 	rows = append(rows, Component{Type: "row", Layout: "wide", ID: "agent-seen", Subtitle: "Последняя связь", Caption: last + " · сейчас " + connection})
 	if a.Note != "" {
-		rows = append(rows, Component{Type: "row", Layout: "wide", ID: "agent-note", Subtitle: "Заметка", Caption: a.Note})
+		rows = append(rows, Component{Type: "row", Layout: "wide", ID: "agent-note", Subtitle: "Заметка", Caption: store.AgentRoleText(a.Note)})
 	}
 	// Польза в цифрах, а не на веру: сколько строк агент не дал прочитать и
 	// чем он умеет отвечать, когда языкового сервера нет
@@ -293,7 +293,7 @@ func (s *Server) agentCapabilities(add func(Component), a *store.Agent) {
 
 	role := engine.AgentRole(a)
 	var notes []Component
-	notes = append(notes, Component{Type: "row", Layout: "wide", ID: "agent-role-allows", Subtitle: "Возможности типа подключения",
+	notes = append(notes, Component{Type: "row", Layout: "wide", ID: "agent-role-allows", Subtitle: "Возможности роли",
 		Caption: "«" + agentRoleLabel(role) + "» · " + allowedForRole(role)})
 	if a.State != store.AgentOK {
 		notes = append(notes, Component{Type: "row", Layout: "wide", ID: "agent-caps-idle", Level: LevelWarn, Dot: levelDot(LevelWarn),

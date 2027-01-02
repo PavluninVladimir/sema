@@ -1,8 +1,8 @@
 package api
 
-// Временная дверь для браузера (Sema Desk).
+// Временная дверь для браузера (Сёма на Mac).
 //
-// Sema Desk говорит со своим Сёмой по пропуску — через файл-сокет или порт
+// Сёма на Mac говорит со своим Сёмой по пропуску — через файл-сокет или порт
 // на петле. Браузер этого пропуска не знает, а некоторым ссылкам Сёмы он
 // нужен: «Подключить Google» (страница согласия и возврат с неё), вложения
 // черновиков, записи разговоров, возврат с входа на сервер MCP. Поэтому по
@@ -240,7 +240,7 @@ func (s *Server) doorHandler() http.Handler {
 		p := r.URL.Path
 		switch {
 		case strings.HasPrefix(urlpath.Clean(p)+"/", "/api/desk/transfer/"):
-			http.Error(w, "Перенос доступен только в приложении Desk", http.StatusForbidden)
+			http.Error(w, "Перенос доступен только в приложении на Mac", http.StatusForbidden)
 			return
 		case strings.HasPrefix(p, doorEnter):
 			s.doorEnter(w, r, strings.TrimPrefix(p, doorEnter))
@@ -265,7 +265,7 @@ func (s *Server) doorHandler() http.Handler {
 		in := r.Clone(r.Context())
 		in.Header.Del("Cookie")
 		if inner == nil || !auth.AsDesk(in) {
-			http.Error(w, "Sema Desk не запущен — временная дверь закрыта", http.StatusForbidden)
+			http.Error(w, "Сёма на Mac не запущен — временная дверь закрыта", http.StatusForbidden)
 			return
 		}
 		inner.ServeHTTP(w, in)
@@ -327,7 +327,7 @@ func doorDone(w http.ResponseWriter) {
 // Просит только само приложение: у браузера и токенов своя дорога.
 func (s *Server) handleDeskDoor(w http.ResponseWriter, r *http.Request) {
 	if s.auth.Identify(r).Kind != "desk" {
-		http.Error(w, "временную дверь для браузера открывает только Sema Desk", http.StatusForbidden)
+		http.Error(w, "временную дверь для браузера открывает только Сёма на Mac", http.StatusForbidden)
 		return
 	}
 	var body struct {

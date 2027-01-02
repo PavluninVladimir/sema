@@ -7,11 +7,16 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // PersonalTask принадлежит владельцу этой базы. Движок расписаний читает
 // только tasks и не получает текст личных дел в качестве инструкций.
 type PersonalTask struct {
+	Cancelled                           bool            `json:"-"`
+	NewSignal                           *PersonalSignal `json:"-"`
 	Reminder, Zone                      string
 	ID, Title, Due, Project             string
 	Parent, Details, Assignee, Comments string
@@ -26,7 +31,7 @@ type PersonalTask struct {
 var ErrPersonalTaskChanged = errors.New("Дело уже изменено или удалено. Откройте список заново.")
 
 func (s *Store) PersonalTasks(done bool) ([]PersonalTask, error) {
-	rows, err := s.db.Query(`SELECT id,title,due,done,version,project,started,parent,details,assignee,priority,checklist,comments,number,created,reminder,zone FROM personal_tasks JOIN work_numbers ON task=id
+	rows, err := s.db.Query(`SELECT id,title,due,done,version,project,started,parent,details,assignee,priority,checklist,comments,number,created,reminder,zone,cancelled FROM personal_tasks JOIN work_numbers ON task=id
  WHERE done=? ORDER BY due='',due, number DESC`, done)
 	if err != nil {
 		return nil, err
@@ -36,7 +41,7 @@ func (s *Store) PersonalTasks(done bool) ([]PersonalTask, error) {
 	for rows.Next() {
 		var t PersonalTask
 		var checks string
-		if err := rows.Scan(&t.ID, &t.Title, &t.Due, &t.Done, &t.Version, &t.Project, &t.Started, &t.Parent, &t.Details, &t.Assignee, &t.Priority, &checks, &t.Comments, &t.Number, &t.Created, &t.Reminder, &t.Zone); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &t.Due, &t.Done, &t.Version, &t.Project, &t.Started, &t.Parent, &t.Details, &t.Assignee, &t.Priority, &checks, &t.Comments, &t.Number, &t.Created, &t.Reminder, &t.Zone, &t.Cancelled); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(checks), &t.Checks); err != nil {
@@ -50,7 +55,7 @@ func (s *Store) PersonalTasks(done bool) ([]PersonalTask, error) {
 func (s *Store) PersonalTask(id string) (PersonalTask, error) {
 	var t PersonalTask
 	var checks string
-	err := s.db.QueryRow("SELECT id,title,due,done,version,project,started,parent,details,assignee,priority,checklist,comments,number,created,reminder,zone FROM personal_tasks JOIN work_numbers ON task=id WHERE id=?", id).Scan(&t.ID, &t.Title, &t.Due, &t.Done, &t.Version, &t.Project, &t.Started, &t.Parent, &t.Details, &t.Assignee, &t.Priority, &checks, &t.Comments, &t.Number, &t.Created, &t.Reminder, &t.Zone)
+	err := s.db.QueryRow("SELECT id,title,due,done,version,project,started,parent,details,assignee,priority,checklist,comments,number,created,reminder,zone,cancelled FROM personal_tasks JOIN work_numbers ON task=id WHERE id=?", id).Scan(&t.ID, &t.Title, &t.Due, &t.Done, &t.Version, &t.Project, &t.Started, &t.Parent, &t.Details, &t.Assignee, &t.Priority, &checks, &t.Comments, &t.Number, &t.Created, &t.Reminder, &t.Zone, &t.Cancelled)
 	if err == nil {
 		err = json.Unmarshal([]byte(checks), &t.Checks)
 	}
@@ -69,15 +74,33 @@ type CheckItem struct {
 }
 
 func (s *Store) SaveTaskLinked(t PersonalTask, page string) error {
-	return s.workTx(func(tx *sql.Tx) error {
+	save := func(tx *sql.Tx) error {
 		if e := writeTask(tx, t); e != nil {
 			return e
+		}
+		if err := addSignal(tx, t); err != nil {
+			return err
 		}
 		if page != "" {
 			return linkWork(tx, t.ID, page, true)
 		}
 		return nil
-	})
+	}
+	err := s.workTx(save)
+	// В WAL параллельная доставка может сменить снимок БД между чтением
+	// и записью. После отката повторяем сохранение целиком со свежим снимком.
+	for attempt := 1; err != nil && attempt <= 3; attempt++ {
+		var busy *sqlite.Error
+		if !errors.As(err, &busy) || busy.Code()&0xff != sqlite3.SQLITE_BUSY {
+			break
+		}
+		time.Sleep(time.Duration(attempt) * 5 * time.Millisecond)
+		err = s.workTx(save)
+	}
+	if err == nil {
+		s.signalChanged()
+	}
+	return err
 }
 
 func writeTask(tx *sql.Tx, t PersonalTask) error {
@@ -104,11 +127,11 @@ func writeTask(tx *sql.Tx, t PersonalTask) error {
 		if strings.TrimSpace(item.Text) == "" {
 			return errors.New("Введите текст пункта.")
 		}
-		if t.Done && !item.Done {
+		if t.Done && !t.Cancelled && !item.Done {
 			return errors.New("Остался пункт «" + item.Text + "».")
 		}
 	}
-	if t.Done {
+	if t.Done && !t.Cancelled {
 		var title string
 		e := tx.QueryRow("SELECT title FROM personal_tasks WHERE parent=? AND done=0 LIMIT 1", t.ID).Scan(&title)
 		if e == nil {
@@ -136,7 +159,7 @@ func writeTask(tx *sql.Tx, t PersonalTask) error {
 		}
 		return ErrPersonalTaskChanged
 	}
-	r, e := tx.Exec("UPDATE personal_tasks SET title=?,due=?,project=?,started=?,done=?,parent=?,details=?,assignee=?,priority=?,checklist=?,comments=?,reminder=?,zone=?,version=version+1 WHERE id=? AND version=? AND parent=?", append(args, t.Version, t.Parent)...)
+	r, e := tx.Exec("UPDATE personal_tasks SET title=?,due=?,project=?,started=?,done=?,parent=?,details=?,assignee=?,priority=?,checklist=?,comments=?,reminder=?,zone=?,version=version+1,cancelled=CASE WHEN ?5 THEN cancelled ELSE 0 END WHERE id=? AND version=? AND parent=?", append(args, t.Version, t.Parent)...)
 	if e != nil {
 		return e
 	}
@@ -231,6 +254,8 @@ func personalTaskResult(n int64, err error) error {
 }
 
 type PersonalProject struct {
+	CustomFields                                                         string // JSON array. Empty input to SaveProject preserves existing fields.
+	MeetingColor                                                         string
 	ID, Name, Code, Goal, Details, Owner, Lead, Members, Deadline, Phase string
 	Version                                                              int64
 }
@@ -255,7 +280,7 @@ func (s *Store) CreatePersonalProject(id, name string) error {
 }
 
 func (s *Store) PersonalProjects() ([]PersonalProject, error) {
-	rows, err := s.db.Query("SELECT id,name,code,goal,details,owner,lead,members,deadline,phase,version FROM personal_projects ORDER BY name")
+	rows, err := s.db.Query("SELECT id,name,code,goal,details,owner,lead,members,deadline,phase,version,meeting_color,custom_fields FROM personal_projects ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +288,7 @@ func (s *Store) PersonalProjects() ([]PersonalProject, error) {
 	var list []PersonalProject
 	for rows.Next() {
 		var p PersonalProject
-		if err := rows.Scan(&p.ID, &p.Name, &p.Code, &p.Goal, &p.Details, &p.Owner, &p.Lead, &p.Members, &p.Deadline, &p.Phase, &p.Version); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Code, &p.Goal, &p.Details, &p.Owner, &p.Lead, &p.Members, &p.Deadline, &p.Phase, &p.Version, &p.MeetingColor, &p.CustomFields); err != nil {
 			return nil, err
 		}
 		list = append(list, p)

@@ -106,6 +106,11 @@ func (s *Server) buildFederation(doc *Document, tab string) error {
 		}
 	}
 	group := fedPick("group", "Группа", groups...)
+	if doc.deskLive {
+		for _, g := range v.Groups {
+			group.OptionLabels = append(group.OptionLabels, g.Title)
+		}
+	}
 	peer := fedPick("peer", "Сёма", peers...)
 	agent := fedPick("agent", "Агент", agents...)
 	switch i {
@@ -116,6 +121,35 @@ func (s *Server) buildFederation(doc *Document, tab string) error {
 			row(fedTitles[tab], "", fedGo(tab))
 		}
 	case 2:
+		if doc.deskLive {
+			doc.Heading = "Подключённые устройства"
+			doc.ToolbarActions = []Action{{Action: "$goto", Target: spaceSettingsPrefix + "devices", Label: "К устройствам"}}
+			doc.Subheading = "Сверьте отпечаток второй Сёмы с тем, что показано на её экране. Подтвердите связь с обеих сторон."
+			row("Отпечаток этого Mac", me.Fingerprint(), Action{Action: "$copy", Target: me.Fingerprint(), Label: "Скопировать"})
+			count := 0
+			for _, p := range v.Peers {
+				if p.Revoked {
+					continue
+				}
+				count++
+				name := fmt.Sprintf("Устройство %d", count)
+				if p.Active() {
+					row(name+" · подключено", p.Fingerprint(), Action{Action: "$goto", Target: spaceSettingsPrefix + "modes", Label: "Выбрать режим"})
+				} else if p.Local {
+					row(name+" · ожидает подтверждения на втором устройстве", p.Fingerprint(), fedGo(2))
+				} else {
+					a := fedAction("confirm", p.ID+"/"+p.Fingerprint(), "Отпечаток совпадает")
+					a.Confirm = "Проверили отпечаток на втором устройстве и разрешаете подключение?"
+					a.ConfirmOK = "Подтвердить связь"
+					row(name+" · сверьте отпечаток", p.Fingerprint(), a)
+				}
+			}
+			if count == 0 {
+				row("Пока нет подключённых устройств", "Выберите устройство через агент или используйте код.", Action{Action: "$goto", Target: spaceSettingsPrefix + "devices", Label: "Подключить"})
+			}
+			row("Управление доступом", "Группы и отключение устройств.", fedGo(4), fedGo(12))
+			break
+		}
 		for _, p := range v.Peers {
 			state := "ожидает сверки"
 			if p.Revoked {
@@ -141,6 +175,11 @@ func (s *Server) buildFederation(doc *Document, tab string) error {
 			row("Нет связанных узлов", "Сначала создайте группу и обменяйтесь кодом.", fedGo(4), fedGo(3))
 		}
 	case 3:
+		if doc.deskLive {
+			doc.Heading = "Подключение по коду"
+			doc.ToolbarActions = []Action{{Action: "$goto", Target: spaceSettingsPrefix + "devices", Label: "К устройствам"}}
+			doc.Subheading = "Создайте приглашение здесь или введите код, который уже получили на втором устройстве."
+		}
 		if ticket != "" {
 			s.mu.Lock()
 			fresh := s.fedInvite
@@ -161,17 +200,35 @@ func (s *Server) buildFederation(doc *Document, tab string) error {
 			row("Создайте группу для приглашения", "", fedGo(4))
 		}
 		for _, c := range v.Codes {
-			row(c.Agent+" · "+c.Group, "До "+fedTime(c.Expires), fedDanger("withdraw", c.ID, "Отозвать код"))
+			label := c.Group
+			if doc.deskLive {
+				for _, g := range v.Groups {
+					if g.ID == c.Group {
+						label = g.Title
+					}
+				}
+			}
+			row(c.Agent+" · "+label, "До "+fedTime(c.Expires), fedDanger("withdraw", c.ID, "Отозвать код"))
 		}
-		form("invite", "Пригласить", "Создать код", agent, group)
-		form("join", "Принять приглашение", "Проверить ключ", agent, Field{Type: "secure", Name: "code", Label: "Одноразовый код"})
+		if !doc.deskLive || len(agents) > 0 && len(groups) > 0 {
+			form("invite", "Пригласить другое устройство", "Создать код", agent, group)
+		}
+		if !doc.deskLive || len(agents) > 0 {
+			form("join", "У меня есть код", "Проверить код", agent, Field{Type: "secure", Name: "code", Label: "Одноразовый код"})
+		}
 		row("Сверка обоих отпечатков", "Откройте карточки узлов. Доступ появится после отдельной выдачи прав.", fedGo(2))
 	case 4:
 		form("newgroup", "Новая группа", "Создать", fedText("title", "Название", ""))
 		for _, g := range v.Groups {
-			row(g.Title, g.ID, Action{Action: "$copy", Target: g.ID, Label: "Скопировать"})
+			if doc.deskLive {
+				row(g.Title, "", fedGo(3))
+			} else {
+				row(g.Title, g.ID, Action{Action: "$copy", Target: g.ID, Label: "Скопировать"})
+			}
 		}
-		form("member", "Участие без выдачи новых прав", "Сохранить", group, peer, fedPick("role", "Роль", "Участник", "Чтение", "Приостановлен"))
+		if !doc.deskLive || len(groups) > 0 && len(peers) > 0 {
+			form("member", "Участие без выдачи новых прав", "Сохранить", group, peer, fedPick("role", "Роль", "Участник", "Чтение", "Приостановлен"))
+		}
 		for _, m := range v.Members {
 			row(m.Peer, m.Group+" · "+fedStatus(m.Role))
 		}

@@ -28,6 +28,9 @@ import (
 )
 
 type Server struct {
+	programs          programState
+	quickTasks        quickTaskCache
+	projectResults    projectResultCache
 	fedInvite         *freshFederation
 	door              door             // временная дверь для браузера (door.go)
 	chatReadNow       func() time.Time // nil — системные часы
@@ -35,6 +38,7 @@ type Server struct {
 	screenNow         func() time.Time // nil — системные часы; см. Server.now
 	deskData          deskSources
 	calendarMu        sync.Mutex
+	sourceRouteMu     sync.Mutex
 	agendaGoogleSync  sync.Map // календарь → время последней успешной проверки в этом процессе
 	calendarPending   *calendarOAuthLink
 	calendarProviders map[string]calendar.Provider
@@ -138,11 +142,16 @@ func (s *Server) Handler() http.Handler {
 	s.registerTransfer(mux)
 	mux.HandleFunc("GET /api/pwa/calendar", s.handlePWACalendar)
 	mux.HandleFunc("POST /api/pwa/calendar", s.handlePWACalendar)
+	mux.HandleFunc("POST /api/tasks/quick", s.handleQuickTask)
+	mux.HandleFunc("POST "+openSpecTaskPath, s.handleOpenSpecTask)
+	mux.HandleFunc("POST /api/pwa/wiki/property-type", s.handleWikiPropertyBatch)
 	mux.HandleFunc("POST /api/pwa/sender", s.handlePWASender)
 	mux.HandleFunc("GET /api/pwa/calendar/file/{id}/{file}", s.handlePWACalendarFile)
 	mux.HandleFunc("GET /api/pwa/agenda", s.handlePWAAgenda)
 	mux.HandleFunc("PUT /api/pwa/agenda", s.handlePWAAgenda)
 	mux.HandleFunc("GET /api/ui", s.timedAPI("/api/ui", s.handleUI))
+	mux.HandleFunc("POST /api/desk/vault/field", s.handleVaultField)
+	mux.HandleFunc("POST "+fullProfileCodePath, s.handleFullProfileCode)
 	mux.HandleFunc("GET /api/desk/agenda", s.timedAPI("/api/desk/agenda", s.handleDeskAgenda))
 	mux.HandleFunc("PUT /api/desk/agenda", s.timedAPI("/api/desk/agenda", s.handleDeskAgenda))
 	mux.HandleFunc("POST /api/desk/assist", s.timedAPI("/api/desk/assist", s.handleDeskAssist))
@@ -202,7 +211,12 @@ func (s *Server) Handler() http.Handler {
 		http.Error(w, "нет такой ручки: "+r.URL.Path, http.StatusNotFound)
 	})
 	mux.Handle("/", web.Handler())
-	return s.protect(mux)
+	protected := s.protect(mux)
+	s.eng.SetDeskNotifyCount(s.profileDeskNotifyCount)
+	s.eng.SetProfileHTTP(func(ctx context.Context, peer string, raw []byte) ([]byte, error) {
+		return s.serveProfileHTTP(ctx, peer, raw, protected)
+	})
+	return s.protect(s.routeProfileHTTP(mux))
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -213,7 +227,22 @@ func writeJSON(w http.ResponseWriter, v any) {
 func deskLayout(o *screenOptions) { o.desk = true }
 
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
-	if isPersonalScreen(r.URL.Query().Get("screen")) {
+	s.handleProfileUI(w, r, false)
+}
+
+func (s *Server) handleProfileUI(w http.ResponseWriter, r *http.Request, profileDenied bool) {
+	screen := r.URL.Query().Get("screen")
+	localCodeMemory := screen == localCodeMemoryScreen
+	selectedPeer := s.eng.SelectedProfilePeer()
+	offlineCodeMemory := s.auth.Identify(r).Kind == "desk" && screen == "memory" &&
+		selectedPeer != "" && s.eng.RemoteProfilePeer() == ""
+	if !profileDenied && offlineCodeMemory {
+		profileDenied = s.eng.ProfileAccessDenied(r.Context(), selectedPeer)
+	}
+	if localCodeMemory || offlineCodeMemory || profileDenied || strings.HasPrefix(screen, memoryHistoryPrefix) || screen == memoryHistorySessions {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	if isPersonalScreen(r.URL.Query().Get("screen")) || isModelControlRolesScreen(r.URL.Query().Get("screen")) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	if !s.allowScreen(w, r, r.URL.Query().Get("screen")) {
@@ -223,11 +252,26 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	search := strings.TrimSpace(r.URL.Query().Get("search"))
 	doc := outdatedClient(r)
+	var etagScope string
 	if doc == nil {
 		var err error
 		// снимочная сборка — тем же путём и тем же параметром, что у /ui
 		снимок := r.URL.Query().Get("snapshot") == "1"
 		opts := s.viewerOpts(r)
+		if peer := auth.ProfilePeer(r); peer != "" && r.URL.Query().Get("screen") == "memory" {
+			w.Header().Set("Cache-Control", "no-store")
+			profileMemory, scope := s.profileMemoryOptions(r, peer, search)
+			etagScope = scope
+			opts = append(opts, profileMemory)
+		} else if profileDenied {
+			opts = append(opts, profileMemoryView(store.ProfileCodeMemory{}, engine.ErrProfileDenied, false))
+		} else if localCodeMemory || offlineCodeMemory {
+			opts = append(opts, s.localCodeMemoryOptions(r, search))
+		}
+		if r.Header.Get("X-Sema-Prefetch") == "1" && (isModelControlRolesScreen(screen) || screen == memoryHistorySessions || strings.HasPrefix(screen, memoryHistoryPrefix)) {
+			noPrefetch(w)
+			return
+		}
 		if !снимок && r.Header.Get("X-Sema-Layout") == "desk" && s.mayAdmin(r) {
 			opts = append(opts, deskLayout)
 		} else if r.URL.Query().Get("screen") == "settings" && !снимок {
@@ -241,6 +285,14 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 	}
 	// признак ставит обработчик, не сборка экрана: сессия — свойство
 	// запроса, а не построенного документа (offline-snapshot, группа 3.3)
+	if offlineCodeMemory && !profileDenied && doc.ActivePanel == "memory" {
+		doc.Subheading = "Нет связи с сервером · локальная копия на этом Mac"
+		doc.ToolbarActions = nil
+	}
+	if screen == settingsRoot && selectedPeer != "" && s.auth.Identify(r).Kind == "desk" && auth.ProfilePeer(r) == "" {
+		s.remoteSettings(r.Context(), doc, selectedPeer)
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	doc.OwnDevice = s.ownDevice(r)
 	stampDictionary(w, doc)
 	// ETag: если экран не изменился, клиент получает 304 и ничего не перерисовывает
@@ -249,7 +301,10 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	etag := fmt.Sprintf(`W/"%x"`, sha256.Sum256(body))
+	digest := sha256.New()
+	_, _ = digest.Write([]byte(etagScope))
+	_, _ = digest.Write(body)
+	etag := fmt.Sprintf(`W/"%x"`, digest.Sum(nil))
 	w.Header().Set("ETag", etag)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
@@ -272,7 +327,8 @@ type actionRequest struct {
 	// присланным клиентом адресом возврата OAuth воспользоваться нельзя.
 	origin    string // адрес Сёмы, с которого нажали: схема и хост
 	owner     bool
-	desk      bool   // нажали в Sema Desk: браузер вернётся во временную дверь
+	history   bool
+	desk      bool   // нажали в Сёма на Mac: браузер вернётся во временную дверь
 	pwa       bool   // проставляется на сервере для действий из форм владельца
 	who       string // кто нажал (Identity.Who)
 	ctx       context.Context
@@ -335,12 +391,16 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	if err != nil && draftReply(w, err) {
 		return
 	}
-	if errors.Is(err, store.ErrExecutorRevision) || errors.Is(err, store.ErrPersonalTaskChanged) || errors.Is(err, store.ErrWikiConflict) {
+	if errors.Is(err, store.ErrExecutorRevision) || errors.Is(err, store.ErrPersonalTaskChanged) || errors.Is(err, store.ErrWikiConflict) || errors.Is(err, store.ErrPersonalItemConflict) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	if err != nil {
-		log.Printf("action %s(%s): %v", req.Action, req.Target, err)
+		if strings.HasPrefix(req.Action, "knowledge_project_secret_") {
+			log.Printf("action %s: %v", req.Action, err)
+		} else {
+			log.Printf("action %s(%s): %v", req.Action, req.Target, err)
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -356,15 +416,15 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// после действия сразу возвращаем обновлённый экран
-	if isPersonalScreen(redirect) {
+	if isPersonalScreen(redirect) || isModelControlRolesScreen(redirect) || isMemoryHistoryAction(req.Action) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	if !s.allowScreen(w, r, redirect) {
 		return
 	}
-	var opts []screenOpt
+	opts := s.viewerOpts(r)
 	if desk {
-		opts = append(s.viewerOpts(r), deskLayout)
+		opts = append(opts, deskLayout)
 	}
 	doc, err := s.buildScreenForPhone(redirect, req.Filter, "", req.Limit, false, false, opts...)
 	if err != nil {
@@ -399,6 +459,7 @@ func (s *Server) executeSigned(r *http.Request, req actionRequest) (string, erro
 	req.origin, req.who = s.requestOrigin(r), identity.Who
 	req.desk = identity.Kind == "desk"
 	req.owner = req.desk || identity.Kind == "session" || identity.Kind == "local"
+	req.history = req.owner && auth.ProfilePeer(r) == "" && st.ProfileMode() == store.ProfileNormal
 	req.ctx = r.Context()
 	redirect, err := s.execute(req)
 	// счётчики меню устарели: действие могло поменять ящики, полосу
@@ -423,7 +484,7 @@ func whoActs(id auth.Identity) string {
 	case "local":
 		return "вы · с этой машины"
 	case "desk":
-		return "вы · Sema Desk"
+		return "вы · Сёма на Mac"
 	case "token":
 		if id.Token != nil {
 			return "токен «" + id.Token.Name + "»"
@@ -444,9 +505,9 @@ func editOrigin(req actionRequest) string {
 
 func (s *Server) execute(req actionRequest) (string, error) {
 	for _, group := range []func(actionRequest) (string, error){
-		s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
-		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.secretsActions, s.memoryActions, s.serversActions,
-		s.developmentAction, s.deskSaveHours, s.deskRefresh, s.calendarActions, s.knowledgeAction, s.personalActions, s.saveWiki,
+		s.sourceRouteActions, s.clientMailActions, s.mailActions, s.chatsActions, s.scriptsActions, s.phoneActions,
+		s.tasksActions, s.modelsActions, s.pricesActions, s.toolsActions, s.vaultAction, s.secretsActions, s.memoryHistoryActions, s.memoryActions, s.serversActions,
+		s.developmentAction, s.deskSaveHours, s.deskRefresh, s.calendarActions, s.knowledgeAction, s.personalActions, s.saveWiki, s.deleteWiki,
 		s.digestGroupAction, s.filesActions, s.settingsChangesActions, s.healthActions, s.accessActions, s.skillsActions, s.notifyActions, s.queueActions, s.sentActions, s.workActions, s.searchActions, s.learningActions, s.integrationsActions, s.sshRuleActions, s.entityActions, s.telegramActions, s.maxActions, s.wechatActions, s.messengerBotActions, s.agentsActions, s.translateActions, s.vendorsActions, s.assignActionsGroup, s.sharesActions,
 	} {
 		redirect, err := group(req)
@@ -649,15 +710,19 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		allChats = withoutWeChat(allChats)
 	}
 	doc := &Document{
-		Title:      "Сёма",
-		Components: []Component{}, // пустой список, а не null
-		Active:     screen,
-		Footer:     footer,
-		guest:      viewer.guest,
-		offline:    viewer.prefetch,
-		desk:       viewer.desk,
-		deskLive:   viewer.desk && !viewer.guest && !viewer.prefetch && !snapshot,
-		pwaLive:    viewer.pwa,
+		Title:            "Сёма",
+		Components:       []Component{}, // пустой список, а не null
+		Active:           screen,
+		Footer:           footer,
+		guest:            viewer.guest,
+		offline:          viewer.prefetch,
+		desk:             viewer.desk,
+		delegated:        viewer.delegated,
+		deskLive:         viewer.desk && !viewer.guest && !viewer.prefetch && !snapshot,
+		modelControlLive: !viewer.guest && !viewer.prefetch && !snapshot && !viewer.modelControlBlock,
+		modelControlDesk: viewer.modelControlDesk,
+		programWho:       viewer.programWho,
+		pwaLive:          viewer.pwa,
 		Screens: []Screen{
 			// три группы по вопросу «зачем я сюда захожу»: что ждёт
 			// сегодня, что Сёма делает сам, и настройки за чертой.
@@ -733,6 +798,14 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 	if viewer.desk || viewer.pwa {
 		doc.Screens = deskMenu(doc.Screens)
+		if doc.deskLive {
+			for i, sc := range doc.Screens {
+				if sc.ID == "modules" {
+					doc.Screens = slices.Insert(doc.Screens, i, Screen{ID: "vault", Title: "Хранилище", Icon: "lock", Words: "пароли ключи секреты токены SSH карты заметки"})
+					break
+				}
+			}
+		}
 		if viewer.pwa {
 			doc.Screens = append(doc.Screens, Screen{ID: "agenda", Title: "Все пространства", Icon: "square.grid.2x2", Words: "общий календарь задачи повестка"})
 		}
@@ -741,11 +814,39 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		}
 	}
 	// нижняя полоса телефона и чей это Сёма — в шапку меню
-	doc.PhoneTabs = barTabs(doc.Screens, md.phoneTabs, screen)
+	phoneTabs := md.phoneTabs
+	if phone && viewer.pwa {
+		phoneTabs = make([]string, 0, len(md.phoneTabs))
+		for _, name := range md.phoneTabs {
+			if name == "tasks" || name == personalScreen {
+				name = wikiScreen
+			}
+			if name != wikiScreen || !slices.Contains(phoneTabs, wikiScreen) {
+				phoneTabs = append(phoneTabs, name)
+			}
+		}
+		if i := slices.IndexFunc(doc.Screens, func(item Screen) bool { return item.ID == wikiScreen }); i >= 0 {
+			doc.Screens[i].Icon = "desk-book-open"
+			if !slices.ContainsFunc(doc.Screens, func(item Screen) bool { return item.ID == personalScreen }) {
+				doc.Screens = slices.Insert(doc.Screens, i+1, Screen{
+					ID: personalScreen, Title: "Личные задачи", Icon: "checklist", Words: "личные задачи проекты сроки",
+				})
+			}
+		}
+	}
+	if viewer.desk && (viewer.delegated || viewer.profileMenu) {
+		doc.Screens = profileMenu(doc.Screens)
+	}
+	doc.PhoneTabs = barTabs(doc.Screens, phoneTabs, screen)
 	doc.Owner = md.owner
 	// число ждущих уведомлений для значка приложения: то же, что на пункте меню
 	doc.Wait = notifyCnt
 	doc.DeskAlert = alertID
+	if doc.deskLive {
+		if list, err := s.eng.Store().DeskSignals(); err == nil {
+			doc.DeskSignals = &list
+		}
+	}
 
 	// «Почта» — один раздел с вкладками «Письма» и «Отправители»
 	mailTabs := []Filter{{ID: "inbox", Title: "Письма"}, {ID: "senders", Title: "Отправители"}}
@@ -765,9 +866,10 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	}
 	var err error
 	chatBack, chatNeedsModel := "ask", false
-	independent := screenName == "agenda" || isPersonalScreen(screenName) || (viewer.desk || viewer.pwa) && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
-		deskMemoryScreen(screenName) || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
-	if mail, model := s.eng.Configured(); (!mail || !model) && !isCalendarScreen(screenName) && !independent {
+	independent := baseScreen(screenName) == "vault" || screenName == "agenda" || isPersonalScreen(screenName) || (viewer.desk || viewer.pwa) && (screenName == "health" || screenName == queueScreen || screenName == "tasks" ||
+		deskMemoryScreen(screenName) || screenName == "files" || chatScreen || screenName == "inbox" || strings.HasPrefix(screenName, deskLetters) || screenName == notifyScreen || strings.HasPrefix(screenName, notifyScreen+"@"))
+	mail, model := s.eng.Configured()
+	if !viewer.delegated && (!mail || !model) && !isCalendarScreen(screenName) && !independent {
 		local := false
 		if chatScreen && screenName != "ask" && !viewer.guest && !snapshot && !viewer.prefetch && chatsErr == nil {
 			chats := localSetupChats(allChats)
@@ -791,6 +893,16 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		}
 	}
 	switch {
+	case baseScreen(screenName) == "vault":
+		if !doc.deskLive {
+			return nil, fmt.Errorf("Хранилище доступно в приложении Сёма")
+		}
+		doc.Active = "vault"
+		err = s.buildVault(doc, screenName)
+	case doc.deskLive && baseScreen(screenName) == secretsScreen:
+		doc.Active = "vault"
+		err = s.buildSecrets(doc, screenName, filter, limit)
+		doc.Components = append([]Component{{Type: "crumb", Actions: []Action{calendarLink("vault", "‹ Хранилище")}}}, doc.Components...)
 	case screenName == "agenda":
 		if !doc.pwaLive && !doc.deskLive {
 			return nil, fmt.Errorf("Общая повестка доступна только владельцу онлайн")
@@ -871,7 +983,23 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		err = s.buildModuleCode(doc, strings.TrimPrefix(screenName, "modules@"))
 	case deskMemoryScreen(screenName):
 		doc.Active = "memory"
-		err = s.buildMemoryScreen(doc, screenName, filter, limit)
+		if viewer.profileMemory != nil {
+			viewer.profileMemory(doc)
+		} else if strings.HasPrefix(screenName, memoryHistoryPrefix) {
+			err = s.buildMemoryHistory(context.Background(), doc, viewer.history && !viewer.guest && !viewer.prefetch && !snapshot, screenName, search)
+		} else {
+			err = s.buildMemoryScreen(doc, screenName, filter, limit)
+			if err == nil && screenName == memoryHistorySessions && viewer.history && !viewer.guest && !viewer.prefetch && !snapshot {
+				err = s.memoryHistoryRows(context.Background(), doc, limit, 0)
+			}
+			if err == nil && strings.HasPrefix(screenName, "memory:rec:") && viewer.history && !viewer.guest && !viewer.prefetch && !snapshot {
+				if id, e := strconv.ParseInt(strings.TrimPrefix(screenName, "memory:rec:"), 10, 64); e == nil {
+					if source, e := st.MemoryHistoryPublishedSource(context.Background(), id); e == nil {
+						doc.ToolbarActions = append(doc.ToolbarActions, Action{Action: "$goto", Target: memoryHistoryPrefix + source, Label: "Источник в истории"})
+					}
+				}
+			}
+		}
 		if err == nil && (doc.deskLive || doc.pwaLive) {
 			projects, e := st.PersonalProjects()
 			if e != nil {
@@ -950,6 +1078,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		if canon := s.canonMailAddr(screenName); canon != screenName {
 			screenName, screen = canon, canon
 		}
+		if viewer.desk {
+			defer spaceAgentNavigation(doc, screenName)
+		}
 		defer s.settingsFrame(doc, screenName, phone)
 		// Поиск один на все настройки и доступен из любого раздела.
 		//
@@ -1024,7 +1155,17 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 		newMail.Style = "primary"
 		doc.ToolbarActions = append([]Action{newMail}, doc.ToolbarActions...)
 	}
-	if chatNeedsModel && err == nil {
+	if (viewer.delegated || viewer.pwa) && chatScreen && !model && err == nil {
+		const hint = "Для ответов Сёмы подключите модель на сервере в разделе «Настройки» → «Поведение» → «Модели и роли» → «Провайдеры»."
+		if doc.Composer == nil {
+			doc.Subheading = hint
+		} else if slices.ContainsFunc(allChats, func(c *store.Chat) bool {
+			return strconv.FormatInt(c.ID, 10) == doc.Composer.Submit.Target && (c.Kind == "" || c.Kind == store.ChatKindAssistant || c.IsThread())
+		}) {
+			doc.Subheading = hint
+			doc.Composer, doc.HeaderSelects = nil, nil
+		}
+	} else if chatNeedsModel && err == nil {
 		doc.Subheading = "Можно просматривать переписку. Для ответов Сёмы подключите модель."
 		if !slices.ContainsFunc(doc.Components, func(c Component) bool { return c.Type != "crumb" }) {
 			doc.Subheading = ""
@@ -1046,11 +1187,9 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// предметной области и не может отличить закрытый ящик от открытого.
 	// Сомнение — не хранимый: если не уверены, ошибка в сторону безопасности.
 	doc.Storable = !viewer.desk && s.canStoreScreen(screen)
-	// Снимок отличается от показанного везде, где экран может нести почту:
-	// сама снимочная сборка — честный отсев, и второй раз объявлять о разнице
-	// незачем, иначе клиент, получив уже честную сборку, снова просил бы её.
-	// Нехранимому экрану второй запрос не нужен вовсе: снимка у него не
-	// будет, а клиент сходил бы за ним впустую.
+	// Отдельный снимок нужен для экранов с почтой и вкладок с переходом
+	// к живому управлению моделями. Отмечаем разницу только в живом
+	// документе, который клиент вправе сохранить после снимочной сборки.
 	//
 	// Закрытых ящиков в условии больше нет, и это не мелочь: клиент просит
 	// снимочную сборку только по этому признаку, а прежнее «есть хоть один
@@ -1060,7 +1199,7 @@ func (s *Server) buildScreenForPhone(screen, filter, search string, limit int, p
 	// вырезается в снимочной сборке всегда (store.Отсев.Секретное), значит и
 	// спрашивать её надо всегда, где экран вообще может нести почту.
 	if !snapshot {
-		doc.SnapshotDiffers = doc.Storable && holdsMail(screen)
+		doc.SnapshotDiffers = doc.Storable && (doc.SnapshotDiffers || holdsMail(screen))
 	}
 
 	if viewer.desk {
@@ -1165,6 +1304,12 @@ func cutUnexcluded(doc *Document) {
 // Не хранимый по умолчанию: хранимо только названное в storableScreens, а у
 // письма своя, точная проверка — по ящику именно этого письма и его классу.
 func (s *Server) canStoreScreen(screen string) bool {
+	if screen == memoryHistorySessions || strings.HasPrefix(screen, memoryHistoryPrefix) {
+		return false
+	}
+	if isModelControlScreen(screen) || screen == programScreen {
+		return false
+	}
 	if section, _, tab := splitEntity(screen); section == mailScreen && tab == "signatures" {
 		return false
 	}
@@ -1246,7 +1391,7 @@ func tidyToolbar(doc *Document) {
 		// дорога назад — не действие: без неё человек не выйдет с экрана
 		// письма и журнала. Переход куда-то ещё («Группы», «Сессии») —
 		// обычное действие и уходит под «…» наравне с прочими
-		case д.Action == "$goto" && strings.HasPrefix(д.Label, "‹"), д.Style == "primary":
+		case д.Action == "$goto" && strings.HasPrefix(д.Label, "‹"), д.Style == "primary", д.Action == "desk_wiki_delete":
 			видимые = append(видимые, д)
 		case !оставлено && д.Style != "destructive":
 			видимые = append(видимые, д)
@@ -1265,8 +1410,8 @@ func tidyToolbar(doc *Document) {
 //
 // Что остаётся видимым: тумблер (это состояние, а не действие), главные
 // действия (`primary` — «Выполнить» и «Отклонить» у команды на
-// подтверждении нужны оба) и первое обычное. Разрушительное не
-// показывается никогда — только в меню.
+// подтверждении нужны оба), первое обычное и отдельная корзина Вики.
+// Остальные разрушительные действия уходят в меню.
 func tidyRows(cs []Component) {
 	for i := range cs {
 		// «Опасное»: кнопка у строки своя и видимая — карточка сама
@@ -1334,7 +1479,7 @@ func tidyRow(c *Component) {
 		// переход кнопкой не рисуется вовсе — по нему кликается строка,
 		// и считать его «тем самым одним действием» неправильно: у
 		// отправителя тогда «Вернуть из спама» уезжало под «…»
-		case a.Label == "toggle" || a.Style == "primary" || a.Action == "$goto" || a.Action == "$file":
+		case a.Label == "toggle" || a.Style == "primary" || a.Action == "$goto" || a.Action == "$file" || a.Action == "desk_wiki_delete":
 			keep = append(keep, a)
 		case a.Style == "destructive":
 			hide = append(hide, a)
@@ -1452,7 +1597,7 @@ var tlsPort atomic.Value
 // старая закладка http://sema.local:8765 открывалась без HTTP/2 и с секундой
 // на разрешение имени. Только переходы на страницу (GET «/» и «/login») и
 // только по имени хоста — сертификат выписан на имя, а не на адрес;
-// /api/* (хуки, житель машины, проверка здоровья), экраны, действия, ссылки
+// /api/* (хуки, агент, проверка здоровья), экраны, действия, ссылки
 // на файлы и запросы через прокси — как были. Выключается настройкой.
 func (s *Server) redirectToTLS(w http.ResponseWriter, r *http.Request) bool {
 	port, _ := tlsPort.Load().(string)

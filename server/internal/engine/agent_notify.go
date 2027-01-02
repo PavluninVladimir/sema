@@ -1,13 +1,13 @@
 package engine
 
-// Уведомления на маке показывает житель машины, а не клиент: приложение
+// Уведомления на маке показывает агент, а не клиент: приложение
 // снято, а провод к агенту шифрован, опознан сертификатом и переживает
 // выкаты. Сёма зовёт способность «уведомления» и считает запись
 // доставленной только после ответа «показал» — иначе «доставлено»
 // означало бы «отправили в пустоту».
 //
 // Кому и когда показывать, решает по-прежнему Сёма: порог, источники и
-// тихие часы канала `mac` считаются здесь, житель машины показывает то,
+// тихие часы канала `mac` считаются здесь, агент показывает то,
 // что дали.
 
 import (
@@ -33,7 +33,7 @@ const (
 	notifyAskTimeout  = 30 * time.Second
 )
 
-// NotifyCard — что уходит жителю машины. Состав тот же, что показывал
+// NotifyCard — что уходит агенту. Состав тот же, что показывал
 // клиент: заголовок, итог, уровень и экран для перехода.
 type NotifyCard struct {
 	ID     int64  `json:"id"`
@@ -67,7 +67,7 @@ func notifyScreen(n *store.Notification) string {
 	return "notifications"
 }
 
-// notifyAgents — жители машин, которым разрешено показывать и которые
+// notifyAgents — агенты, которым разрешено показывать и которые
 // сейчас на связи. Порядок постоянный: на двух машинах человек не должен
 // гадать, где выскочит запись.
 func (e *Engine) notifyAgents() []string {
@@ -93,7 +93,7 @@ func (e *Engine) AgentOnline(name string) bool {
 }
 
 // deliverMac — показать запись на маке. Не показали — не пометили
-// доставленной: пропущенное житель машины доберёт сам при подключении.
+// доставленной: пропущенное агент доберёт сам при подключении.
 func (e *Engine) deliverMac(n *store.Notification) {
 	agents := e.notifyAgents()
 	if len(agents) == 0 {
@@ -168,7 +168,7 @@ func (e *Engine) MacChannelNote() string {
 	return note
 }
 
-// NotifyFeedFor — что житель машины пропустил, пока был без связи. Тот же
+// NotifyFeedFor — что агент пропустил, пока был без связи. Тот же
 // отбор, что у доставки: порог канала, источники, тихие часы.
 func (e *Engine) NotifyFeedFor(after int64, limit int) []NotifyCard {
 	if e.protectedProfile() {
@@ -184,6 +184,9 @@ func (e *Engine) NotifyFeedFor(after int64, limit int) []NotifyCard {
 	list, _ := e.store.NotificationsSince(after, mac.MinLevel, limit)
 	var out []NotifyCard
 	for _, n := range list {
+		if !signalChannel(n, "mac") || e.signalDesktop && strings.HasPrefix(n.Key, "task-signal:") {
+			continue
+		}
 		if mac.Sources != "" && !hasString(strings.Split(strings.ReplaceAll(mac.Sources, " ", ""), ","), NotifySourceGroup(n)) {
 			continue
 		}
@@ -213,7 +216,7 @@ const notifyCountWait = time.Second
 var notifyCountMu sync.Mutex
 var notifyCountPending bool
 
-// PushNotifyCount — сказать жителям машин, сколько записей ждёт человека.
+// PushNotifyCount — сказать агентам, сколько записей ждёт человека.
 // Зовётся, когда счётчик мог измениться; частые правки склеиваются в одну
 // посылку.
 func (e *Engine) PushNotifyCount() {
@@ -238,10 +241,10 @@ func (e *Engine) sendNotifyCount() {
 	if len(agents) == 0 {
 		return
 	}
-	n := e.NotifyCounter()
 	ctx, cancel := context.WithTimeout(context.Background(), notifyAskTimeout)
 	defer cancel()
 	for _, name := range agents {
+		n := e.notifyCountFor(ctx, name)
 		if _, err := e.AskAgent(ctx, name, CanNotify, notifyCountMethod,
 			map[string]any{"ждут": n}); err != nil {
 			log.Printf("уведомления: счётчик не ушёл агенту «%s»: %v", name, err)
@@ -249,8 +252,8 @@ func (e *Engine) sendNotifyCount() {
 	}
 }
 
-// notifyAsk — что Сёма отвечает жителю машины про уведомления.
-func (e *Engine) notifyAsk(ctx context.Context, method string, params json.RawMessage) (any, error) {
+// notifyAsk — что Сёма отвечает агенту про уведомления.
+func (e *Engine) notifyAsk(ctx context.Context, agent, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "лента":
 		var p struct {
@@ -263,17 +266,17 @@ func (e *Engine) notifyAsk(ctx context.Context, method string, params json.RawMe
 		return map[string]any{
 			"записи":    e.NotifyFeedFor(p.After, p.Limit),
 			"последний": e.store.LastNotificationID(),
-			"ждут":      e.NotifyCounter(),
+			"ждут":      e.notifyCountFor(ctx, agent),
 			"адрес":     e.WebAddress(),
 		}, nil
 	case "счётчик":
-		return map[string]any{"ждут": e.NotifyCounter(), "адрес": e.WebAddress()}, nil
+		return map[string]any{"ждут": e.notifyCountFor(ctx, agent), "адрес": e.WebAddress()}, nil
 	}
 	return nil, fmt.Errorf("Сёма не отвечает на «%s.%s»", CanNotify, method)
 }
 
 // WebAddress — адрес, по которому человек открывает Сёму в браузере.
-// Нужен жителю машины: по нажатию он открывает экран записи.
+// Нужен агенту: по нажатию он открывает экран записи.
 func (e *Engine) WebAddress() string {
 	if v := strings.TrimSpace(e.store.SettingText(store.AuthOrigin)); v != "" {
 		return v

@@ -218,7 +218,7 @@ func (s *Server) channelPhrase(c *store.NotifyChannel, subs int, when string, fa
 	var parts []string
 	switch {
 	case c.Kind == "mac":
-		// кто именно показывает, видно здесь же: канал молчит, когда житель
+		// кто именно показывает, видно здесь же: канал молчит, когда агент
 		// машины без связи или способность не разрешена
 		parts = append(parts, s.eng.MacChannelNote())
 	case strings.HasPrefix(c.Kind, "module:"):
@@ -349,7 +349,7 @@ func (s *Server) buildNotifyChannels(doc *Document, add func(Component)) {
 			if c.Sources != "" {
 				desc := strings.Join(withoutServerSource(sourcesChosen(c.Sources)), ", ")
 				if desc == "" {
-					desc = "нет выбранных источников Desk"
+					desc = "нет выбранных источников приложении на Mac"
 				}
 				row.Caption = strings.Replace(row.Caption, sourcesWords(c.Sources), "источники: "+desc, 1)
 			}

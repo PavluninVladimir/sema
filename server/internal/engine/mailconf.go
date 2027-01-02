@@ -6,6 +6,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -133,6 +134,9 @@ func (e *Engine) ConnectMailbox(ctx context.Context, account string) (string, er
 	defer e.mu.Unlock()
 
 	acct, c := e.mailAccount(account)
+	if err := e.RequireMailSource(acct.Name); err != nil {
+		return "", err
+	}
 	if e.isEWS(acct) {
 		// «Проверить подключение» — попытка, которую просит человек: память
 		// об отказе снимается ровно на неё, и отказ запомнится снова
@@ -140,6 +144,9 @@ func (e *Engine) ConnectMailbox(ctx context.Context, account string) (string, er
 		acct, c = e.mailAccount(account)
 	}
 	sess, err := e.dialAccount(acct)
+	if errors.Is(err, ErrSourceAssignedElsewhere) {
+		return "", err
+	}
 	if err != nil {
 		// перечитать: вход мог записать отказ, и прежняя копия его стёрла бы
 		c = e.MailConf(account)

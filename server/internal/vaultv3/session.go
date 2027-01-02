@@ -1,7 +1,6 @@
 package vaultv3
 
 import (
-	"crypto/rand"
 	"sync"
 	"time"
 
@@ -19,6 +18,8 @@ type Session struct {
 	approvals *vaultapproval.Store
 	deadline  time.Time
 	timer     *time.Timer
+	registry  *sessionRegistry
+	opening   opening
 }
 
 // Unlock starts a non-renewable session. The owner must call Lock on system
@@ -27,15 +28,12 @@ func Unlock(space string, anchor Anchor, blob, password []byte, lifetime time.Du
 	if lifetime <= 0 || lifetime > 15*time.Minute {
 		return nil, ErrInvalid
 	}
+	attempt := localSessions.begin()
 	data, err := Open(space, anchor, blob, password)
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{space: space, id: rand.Text(), data: data, approvals: vaultapproval.New(), deadline: time.Now().Add(lifetime)}
-	s.mu.Lock()
-	s.timer = time.AfterFunc(lifetime, s.Lock)
-	s.mu.Unlock()
-	return s, nil
+	return localSessions.attach(&Session{space: space, data: data}, attempt, lifetime)
 }
 
 func (s *Session) Lock() {
@@ -52,8 +50,15 @@ func (s *Session) closeLocked() {
 	clear(s.data)
 	s.data = nil
 	s.id = ""
+	s.registry.mu.Lock()
+	delete(s.registry.sessions, s)
+	s.registry.mu.Unlock()
 }
 func (s *Session) activeLocked(space string) bool {
+	if s.id == "" || space != s.space {
+		s.closeLocked()
+		return false
+	}
 	if s.archive != nil {
 		r, e := s.archive.Head()
 		if e != nil || r != s.receipt {
@@ -61,7 +66,10 @@ func (s *Session) activeLocked(space string) bool {
 			return false
 		}
 	}
-	if s.id == "" || space != s.space || !time.Now().Before(s.deadline) {
+	s.registry.mu.Lock()
+	current := s.registry.generation == s.opening.generation
+	s.registry.mu.Unlock()
+	if !current || !s.validTime(time.Now()) {
 		s.closeLocked()
 		return false
 	}

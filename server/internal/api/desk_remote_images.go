@@ -121,10 +121,7 @@ func (c *deskImageOffers) start(screen, token string) error {
 	}
 	if c.client == nil {
 		c.client = netguard.Client(5 * time.Second)
-		c.client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
-			r.Header.Del("Referer")
-			return netguard.SameOriginRedirect(r, via)
-		}
+		c.client.CheckRedirect = deskPictureRedirect
 	}
 	urls, name, err := row.selectImages(permission, time.Now())
 	if err != nil || len(urls) == 0 {
@@ -208,6 +205,37 @@ func fetchDeskImages(client *http.Client, urls []string, previous map[string]str
 	return pics, failures
 }
 
+const deskPictureAccept = "image/png,image/jpeg,image/webp,image/gif"
+
+var errPictureLoop = errors.New("слишком много перенаправлений изображения")
+var errPictureRedirect = errors.New("небезопасное перенаправление изображения")
+
+// Only for anonymous public image GETs after consent. The guarded transport
+// still checks all resolved IPs before dialing. Private images use a separate
+// client that never follows redirects.
+func deskPictureRedirect(r *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errPictureLoop
+	}
+	if len(via) == 0 || r.Method != http.MethodGet || netguard.ValidateURL(r.URL) != nil {
+		return errPictureRedirect
+	}
+	prev := via[len(via)-1].URL
+	same := r.URL.Scheme == prev.Scheme && strings.EqualFold(r.URL.Host, prev.Host)
+	if !same && (r.URL.Scheme != "https" || (r.URL.Port() != "" && r.URL.Port() != "443")) {
+		return errPictureRedirect
+	}
+	for _, hop := range via {
+		if hop.URL.String() == r.URL.String() {
+			return errPictureLoop
+		}
+	}
+	// net/http otherwise builds Referer from the previous, possibly signed URL.
+	r.Header = http.Header{"Accept": {deskPictureAccept}}
+	r.Host = ""
+	return nil
+}
+
 func deskImageFailure(err error) string {
 	var timeout net.Error
 	var dns *net.DNSError
@@ -230,13 +258,26 @@ func deskImageGet(ctx context.Context, client *http.Client, addr string) ([]byte
 	if err != nil || netguard.ValidateURL(req.URL) != nil {
 		return nil, "Адрес заблокирован правилами безопасности", ""
 	}
-	req.Header.Set("Accept", "image/png,image/jpeg,image/webp,image/gif")
+	req.Header.Set("Accept", deskPictureAccept)
+	// Do not offer private-network consent for an indirect destination.
+	redirected := false
+	if check := client.CheckRedirect; check != nil {
+		copyClient := *client
+		copyClient.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+			redirected = true
+			return check(r, via)
+		}
+		client = &copyClient
+	}
 	res, err := client.Do(req)
 	if err != nil {
-		if res != nil {
-			return nil, "Перенаправление заблокировано", ""
+		if errors.Is(err, errPictureLoop) {
+			return nil, "Слишком много перенаправлений изображения", ""
 		}
-		if server := internalImageServer(addr, err); server != "" {
+		if res != nil {
+			return nil, "Небезопасное перенаправление изображения заблокировано", ""
+		}
+		if server := internalImageServer(addr, err); !redirected && server != "" {
 			return nil, "Для изображений из внутренней сети нужно разрешение", server
 		}
 		return nil, deskImageFailure(err), ""
@@ -256,7 +297,7 @@ func deskImageGet(ctx context.Context, client *http.Client, addr string) ([]byte
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, mail.MaxPictureBytes+1))
 	if err != nil {
-		if server := internalImageServer(addr, err); server != "" {
+		if server := internalImageServer(addr, err); !redirected && server != "" {
 			return nil, "Для изображений из внутренней сети нужно разрешение", server
 		}
 		return nil, deskImageFailure(err), ""

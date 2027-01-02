@@ -6,6 +6,7 @@ package llm
 
 import (
 	"context"
+	"fmt"
 	"time"
 	"unicode"
 )
@@ -206,6 +207,14 @@ func WithCallObserver(ctx context.Context, observe func(Call)) context.Context {
 	return context.WithValue(ctx, callObserverKey{}, observe)
 }
 
+type privateCallContentKey struct{}
+
+// WithoutCallContent keeps usage accounting but removes all request and
+// response content and provider error details from observers and journals.
+func WithoutCallContent(ctx context.Context) context.Context {
+	return context.WithValue(ctx,privateCallContentKey{},true)
+}
+
 func report(ctx context.Context, model, kind, prompt, answer string, u Usage, started time.Time, err error) {
 	observe, _ := ctx.Value(callObserverKey{}).(func(Call))
 	if OnCall == nil && observe == nil {
@@ -221,6 +230,10 @@ func report(ctx context.Context, model, kind, prompt, answer string, u Usage, st
 		}
 		est.Cost, est.Currency, est.CostEstimated = u.Cost, u.Currency, u.CostEstimated
 		u = est
+	}
+	if private,_:=ctx.Value(privateCallContentKey{}).(bool); private {
+		prompt,answer="",""
+		if err!=nil { err=fmt.Errorf("локальная обработка не завершилась") }
 	}
 	kindOf, idOf := SubjectOf(ctx)
 	call := Call{Class: ClassOf(ctx), Model: model, Consumer: ConsumerOf(ctx), Usage: u, Seconds: time.Since(started).Seconds(), Err: err, Kind: kind,

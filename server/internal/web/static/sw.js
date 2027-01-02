@@ -15,8 +15,8 @@ const SNAPSHOTS = 'сёма-снимки';
 // такому адресу браузер без работника хранит их год, не спрашивая
 const SHELL_FILES = ['/', '/app.js?v=__СБОРКА__', '/shell.css?v=__СБОРКА__',
   '/desk_shell.js?v=__СБОРКА__', '/calendar_parity.js?v=__СБОРКА__',
-  '/agenda_parity.js?v=__СБОРКА__', '/content_parity.js?v=__СБОРКА__',
-  '/style.css?v=__СБОРКА__', '/fonts.css?v=__СБОРКА__',
+  '/agenda_parity.js?v=__СБОРКА__', '/wiki-editor.js?v=__СБОРКА__', '/task_quick.js?v=__СБОРКА__', '/personal_signals.js?v=__СБОРКА__', '/content_parity.js?v=__СБОРКА__',
+  '/project_workspace.css?v=__СБОРКА__', '/style.css?v=__СБОРКА__', '/fonts.css?v=__СБОРКА__',
   '/htmx.js?v=__СБОРКА__', '/icon-interface.svg?v=__СБОРКА__',
   '/manifest.webmanifest', new Request('/icon.svg', {cache: 'reload'})];
 
@@ -33,6 +33,10 @@ self.addEventListener('install', (evt) => {
     await Promise.allSettled(EXTRA_ICONS.map(path => cache.add(new Request(path, {cache: 'reload'}))));
     await self.skipWaiting();
   }));
+});
+
+self.addEventListener('message', evt => {
+  if (evt.data?.sema === 'activate') evt.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (evt) => {

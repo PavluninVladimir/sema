@@ -24,7 +24,7 @@ func (e *Engine) ApplyExchangeReservation(ctx context.Context, desired calendar.
 	if err != nil {
 		return err
 	}
-	return e.deskExchange(account, func(_ context.Context, c *ews.Client) error {
+	return e.deskExchange("calendar", account, func(_ context.Context, c *ews.Client) error {
 		want := ews.CalendarReservation{Key: desired.ReservationKey, Start: desired.Start, End: desired.End}
 		found, err := c.ApplyCalendarReservation(ctx, want, p.ReservationState, remove, func(attempt calendar.ReservationAttempt) error {
 			if err := authorize(); err != nil {

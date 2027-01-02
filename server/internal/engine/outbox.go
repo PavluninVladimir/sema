@@ -256,6 +256,11 @@ func (e *Engine) inDrafts(acct config.Mail, message []byte) (string, error) {
 // SendReady — можно ли вообще отправлять из этого ящика. Экран
 // спрашивает это, чтобы не показывать кнопку, которая заведомо откажет.
 func (e *Engine) SendReady(account string) (bool, string) {
+	if name := e.accountOr(account); name != "" {
+		if err := e.RequireMailSource(name); err != nil {
+			return false, err.Error()
+		}
+	}
 	if e.sendsByEWS(e.accountOr(account)) {
 		return true, ""
 	}

@@ -37,8 +37,10 @@ func (e *Engine) memoryPass(ctx context.Context) string {
 	if n := e.dropExpiredMemories(); n > 0 {
 		parts = append(parts, fmt.Sprintf("истекло %d", n))
 	}
+	_ = e.store.ExpireMemoryHistory(ctx)
+	_ = e.store.ExpireMemoryHistoryCandidates(ctx)
 	step("сроки")
-	// координаты записей сверяет житель машины: символ мог уехать или
+	// координаты записей сверяет агент: символ мог уехать или
 	// исчезнуть, а знание при этом остаётся верным
 	e.verifyPlacesWithCode(ctx)
 	e.parseDoubtfulPlaces()
@@ -74,6 +76,10 @@ func (e *Engine) memoryPass(ctx context.Context) string {
 		parts = append(parts, fmt.Sprintf("сессий агентов закрыто %d", len(idle)))
 	}
 	step("сессии агентов")
+	if n := e.reviewIdleHistory(ctx, idleFor); n > 0 {
+		parts = append(parts, fmt.Sprintf("выводов по истории на проверку %d", n))
+	}
+	step("история агентов")
 	if !e.MemoryModelSet() {
 		parts = append(parts, "роль «Память» без модели: без сжатия и графа")
 		_ = e.store.SetSetting(memLastPass, time.Now().Format(time.RFC3339))
@@ -201,7 +207,7 @@ func (e *Engine) endChatSession(chatID int64) bool {
 		if m.Role == "assistant" {
 			role = "Sema"
 		}
-		fmt.Fprintf(&b, "%s: %s\n", role, clip(m.Content, 600))
+		fmt.Fprintf(&b, "%s: %s\n", role, clip(dropSecretLines(m.Content, e), 600))
 	}
 	_ = e.store.EndMemorySession(sid, clip(b.String(), 6000))
 	_ = e.store.SetSetting(key, "")

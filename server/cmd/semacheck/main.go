@@ -154,6 +154,9 @@ func dial(conf *config.Config, st *store.Store) *mail.Session {
 		}
 		return sess
 	}
+	if err := engine.RequireSource(st, "mail", conf.Mail.Name); err != nil {
+		log.Fatal(err)
+	}
 	var tokens mail.TokenSource
 	if conf.Mail.Auth == "gmail" {
 		oauth := &google.OAuth{

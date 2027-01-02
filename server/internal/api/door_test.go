@@ -31,7 +31,7 @@ func deskOn(t *testing.T) string {
 	return token
 }
 
-// Через файл-сокет Sema Desk ходит по своему пропуску, как по петле, а без
+// Через файл-сокет Сёма на Mac ходит по своему пропуску, как по петле, а без
 // пропуска сокет не пускает и при выключенном местном входе.
 func TestDeskThroughSocket(t *testing.T) {
 	s, st := testServer(t)
@@ -168,7 +168,7 @@ func TestDeskDoor(t *testing.T) {
 	}
 }
 
-// Вход на сервер MCP из Sema Desk: адрес возврата — временная дверь, и
+// Вход на сервер MCP из Сёма на Mac: адрес возврата — временная дверь, и
 // возврат с live state, начатым приложением, дверь пропускает без cookie.
 func TestDeskMCPLoginReturnsThroughDoor(t *testing.T) {
 	s, _, _, _ := mcpSetup(t)

@@ -637,6 +637,9 @@ func (e *Engine) deliverWeb(ctx context.Context, n *store.Notification, c *store
 	var mu sync.Mutex
 	var done []sent
 	for _, s := range subs {
+		if !signalDevice(n, s.ID) {
+			continue
+		}
 		switch why := channelTakes(pushEffective(c, s), n, group, now); {
 		case why == "":
 			wg.Add(1)

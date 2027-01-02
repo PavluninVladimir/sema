@@ -48,13 +48,14 @@ const DefaultTimeout = 60 * time.Second
 // Config — куда и как входить. Пароль приходит из хранилища секретов и
 // никуда отсюда не пишется: ни в ошибки, ни в журнал.
 type Config struct {
-	URL      string // https://<сервер>/EWS/Exchange.asmx
-	Login    string // DOMAIN\user или user@domain
-	Password string
-	Auth     string // ntlm (по умолчанию) | basic
-	CAFile   string // PEM корневого сертификата для самоподписанного сервера
-	Timeout  time.Duration
-	Version  string
+	URL           string // https://<сервер>/EWS/Exchange.asmx
+	Login         string // DOMAIN\user или user@domain
+	Password      string
+	Auth          string // ntlm (по умолчанию) | basic
+	CAFile        string // PEM корневого сертификата для самоподписанного сервера
+	Timeout       time.Duration
+	Version       string
+	BeforeRequest func() error // Проверка допуска перед каждым запросом.
 }
 
 // ErrLoginRefused — сервер отверг логин или пароль (HTTP 401). После него
@@ -208,6 +209,11 @@ const soapHead = `<?xml version="1.0" encoding="utf-8"?>
 // call отправляет тело запроса и разбирает ответ в out. Ошибку ответа
 // сервера (ResponseClass="Error") возвращает первой: дальше разбирать нечего.
 func (c *Client) post(ctx context.Context, body string) (*http.Response, error) {
+	if c.cfg.BeforeRequest != nil {
+		if err := c.cfg.BeforeRequest(); err != nil {
+			return nil, err
+		}
+	}
 	if _, ok := refused.Load(c.fp); ok {
 		return nil, fmt.Errorf("%w — Сёма не пробует снова с теми же данными, пока их не поправят", ErrLoginRefused)
 	}

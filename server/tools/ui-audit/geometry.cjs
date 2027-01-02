@@ -47,42 +47,51 @@ test('039 и 040 · на телефоне вкладки календаря и �
     });
     const modes = toolbar.locator('.cp-modes');
     const create = calendar.getByRole('button', {name:'Подробнее',exact:true});
-    const settings = toolbar.getByLabel('Настройки календаря', {exact:true});
-    const list = modes.getByRole('button', {name:'Список',exact:true});
+    const settings = toolbar.getByLabel('Другие действия календаря', {exact:true});
+    const list = toolbar.getByRole('button', {name:'Список',exact:true});
     const changeMode = modes.getByRole('link', {name:month?'Неделя':'Месяц',exact:true});
     const header = await bounds(root.locator('.header'));
     const bar = await bounds(toolbar);
     const period = await bounds(toolbar.locator('.cp-period'));
     const tabs = await bounds(modes);
     const actions = await bounds(toolbar.locator('.cp-tools'));
-    const quick = await bounds(calendar.locator('.cp-quick-row'));
+    const quick = toolbar.locator('.cp-menu-items .cp-quick-row');
     const clientWidth = await calendar.evaluate(el => el.clientWidth);
     const gutter = await modes.evaluate(el => el.offsetHeight-el.clientHeight-2);
     expect.soft((await bounds(calendar)).width).toBe(390);
     expect.soft([bar.x,bar.y,bar.width]).toEqual([8,header.y+header.height+8,clientWidth-16]);
     expect.soft([tabs.x,tabs.width,tabs.height]).toEqual([8,clientWidth-16,50+gutter]);
     expect.soft(tabs.y-period.y-period.height).toBe(8);
-    expect.soft(actions.y-tabs.y-tabs.height).toBe(8);
-    expect.soft(quick.y-actions.y-actions.height).toBe(8);
+    expect.soft(actions.y).toBe(period.y);
+    expect.soft(actions.x-period.x-period.width).toBe(6);
+    await expect(quick).toBeHidden();
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
     const grid = calendar.locator(month?'.cp-month':'.cp-day-head');
     const area = await bounds(grid);
-    expect.soft([area.x,area.width,area.y]).toEqual([0,month?clientWidth:640,quick.y+quick.height+9]);
+    expect.soft([area.x,area.width,area.y]).toEqual([0,clientWidth,tabs.y+tabs.height+9]);
     const headers = grid.locator(month?':scope > span':':scope > :not(:first-child)');
     await expect(headers).toHaveCount(7);
     const columns = await headers.evaluateAll(nodes => nodes.map(node => {
       const {x,width} = node.getBoundingClientRect();
       return [Math.round(x),Math.round(width)];
     }));
-    expect.soft(columns).toEqual(Array.from({length:7}, (_,i) => month?[1+i*86,85]:[52+i*84,84]));
+    // На телефоне неделя занимает всю ширину, шкала времени занимает 44 px.
+    const dayWidth = (clientWidth - (month ? 8 : 44)) / 7;
+    expect.soft(columns).toEqual(Array.from({length:7}, (_,i) => [
+      Math.round(month ? 1+i*(dayWidth+1) : 44+i*dayWidth), Math.round(dayWidth)
+    ]));
     if (month) await expect(grid.locator('.cp-date > a[href*="calendar%3Aweek~"]')).toHaveCount(31);
     else {
       expect.soft(area.height).toBe(48);
       await expect(calendar.locator('.cp-timed .cp-hour-column')).toHaveCount(7);
     }
 
-    for (const control of [settings,list,changeMode,create]) {
+    for (const control of [changeMode,settings,list,create]) {
+      if (control === list) {
+        await settings.click();
+        await expect(quick).toBeVisible();
+      }
       await expect(control).toBeVisible();
       const size = await bounds(control);
       expect.soft(size.height).toBeGreaterThanOrEqual(44);
@@ -95,6 +104,7 @@ test('039 и 040 · на телефоне вкладки календаря и �
       await expect(page.locator('#screen')).toHaveAttribute('data-screen', 'calendar:new~2026-12-17');
       await expect(page.locator('.cp-detail form input[name=title]')).toBeVisible();
     } else {
+      await settings.click();
       await changeMode.click();
       await expect(page.locator('#screen')).toHaveAttribute('data-screen', 'calendar:month');
       await expect(page.locator('.calendar-parity .cp-month')).toBeVisible();
@@ -118,7 +128,7 @@ test('001 и 002 · поиск не сужается до ширины икон�
     const action = await root.locator('.header .controls .primary').boundingBox();
     expect.soft(search).toEqual({x:18,y:86,width:354,height:44});
     expect.soft(tabs.y).toBe(140);
-    expect.soft(action).toEqual({x:16,y:35,width:92,height:32});
+    expect.soft(action).toEqual({x:16,y:35,width:87.75,height:44});
   }
 });
 
@@ -261,13 +271,13 @@ test('Почта · при изменении ширины действия до
 test('Нижняя панель · «Меню» выделено только вне закреплённых разделов', async ({page}) => {
   for (const width of [320,390,600]) {
     await page.setViewportSize({width,height:844});
-    for (const screen of ['settings','health','calendar','inbox','tasks']) {
+    for (const screen of ['settings','health','calendar','inbox','tasks','tasks:personal~wiki']) {
       await page.goto('/#screen='+screen);
       await page.locator('#screen[data-screen="'+screen+'"]').waitFor();
       const active = await page.locator('#tabbar .tab').evaluateAll(tabs => tabs
         .filter(t => getComputedStyle(t).backgroundColor !== 'rgba(0, 0, 0, 0)')
         .map(t => t.querySelector('.tab-name').innerText));
-      expect.soft(active,screen+' '+width).toEqual([{calendar:'Календарь', inbox:'Почта', tasks:'Задачи'}[screen] || 'Меню']);
+      expect.soft(active,screen+' '+width).toEqual([{calendar:'Календарь', inbox:'Почта', 'tasks:personal~wiki':'Вики'}[screen] || 'Меню']);
     }
   }
 });
@@ -294,7 +304,7 @@ test('П01 и П12 · длинное имя не вытесняет время, 
     await page.goto('about:blank');
     await page.goto('/#screen=inbox');
     await expect(page.locator('#screen')).toHaveAttribute('data-screen','inbox');
-    if (width <= 720) await page.locator('#screen .panel-picker').click();
+    if (width <= 720) await expect(page.locator('#middle.mail-index > #panel.mail')).toBeVisible();
     const row = page.locator('#panel.mail .letter:not([hidden])')
       .filter({has:page.locator('.letter-time',{hasText:/^\d{2}:\d{2}$/})}).first();
     await expect(row.locator('.letter-name .title')).toBeVisible();
@@ -458,11 +468,11 @@ test('091–095 и 107 · подписи вкладок почты и режим
       await page.setViewportSize({width,height:844});
       if (id === '107') {
         await expect(speech.locator('.field-segments > .segment:visible')).toHaveCount(5);
-        await expect(screen.locator('.subtabs-bar [role="tab"]:visible')).toHaveCount(4);
+        await expect(screen.locator('.subtabs-bar [role="tab"]:visible')).toHaveCount(5);
       }
       const tabs = screen.locator('.segments > .segment:visible');
       const sizes = await tabs.evaluateAll(items => items.map(el => [el.clientWidth, el.scrollWidth]));
-      expect(sizes.length,id+' · '+width).toBeGreaterThanOrEqual(id === '107' ? 9 : 7);
+      expect(sizes.length,id+' · '+width).toBeGreaterThanOrEqual(id === '107' ? 10 : 7);
       expect(sizes.filter(([width,required]) => required > width + 1),id+' · '+width).toEqual([]);
     }
   }
@@ -486,14 +496,15 @@ test('П01 · письма видны при входе до разбора сп
   await expect(review.locator('summary').first()).toContainText('Похоже на спам');
   for (const width of [1910,1440,1200,1199,768,390,320,1440]) {
     await page.setViewportSize({width,height:800});
-    if (width <= 720) await screen.locator('.panel-picker').click();
+    if (width <= 720) await expect(screen.locator('.panel-picker')).toBeHidden();
     await expect(first).toBeInViewport();
     await expect(review).toHaveJSProperty('open',false);
     if (width <= 390) await expect(page.locator('#tabbar .tab.selected .tab-name')).toHaveText('Почта');
     expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth),String(width)).toBe(true);
     if (width <= 720) {
       await page.keyboard.press('Escape');
-      await expect(list).toBeHidden();
+      // Почта теперь открывается списком, без выдвижной панели.
+      await expect(list).toBeVisible();
     }
     if (width>=1200) {
       const rail=await list.boundingBox();
@@ -526,7 +537,7 @@ test.describe('Телефон · сенсорный ввод', () => {
     for (const width of [320,390,720]) {
       await page.setViewportSize({width,height:844});
       await page.goto('/#screen=inbox');
-      await expect(page.locator('#tabbar .tab-name')).toHaveText(['Меню','Почта','Календарь','Задачи','Чаты']);
+      await expect(page.locator('#tabbar .tab-name')).toHaveText(['Меню','Почта','Календарь','Вики','Чаты']);
       const bell=page.locator('.header .phone-bell');
       await expect(bell).toBeVisible();
       await page.locator('#tabbar .tab').filter({hasText:'Календарь'}).tap();
@@ -536,8 +547,8 @@ test.describe('Телефон · сенсорный ввод', () => {
       await bell.press('Enter');
       await expect(page.locator('#screen')).toHaveAttribute('data-screen','notifications');
       await expect(bell).toHaveCount(0);
-      await page.locator('#tabbar .tab').filter({hasText:'Задачи'}).tap();
-      await expect(page.locator('#screen')).toHaveAttribute('data-screen','tasks');
+      await page.locator('#tabbar .tab').filter({hasText:'Вики'}).tap();
+      await expect(page.locator('#screen')).toHaveAttribute('data-screen','tasks:personal~wiki');
       await page.locator('#tabbar .tab').filter({hasText:'Чаты'}).tap();
       await expect(page.locator('#screen')).toHaveAttribute('data-screen','ask');
       await page.locator('#tabbar .tab').filter({hasText:'Почта'}).tap();

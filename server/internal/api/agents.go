@@ -22,6 +22,30 @@ func stayOnAgents(req actionRequest, def string) string {
 }
 
 func (s *Server) agentsActions(req actionRequest) (string, error) {
+	switch req.Action {
+	case profileMemorySendOn, profileMemorySendOff, profileMemoryReceiveOn, profileMemoryReceiveOff,
+		folderMemorySendOn, folderMemorySendOff, folderMemoryReceiveOn, folderMemoryReceiveOff:
+		return s.profileMemoryCopyAction(req)
+	}
+	if req.Action == "space_reset_permissions" || req.Action == "space_pair_device" || req.Action == "space_profile_select" || req.Action == "space_full_profile_enable" || req.Action == "space_full_profile_disable" {
+		return s.spaceOwnerAction(req)
+	}
+	if req.Action == "personal_sync_on" || req.Action == "personal_sync_off" {
+		f := s.eng.Federation()
+		if req.Action == "personal_sync_off" {
+			return syncScreen, f.SetPersonalChannel(req.Target, false)
+		}
+		peers, err := f.Peers()
+		if err != nil {
+			return syncScreen, err
+		}
+		for _, p := range peers {
+			if p.ID == req.Target && p.Active() && f.Enabled() && availableForExchange(s.agentLinks(), p.Agent, s.eng.AgentAllowed(p.Agent, "обмен")) {
+				return syncScreen, f.SetPersonalChannel(req.Target, true)
+			}
+		}
+		return syncScreen, fmt.Errorf("Для обмена нужен подтверждённый узел и подключённый агент с правом «Обмен»")
+	}
 	if req.Action == "set_federation" || strings.HasPrefix(req.Action, "fed1_") {
 		return s.federationAction(req)
 	}
@@ -41,11 +65,11 @@ func (s *Server) agentsActions(req actionRequest) (string, error) {
 			name = req.Target
 		}
 		// «Новое приглашение» из строки агента: роль берём его, а не
-		// значение формы — иначе кнопка молча переводила бы жителя в
+		// значение формы — иначе кнопка молча переводила бы агента в
 		// шлюзы тем, что в форме стоит другой вариант
 		role := strings.TrimSpace(req.Params["role"])
 		switch role {
-		case agentResidentLabel:
+		case agentResidentLabel, "Агент":
 			role = engine.RoleResident
 		case agentGatewayLabel:
 			role = engine.RoleGateway
@@ -117,10 +141,23 @@ func (s *Server) agentsActions(req actionRequest) (string, error) {
 		return stayOnAgents(req, agentsScreen), s.saveSettings(req,
 			settingParam{"off_notify", engine.AgentOffNotifyKey, "срок до уведомления о пропаже"})
 	case "set_gateway":
+		host, provided := req.Params["gateway_host"]
+		host = strings.ToLower(strings.TrimSpace(host))
+		if provided {
+			if err := s.checkGatewayHost(host); err != nil {
+				return "", formFieldErrors{"gateway_host": err.Error()}
+			}
+		}
 		if err := st.SetSetting("agents.gateway", strings.TrimSpace(req.Params["gateway"])); err != nil {
 			return "", err
 		}
-		return stayOnAgents(req, agentsScreen), st.SetSetting("agents.gateway_upstream", strings.TrimSpace(req.Params["upstream"]))
+		if err := st.SetSetting("agents.gateway_upstream", strings.TrimSpace(req.Params["upstream"])); err != nil {
+			return "", err
+		}
+		if provided {
+			return stayOnAgents(req, agentsScreen), st.SetSetting("agents.gateway_host", host)
+		}
+		return stayOnAgents(req, agentsScreen), nil
 	}
 	return "", errUnhandled
 }

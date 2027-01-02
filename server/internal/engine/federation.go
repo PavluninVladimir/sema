@@ -45,6 +45,25 @@ func (e *Engine) Federation() *store.Federation {
 			return p.Complete(ctx, "Верни только одно целое неотрицательное число без пояснений. Данные для подсчёта:\n"+query)
 		}
 		f.Extra = e.federationAdapters
+		// One authenticated RPC envelope. Mail has its own grants and never
+		// inherits authorization from a model lease.
+		f.SetModelHandler(func(ctx context.Context, peer, op string, data []byte) ([]byte, error) {
+			switch op {
+			case "profile.ui":
+				return e.receiveProfile(ctx, peer, data)
+			case fullProfileOperation:
+				return e.receiveFullProfile(ctx, peer, data)
+			case store.ProfileMemoryCopyOperation:
+				return e.receiveProfileMemoryCopy(ctx, peer, data)
+			case "profile.status":
+				return e.serveProfileStatus(ctx, peer, data)
+			case "mail.offer", "mail.import":
+				return e.receiveGmail(ctx, peer, op, data)
+			case "mail.probe", "mail.pull":
+				return e.serveMailCopy(ctx, peer, op, data)
+			}
+			return e.handleModelControl(ctx, peer, op, data)
+		})
 		e.federation = f
 	})
 	return e.federation

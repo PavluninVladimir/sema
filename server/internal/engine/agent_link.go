@@ -31,27 +31,25 @@ const (
 	agentPortKey   = "agents.listen"       // где слушать агентов
 )
 
-// Роли агента. Их две, и они не совмещаются: житель машины читает
-// репозитории человека и ходит в память, шлюз стоит лицом к
-// интернету. В одном экземпляре это значило бы, что в интернет смотрит
-// то, что умеет читать исходники.
+// Роли Сёма Агента. В роли «Устройство» агент читает
+// репозитории и обращается к памяти. В роли «Шлюз» агент принимает запросы из
+// интернета. Один экземпляр работает в одной роли.
 //
 // Роль закрепляет Сёма при выдаче одноразового кода и помнит рядом с
 // отпечатком. Машина роль только называет при знакомстве — и если
 // названное расходится с запомненным, это отказ, а не новая правда:
 // иначе решение о полномочиях принимала бы она, а не человек.
 const (
-	RoleResident = "житель"
-	RoleGateway  = "шлюз"
+	RoleResident = store.AgentDeviceRole
+	RoleGateway  = store.AgentGatewayRole
 )
 
 // CanGateway — способность шлюза: вносить к Сёме запросы из
-// интернета. Единственная способность его роли; жителю она не положена.
+// интернета. Единственная способность этой роли. Роли «Устройство» она недоступна.
 const CanGateway = "шлюз"
 
-// KnownRole — роль, которую Сёма признаёт. Пусто читается как «житель»:
-// удостоверения, выданные до появления ролей, принадлежат жителю — он им и
-// был. Незнакомое слово ролью не становится: по нему не выдаётся ничего.
+// KnownRole — роль, которую Сёма признаёт. Пустое значение означает роль «Устройство» для прежних удостоверений.
+// Неизвестная роль не даёт полномочий.
 func KnownRole(s string) (string, bool) {
 	switch strings.TrimSpace(s) {
 	case "", RoleResident:
@@ -62,8 +60,7 @@ func KnownRole(s string) (string, bool) {
 	return strings.TrimSpace(s), false
 }
 
-// AgentRole — роль по справочнику. Пустая роль в базе — житель, по той же
-// причине: агент, заведённый до ролей, ею и был.
+// AgentRole — роль по справочнику. Пустая роль в базе означает «Устройство».
 func AgentRole(a *store.Agent) string {
 	if a == nil {
 		return ""
@@ -146,8 +143,7 @@ func (e *Engine) AgentListen() string { return e.store.SettingText(agentListenDe
 // вечно в переменной среды, — это и есть то, от чего мы уходим.
 //
 // Роль выбирает человек здесь и сейчас: она уезжает вместе с кодом и
-// закрепляется за агентом при входе. Незнакомое слово — отказ, а не
-// «пусть будет житель»: роль решает полномочия, и угадывать её нельзя.
+// закрепляется за агентом при входе. Незнакомая роль отклоняется.
 func (e *Engine) NewInvite(name, role string) (string, error) {
 	return e.NewInviteMode(name, role, "")
 }
@@ -171,7 +167,7 @@ func (e *Engine) NewInviteMode(name, role, updateMode string) (string, error) {
 	}
 	role, ok := KnownRole(role)
 	if !ok {
-		return "", fmt.Errorf("неизвестный тип подключения «%s». Выберите «Агент» или «Шлюз»", role)
+		return "", fmt.Errorf("неизвестная роль. Выберите «Устройство» или «Шлюз»")
 	}
 	// Шлюз один: второй звонил бы по тому же адресу, и Сёма не знал
 	// бы, кому из них принадлежит соединение. Заменить — через «Забыть».
@@ -194,7 +190,7 @@ func (e *Engine) NewInviteMode(name, role, updateMode string) (string, error) {
 		return "", err
 	}
 	e.store.LogAgent(store.AgentUse{Agent: name, What: "приглашение", OK: true,
-		Detail: fmt.Sprintf("роль «%s» · код действует %d минут", role, e.InviteMinutes())})
+		Detail: fmt.Sprintf("роль «%s» · код действует %d минут", store.AgentRoleTitle(role), e.InviteMinutes())})
 	return code, nil
 }
 
@@ -234,7 +230,8 @@ func (e *Engine) Enroll(code string, pubDER []byte, can []string) (certPEM, root
 	}
 	a.Role = role
 	a.Fingerprint, a.Cert, a.Can, a.State, a.NewFP = fp, certPEM, can, store.AgentOK, ""
-	a.Note = "вошёл по приглашению · роль «" + role + "»"
+	roleTitle := store.AgentRoleTitle(role)
+	a.Note = "вошёл по приглашению · роль «" + roleTitle + "»"
 	if err := e.store.SaveAgent(a); err != nil {
 		return "", "", "", err
 	}
@@ -248,10 +245,10 @@ func (e *Engine) Enroll(code string, pubDER []byte, can []string) (certPEM, root
 	log.Printf("агенты: «%s» получил сертификат, отпечаток %s", inv.Name, fp)
 	_, _ = e.Notify(&store.Notification{
 		Key: "agent:" + inv.Name, Source: "core", Level: "info",
-		Title:   "Агент «" + inv.Name + "» подключился",
-		Summary: "роль «" + role + "» · отпечаток " + fp + " · способности ждут вашего разрешения",
+		Title:   "Сёма Агент «" + inv.Name + "» подключился",
+		Summary: "роль «" + roleTitle + "» · отпечаток " + fp + " · способности ждут вашего разрешения",
 		Fields: []store.NotifyField{
-			{Label: "Роль", Value: role},
+			{Label: "Роль", Value: roleTitle},
 			{Label: "Отпечаток", Value: fp},
 			{Label: "Умеет", Value: strings.Join(can, ", ")},
 		},

@@ -228,6 +228,9 @@ func (s *Server) workText(key string) string {
 		return s.eng.ClaimMarkers()
 	case "assign.confirm":
 		return strconv.FormatBool(lim.Confirm)
+	case "memory.chat_required":
+		def, _ := store.LookupSetting(key)
+		return strconv.FormatBool(s.eng.Store().SettingFlag(def))
 	case "debug.pprof":
 		return strconv.FormatBool(s.eng.PprofOn())
 	case "http.redirect_tls":

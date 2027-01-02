@@ -241,7 +241,49 @@ func (s *Server) deskMailRead(key deskMailKey) (deskMailValue, error) {
 }
 
 func (s *Server) readDeskPage(key deskMailKey, directory *ews.PreviewFolders) (deskMailValue, error) {
-	return s.deskData.mail.read(key, func() (deskMailValue, error) {
+	cache := &s.deskData.mail
+	if routeErr := s.eng.RequireMailSource(key.source.name); routeErr != nil {
+		cache.mu.Lock()
+		row := cache.items[key]
+		if row != nil && !row.value.loaded.IsZero() {
+			value := row.value
+			cache.mu.Unlock()
+			return value, nil
+		}
+		cache.mu.Unlock()
+		if s.offlineTTL(key) > 0 {
+			if key.uid == 0 {
+				if local, ok := s.savedPage(key); ok {
+					return local, nil
+				}
+			} else if local, ok := s.savedMessage(key); ok {
+				return deskMailValue{letter: local}, nil
+			}
+		}
+		return deskMailValue{}, routeErr
+	}
+	cache.mu.Lock()
+	cold := cache.items[key] == nil
+	cache.mu.Unlock()
+	if cold && key.uid == 0 && s.offlineTTL(key) > 0 {
+		if local, ok := s.savedPage(key); ok {
+			if key.before != 0 {
+				return local, nil
+			}
+			// Первый экран доступен с диска, актуальность проверяет обычный fetch.
+			cache.mu.Lock()
+			if cache.items == nil {
+				cache.items = make(map[deskMailKey]*deskCachedMail)
+			}
+			size := local.weight()
+			if cache.items[key] == nil && len(cache.items) < deskMailSlots && cache.bytes+size <= deskMailBytes {
+				cache.items[key] = &deskCachedMail{value: local, size: size}
+				cache.bytes += size
+			}
+			cache.mu.Unlock()
+		}
+	}
+	return cache.read(key, func() (deskMailValue, error) {
 		return s.loadDeskPage(key, directory)
 	})
 }
@@ -256,7 +298,17 @@ func (s *Server) loadDeskPage(key deskMailKey, directory *ews.PreviewFolders) (d
 		page, err = s.eng.DeskFolder(pos, key.limit, directory)
 		v.validity, v.entries, v.total, v.next = page.Validity, page.Entries, page.Total, page.Next
 	} else {
-		v.letter, err = s.eng.DeskReadLetter(pos, s.deskData.mail.preview(key))
+		preview := s.deskData.mail.preview(key)
+		if s.offlineTTL(key) > 0 {
+			if saved, ok := s.savedMessage(key); ok {
+				if preview.UID == key.uid {
+					saved.Seen, saved.Starred = preview.Seen, preview.Starred
+				}
+				v.letter = saved
+				return v, nil
+			}
+		}
+		v.letter, err = s.eng.DeskReadLetter(pos, preview)
 	}
 	if err == nil {
 		s.indexDeskMail(key, v)
@@ -299,7 +351,7 @@ func (s *Server) deskPage(doc *Document, pos engine.MailPosition, limit int) (de
 	}
 	key := deskMailKey{source: doc.deskSource, folder: pos.Folder, validity: pos.Validity, uid: pos.UID, limit: limit, before: pos.Before}
 	value, err := s.deskMailRead(key)
-	if err == nil && pos.UID != 0 {
+	if err == nil && pos.UID != 0 && s.eng.RequireMailSource(pos.Account) == nil {
 		value.picturesLoading = s.deskPictures(key, value.letter)
 		// The attachment may have arrived between the cache read and the
 		// check above. Don't return a stale body with the loading flag cleared.

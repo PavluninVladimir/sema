@@ -23,8 +23,9 @@ func TestSpamGroupedBySender(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	июль := time.Date(2026, 7, 7, 12, 0, 0, 0, time.Local)
-	август := time.Date(2026, 8, 26, 20, 30, 0, 0, time.Local)
+	год := time.Now().Year()
+	июль := time.Date(год, 7, 7, 12, 0, 0, 0, time.Local)
+	август := time.Date(год, 8, 26, 20, 30, 0, 0, time.Local)
 	for i := 0; i < 5; i++ {
 		добавить("<ozon"+string(rune('а'+i))+"@т>", "Ваш чек + (1) подарок",
 			"noreply@sender.ozon.ru", "Ozon", июль.AddDate(0, 0, i), 0.85,

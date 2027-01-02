@@ -86,7 +86,7 @@ func TestBrowserPhoneMenuAlignment(t *testing.T) {
     if(box.y!==773||box.height!==71) errors.push('панель y='+box.y+' высота='+box.height)
     const tabs=[...bar.querySelectorAll('.tab')], step=innerWidth/5
     if(tabs.length!==5) errors.push('вкладок '+tabs.length)
-    const names=['Меню','Почта','Календарь','Задачи','Чаты']
+    const names=['Меню','Почта','Календарь','Вики','Чаты']
     const current=document.getElementById('screen').dataset.screen
     tabs.forEach((tab,i)=>{
       const r=tab.getBoundingClientRect(), name=tab.querySelector('.tab-name')

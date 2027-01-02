@@ -31,6 +31,11 @@ func (s *Store) migrateWorkspace() error {
   id TEXT NOT NULL UNIQUE,
   blocked TEXT NOT NULL DEFAULT '[]'
  );
+ CREATE TABLE IF NOT EXISTS profile_origin (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1) REFERENCES workspace(singleton),
+  workspace_id TEXT NOT NULL,
+  node_id TEXT NOT NULL
+ );
  CREATE TABLE IF NOT EXISTS workspace_members (
   account TEXT PRIMARY KEY,
   token_id INTEGER NOT NULL UNIQUE REFERENCES api_tokens(id),
@@ -73,6 +78,25 @@ func (s *Store) migrateWorkspace() error {
  CREATE TRIGGER IF NOT EXISTS workspace_file_removed AFTER DELETE ON attachments
  BEGIN DELETE FROM workspace_rules WHERE file_id=OLD.id; END;`); err != nil {
 		return err
+	}
+	// The mutable workspace ID rotates when a copy is sealed. Its origin
+	// belongs to the workspace slot and keeps the original ID as metadata.
+	var referencesCurrentID bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_list('profile_origin') WHERE "from"='workspace_id')`).Scan(&referencesCurrentID); err != nil {
+		return err
+	}
+	if referencesCurrentID {
+		if _, err := tx.Exec(`
+ ALTER TABLE profile_origin RENAME TO profile_origin_previous;
+ CREATE TABLE profile_origin (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1) REFERENCES workspace(singleton),
+  workspace_id TEXT NOT NULL,
+  node_id TEXT NOT NULL
+ );
+ INSERT INTO profile_origin SELECT singleton,workspace_id,node_id FROM profile_origin_previous;
+ DROP TABLE profile_origin_previous;`); err != nil {
+			return err
+		}
 	}
 	if err = migrateWorkspaceSettings(tx); err != nil {
 		return err

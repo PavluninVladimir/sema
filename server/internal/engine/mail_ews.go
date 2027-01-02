@@ -49,8 +49,11 @@ func ewsFingerprint(acct config.Mail) string {
 // ewsUse — параметры входа в ящик Exchange, если входить можно. На те же
 // адрес, логин и пароль Exchange уже ответил отказом — Сёма на сервер не
 // идёт вовсе.
-func (e *Engine) ewsUse(name string) (config.Mail, error) {
+func (e *Engine) ewsUse(kind, name string) (config.Mail, error) {
 	acct, c := e.mailAccount(name)
+	if err := RequireSource(e.store, kind, acct.Name); err != nil {
+		return acct, err
+	}
 	if c.LoginRefused != "" && c.LoginRefused == ewsFingerprint(acct) {
 		return acct, fmt.Errorf("%w: Exchange уже отказал во входе с этим паролем, и Сёма не пробует снова сам, "+
 			"чтобы не заблокировать учётную запись; смените пароль или нажмите «Проверить подключение»", ews.ErrLoginRefused)
@@ -87,12 +90,12 @@ func (e *Engine) dialEWSMode(name string, preview bool) (*mail.Session, error) {
 	return e.dialEWSPreview(name, preview, nil, nil)
 }
 func (e *Engine) dialEWSPreview(name string, preview bool, remember func(uint32, string), directory *ews.PreviewFolders) (*mail.Session, error) {
-	acct, err := e.ewsUse(name)
+	acct, err := e.ewsUse("mail", name)
 	if err != nil {
 		return nil, err
 	}
 	sess, err := mail.DialEWS(acct, ews.Options{
-		Account:       acct.Name,
+		Account: acct.Name, BeforeRequest: func() error { return e.RequireMailSource(acct.Name) },
 		HeaderPreview: preview, PreviewID: remember, PreviewFolders: directory,
 		Cache:          ewsStoreCache{e.store},
 		MIMECacheBytes: int64(e.EWSCacheMB()) << 20,
@@ -107,7 +110,7 @@ func (e *Engine) EWSCacheMB() int { return int(e.store.SettingInt(mailEWSCacheDe
 // sendEWS отправляет готовое письмо через Exchange; копию в «Отправленные»
 // Exchange кладёт сам.
 func (e *Engine) sendEWS(name string, to []string, msg []byte) error {
-	acct, err := e.ewsUse(name)
+	acct, err := e.ewsUse("mail", name)
 	if err != nil {
 		return err
 	}
@@ -121,6 +124,9 @@ func (e *Engine) sendEWS(name string, to []string, msg []byte) error {
 // sendFrom отправляет письмо из ящика: по SMTP, если он задан, а у ящика
 // Exchange своего сервера без SMTP — через EWS.
 func (e *Engine) sendFrom(account, from string, to []string, msg []byte) error {
+	if err := e.RequireMailSource(account); err != nil {
+		return err
+	}
 	k, err := e.smtpConf(account)
 	if err == nil {
 		return mail.Send(k, from, to, msg)
@@ -199,8 +205,11 @@ func (e *Engine) AddEWSAccount(email, login, password, url, auth, purpose string
 		}
 	}
 	conf := config.Mail{Name: email, Auth: config.AuthEWS, EWSURL: url, EWSAuth: auth, Username: login, Password: password}
+	if err := e.RequireMailSource(email); err != nil {
+		return err
+	}
 	ews.Forget(ewsFingerprint(conf)) // человек ввёл пароль сам — одна попытка
-	sess, err := mail.DialEWS(conf, ews.Options{Account: email, Cache: ewsStoreCache{e.store}})
+	sess, err := mail.DialEWS(conf, ews.Options{Account: email, Cache: ewsStoreCache{e.store}, BeforeRequest: func() error { return e.RequireMailSource(email) }})
 	if err != nil {
 		return fmt.Errorf("не удалось войти: %w", err)
 	}

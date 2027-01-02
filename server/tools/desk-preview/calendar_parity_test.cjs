@@ -111,6 +111,9 @@ assert.match(free.children[0].textContent,/без учёта событий на
 assert.equal(free.children[1].textContent,'10:45–11:30, 12:30–15:00, 15:30–18:00');
 const allNodes = el => [el, ...el.children.flatMap(allNodes)];
 const timetable = calendar.hours(grid, calendar.agenda);
+const scroll = timetable.querySelector('.cp-scroll');
+assert.equal(scroll.children[0].children[0].classList.contains('cp-day-head'), true);
+assert.equal(scroll.children[1].classList.contains('cp-timed'), true);
 const cards = allNodes(timetable).filter(el => el.dataset.size);
 assert.ok(cards.some(el => el.dataset.size === 'short' && el.querySelector('.cp-event-name').textContent === 'Позднее событие'));
 assert.equal(timetable.querySelector('.cp-now').children[0].textContent, '10:20');
@@ -146,12 +149,39 @@ const prev = { action: '$goto', label: 'Предыдущий период', targ
 const today = { action: '$goto', label: 'Сегодня', target: 'calendar:week~' + day };
 const next = { action: '$goto', label: 'Следующий период', target: 'calendar:week~2027-01-03' };
 planner.sidebar = true;
-planner.doc.tabs = [{ id: 'calendar:three', title: 'Три дня' }, { id: 'calendar:week', title: 'Неделя' }];
+planner.doc.tabs = [{ id: 'calendar:three', title: 'Три дня' }, { id: 'calendar:week', title: 'Неделя' }, { id: 'calendar:month', title: 'Месяц' }];
+planner.screen = 'calendar:week';
 const toolbar = planner.toolbar({ title: 'Декабрь 2026', actions: [prev, today, next] });
 assert.equal(toolbar.querySelector('.cp-month-title').textContent, 'Декабрь 2026');
 assert.equal(toolbar.querySelector('.cp-period-arrow').getAttribute('aria-label'), prev.label);
 assert.equal(toolbar.querySelector('.cp-period-arrow').children[0].children[0].getAttribute('href'), '/icon-interface.svg?v=fixture#desk-chevron-left');
-assert.deepEqual(toolbar.querySelector('.cp-modes').children.map(el => el.textContent), ['Неделя', 'Список']);
+assert.deepEqual(toolbar.querySelector('.cp-modes').children.map(el => el.textContent), ['Неделя', 'Месяц', 'Список']);
+const monthTab = toolbar.querySelector('.cp-modes').children[1];
+const navigation = [];
+scope.openScreen = (...args) => navigation.push(args);
+let prevented = false;
+const click = {button: 0, preventDefault() { prevented = true; }};
+monthTab.handlers.get('click')({...click, metaKey: true});
+assert.equal(prevented, false);
+assert.deepEqual(navigation, []);
+monthTab.handlers.get('click')(click);
+assert.equal(prevented, true);
+assert.deepEqual(navigation, [['calendar:month', 0, monthTab]]);
+planner.compact = { matches: true };
+planner.showList = false;
+planner.doc.tabs.unshift({ id: 'calendar:work', title: 'Рабочая неделя' });
+planner.doc.tabs.push({ id: 'calendar:year', title: 'Год' });
+const compactToolbar = planner.toolbar({title: 'Январь 2027', actions: [prev, today, next]}, planner.doc.toolbarActions[0]);
+assert.deepEqual(compactToolbar.querySelector('.cp-modes').children.map(el => el.textContent), ['Неделя', 'Месяц']);
+assert.deepEqual(compactToolbar.querySelector('.cp-menu-items').children.map(el => el.textContent),
+  ['Рабочая неделя', 'Год', 'Список', 'Календари и приглашения', 'Расписание дня']);
+const columns = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const monthGrid = planner.dateGrid({
+  style: 'calendar-month', columns, children: [{id: day, text: '27', actions: [today]}],
+});
+assert.equal(monthGrid.style.gridTemplateColumns, 'repeat(7,minmax(0,1fr))');
+assert.deepEqual(monthGrid.children.slice(0, 7).map(el => el.textContent), columns);
+assert.equal(monthGrid.children[7].children[0].style.minWidth, '0');
 const mini = planner.mini({ title: 'Декабрь 2026', actions: [prev, next],
   children: [{ id: day, text: '27', title: '27 декабря', style: 'today', level: 'selected', actions: [today] }] });
 const miniCell = mini.querySelector('.cp-mini-cell');

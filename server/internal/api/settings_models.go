@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/PavluninVladimir/sema/server/internal/auth"
 	"github.com/PavluninVladimir/sema/server/internal/engine"
 )
 
@@ -80,6 +81,8 @@ func (s *Server) buildModels(doc *Document, screen, filter, search string, limit
 	a := parseModelsAddr(screen)
 	doc.Layout = "wide"
 	switch {
+	case screen == programScreen:
+		return s.programView(doc)
 	case doc.desk && screen == deskClientsScreen:
 		return s.deskClients(doc)
 	case a.Entity == modelsNew:
@@ -117,6 +120,10 @@ func (s *Server) buildModelsSection(doc *Document, tab, filter, search string, l
 		{ID: modelsTabProviders, Name: "Провайдеры"},
 		{ID: modelsTabIssues, Name: "Проблемы"},
 	}
+	if doc.modelControlLive {
+		tabs = append(tabs, innerTab{ID: modelsTabControl, Name: "Управление"})
+		doc.SnapshotDiffers = true
+	}
 	if doc.desk {
 		tabs[2].Count = strconv.Itoa(len(s.providerInfos(cards)))
 	}
@@ -130,6 +137,11 @@ func (s *Server) buildModelsSection(doc *Document, tab, filter, search string, l
 		Label: "Подключить провайдера", Style: "primary"}}
 
 	switch tab {
+	case modelsTabControl:
+		doc.ToolbarActions = nil
+		if doc.modelControlLive {
+			add(modelControlSection(s.eng.ModelControl(), doc.modelControlDesk, auth.DeskOn()))
+		}
 	case modelsTabList:
 		s.modelsListTab(doc, add, cards, filter, search, limit)
 	case modelsTabProviders:
@@ -140,6 +152,9 @@ func (s *Server) buildModelsSection(doc *Document, tab, filter, search string, l
 	case modelsTabIssues:
 		s.issuesTab(add, findings)
 	default:
+		if tab == modelsTabRoles && doc.modelControlLive {
+			add(modelControlOverview(s.eng.ModelControl(), auth.DeskOn()))
+		}
 		s.rolesTab(doc, add, cards, roles)
 	}
 	return nil

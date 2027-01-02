@@ -4,8 +4,8 @@ package engine
 //
 // Абзацы «Архитектуры» и «Правил проекта» называют пути в коде, и это
 // знание должно приходить в карточку файла само, без ручной разметки.
-// Файл инструкций видит только житель машины: Сёма живёт в контейнере и
-// репозитория не читает. Поэтому разбирает житель, а Сёма хранит ссылку
+// Файл инструкций видит только агент: Сёма живёт в контейнере и
+// репозитория не читает. Поэтому разбирает агент, а Сёма хранит ссылку
 // — одну строку итога, раздел и отпечаток абзаца, не сам абзац.
 //
 // По отпечатку решается всё: тот же — ничего; новый при старом заголовке
@@ -33,7 +33,7 @@ const PrincipleSource = "CLAUDE.md · "
 // principleArea — область, в которой живут принципы проекта.
 const principleArea = "код"
 
-// PrincipleItem — один путь одного абзаца, как его прислал житель машины.
+// PrincipleItem — один путь одного абзаца, как его прислал агент.
 type PrincipleItem struct {
 	Repo    string `json:"repo,omitempty"` // пусто — репозиторий пачки
 	Dir     string `json:"dir,omitempty"`
@@ -77,7 +77,7 @@ func (e *Engine) BlockPrinciple(heading, hash string, block bool) error {
 	return e.store.OutsideDone(key)
 }
 
-// AcceptPrinciples — принять пачку принципов от жителя машины. Пачка —
+// AcceptPrinciples — принять пачку принципов от агента. Пачка —
 // весь файл целиком: только так видно, какой абзац исчез.
 func (e *Engine) AcceptPrinciples(ctx context.Context, agent, path string, raw json.RawMessage) (string, error) {
 	var in struct {

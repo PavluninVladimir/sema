@@ -655,10 +655,11 @@ func secretLogRow(u store.SecretUse, withName bool, n int) Component {
 	if u.Note != "" {
 		caption += " · " + u.Note
 	}
-	title := u.Who
+	who := store.MacDisplayName(u.Who)
+	title := who
 	if withName {
 		title = u.Name
-		caption = u.Who + " · " + caption
+		caption = who + " · " + caption
 	}
 	if title == "" {
 		title = "ядро"

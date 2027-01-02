@@ -1184,8 +1184,9 @@ func (e *Engine) notifyDuePass(ctx context.Context) string {
 	invoices := e.paymentsPass(now)
 	// и счета, которых нет, хотя обычно к этому числу уже были
 	loss := e.missingBillsPass(now)
+	vaultReminders := e.personalVaultReminderPass(now)
 	// повтор недоставленного: посылка была одноразовой, и запись, не
-	// ушедшая в тихий час или при спящем жителе машины, молчала навсегда
+	// ушедшая в тихий час или при спящем агенте, молчала навсегда
 	resent := e.resendUndelivered(now)
 	purged := e.store.PurgeNotifications(now.AddDate(0, 0, -e.NotifyKeepDays()).Format(time.RFC3339))
 	chats := e.purgeExpiredChats(now)
@@ -1198,6 +1199,9 @@ func (e *Engine) notifyDuePass(ctx context.Context) string {
 	}
 	if loss > 0 {
 		result += fmt.Sprintf(" · не пришло счетов: %d", loss)
+	}
+	if vaultReminders > 0 {
+		result += fmt.Sprintf(" · сроки замены в хранилище: %d", vaultReminders)
 	}
 	if resent > 0 {
 		result += fmt.Sprintf(" · повторно отправлено: %d", resent)
@@ -1273,6 +1277,9 @@ func (e *Engine) deliver(n *store.Notification) {
 	group := NotifySourceGroup(n)
 	now := time.Now()
 	for _, c := range chans {
+		if !signalChannel(n, c.Kind) || e.signalDesktop && c.Kind == "mac" && strings.HasPrefix(n.Key, "task-signal:") {
+			continue
+		}
 		if c.Kind == "web" {
 			// порог и тихие часы у устройств свои (канальные — по умолчанию),
 			// поэтому решает не общий отбор ниже, а сама отправка. Идёт в
@@ -1286,7 +1293,7 @@ func (e *Engine) deliver(n *store.Notification) {
 		}
 		switch {
 		case c.Kind == "mac":
-			// показывает житель машины по проводу; доставленной запись
+			// показывает агент по проводу; доставленной запись
 			// считается только после его ответа «показал»
 			go e.deliverMac(n)
 		case strings.HasPrefix(c.Kind, "module:"):
@@ -1323,6 +1330,9 @@ func ChannelTakes(c *store.NotifyChannel, n *store.Notification, now time.Time) 
 // строки «не доставлено» на экране: два списка условий разошлись бы, и
 // объяснение врало бы про доставку.
 func channelTakes(c *store.NotifyChannel, n *store.Notification, group string, now time.Time) string {
+	if !signalChannel(n, c.Kind) {
+		return "другой канал напоминания"
+	}
 	switch {
 	case !c.Enabled:
 		return "канал выключен"
@@ -1461,7 +1471,7 @@ func (e *Engine) DeliveryWeek() (undelivered, total int, note string) {
 }
 
 // resendUndelivered — «ничего не терять» и про доставку. Посылка была
-// одноразовой: тихие часы, спящий житель машины, выключенный на минуту
+// одноразовой: тихие часы, спящий агент, выключенный на минуту
 // канал — и запись молчала навсегда. Раз в час пробуем ещё раз то, что не
 // дошло ни одним каналом и не успело устареть.
 func (e *Engine) resendUndelivered(now time.Time) int {

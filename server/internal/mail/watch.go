@@ -12,6 +12,11 @@ import (
 // Наблюдатель получает отдельное соединение. Его обработчики не блокируют
 // разбор ответов IMAP и не делают запись на сервере.
 func WatchInbox(ctx context.Context, conf config.Mail, tokens TokenSource, ready, changed func()) error {
+	return WatchInboxGuarded(ctx, conf, tokens, nil, ready, changed)
+}
+
+// WatchInboxGuarded also checks access before reconnecting or sending IMAP commands.
+func WatchInboxGuarded(ctx context.Context, conf config.Mail, tokens TokenSource, check func() error, ready, changed func()) error {
 	events := make(chan struct{}, 1)
 	signal := func() {
 		select {
@@ -27,7 +32,7 @@ func WatchInbox(ctx context.Context, conf config.Mail, tokens TokenSource, ready
 		},
 		Expunge: func(uint32) { signal() },
 		Fetch:   func(*imapclient.FetchMessageData) { signal() },
-	}})
+	}}, check)
 	if err != nil {
 		return err
 	}

@@ -3,7 +3,7 @@ package engine
 // Обратная сторона провода: не Сёма спрашивает агента, а агент Сёму.
 // Раньше память жила за сетевой ручкой с токеном, и мостик рвался при
 // каждом обновлении Сёмы, потому что сессия клиента жила в памяти
-// контейнера. Житель машины стоит под launchd, переживает выкаты и уже
+// контейнера. Агент стоит под launchd, переживает выкаты и уже
 // держит провод — значит дверью в память должен быть он.
 //
 // Что можно спрашивать, решает человек: способность «память» появляется
@@ -32,7 +32,7 @@ const CanMemory = "память"
 const CanSelf = "сёма"
 
 // agentAskTimeout — сколько Сёма отвечает агенту. Память ходит к модели за
-// эмбеддингом, поэтому срок не секундный, но и не бесконечный: житель
+// эмбеддингом, поэтому срок не секундный, но и не бесконечный: агент
 // машины ждёт ответа, а за ним ждёт человек.
 const agentAskTimeout = 2 * time.Minute
 
@@ -78,6 +78,9 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 		return nil, errAgentProfileData
 	}
 	can, _, ok := strings.Cut(method, ".")
+	if method == "обмен.приглашение" {
+		return e.receiveSpaceInvite(ctx, agent, params)
+	}
 	if method == "обмен.v1" {
 		return e.federationAsk(ctx, agent, params)
 	}
@@ -88,7 +91,7 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 		// Сёма о себе: адрес, по которому её открывают в браузере. Без
 		// способности нарочно: приложение агента открывает по нему экран
 		// «Способности», а до разрешения способностей адрес иначе не
-		// узнать — Sema Desk 6 декабря 2026 открыл адрес подключения
+		// узнать — Сёма на Mac 6 декабря 2026 открыл адрес подключения
 		// (sema.local), и ключ входа, выданный домену, там не сработал.
 		// Версия едет тем же ответом: приложение у часов показывает её
 		// в строке «UI · Служба · Агент», а та же версия и без того
@@ -112,11 +115,11 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 		return e.gatewayAsk(ctx, agent, strings.TrimPrefix(method, CanGateway+"."), params)
 	}
 	if can == CanNotify {
-		// уведомления: житель машины добирает пропущенное и спрашивает счётчик
+		// уведомления: агент добирает пропущенное и спрашивает счётчик
 		if !e.AgentAllowed(agent, CanNotify) {
 			return nil, fmt.Errorf("способность «%s» агенту «%s» не разрешена — включите её на экране «Агенты»", CanNotify, agent)
 		}
-		return e.notifyAsk(ctx, strings.TrimPrefix(method, CanNotify+"."), params)
+		return e.notifyAsk(ctx, agent, strings.TrimPrefix(method, CanNotify+"."), params)
 	}
 	if can == CanExecutor {
 		return e.executorAsk(ctx, agent, method, params)
@@ -126,6 +129,9 @@ func (e *Engine) handleAgentAsk(ctx context.Context, agent, method string, param
 	}
 	if !e.AgentAllowed(agent, CanMemory) {
 		return nil, fmt.Errorf("способность «%s» агенту «%s» не разрешена — включите её на экране «Агенты»", CanMemory, agent)
+	}
+	if method == memoryHistoryRPC {
+		return e.historyAsk(ctx, agent, params)
 	}
 	if method == "память.development.v1" {
 		return e.developmentNote(agent, params)

@@ -39,7 +39,10 @@ func chatSessionKey(chatID int64) string { return fmt.Sprintf("memory.chat_sessi
 // chatOrigin — происхождение записей из чата: потребитель «Сёма-чат» и
 // открытая сессия этого чата.
 func (e *Engine) chatOrigin(chatID int64) Origin {
-	c := e.ChatConsumer()
+	return e.chatMemoryOrigin(chatID, e.ChatConsumer())
+}
+
+func (e *Engine) chatMemoryOrigin(chatID int64, c *store.MemoryConsumer) Origin {
 	title := "чат"
 	if ch, err := e.store.Chat(chatID); err == nil && ch.Title != "" {
 		title = "чат «" + ch.Title + "»"
@@ -60,22 +63,29 @@ func (e *Engine) chatOrigin(chatID int64) Origin {
 
 // memoryContext — блок памяти для промпта и решение, нужен ли ещё поиск по
 // письмам: если память ответила кристаллом или фактами, письма не собираем.
-func (e *Engine) memoryContext(ctx context.Context, chatID int64, query, model string) (block string, r Recalled, answered bool) {
-	o := e.chatOrigin(chatID)
-	r = e.Recall(ctx, o, model, query)
-	for _, m := range r.Items {
+func (e *Engine) memoryContext(ctx context.Context, chatID int64, query string, cloud bool) (Origin, Recalled, bool, error) {
+	consumer, err := e.store.MemoryConsumer(store.ConsumerChat, "Сёма", "")
+	if err != nil {
+		return Origin{}, Recalled{}, false, err
+	}
+	origin := e.chatMemoryOrigin(chatID, consumer)
+	recalled, err := e.recall(ctx, origin, cloud, query, true)
+	if err != nil {
+		return origin, Recalled{}, false, err
+	}
+	for _, m := range recalled.Items {
 		if m.Kind == store.MemCrystal || m.Kind == store.MemFact {
-			answered = true
+			return origin, recalled, true, nil
 		}
 	}
-	return r.Text, r, answered
+	return origin, recalled, false, nil
 }
 
 // memoryPrompt — договор с моделью о блоках памяти. Области перечислены с
 // режимами: модель должна знать, что «личное» спросит человека.
 func (e *Engine) memoryPrompt(model string) string {
 	c := e.ChatConsumer()
-	cloud := e.ModelIsCloud(model)
+	cloud := e.modelOutside(model)
 	var areas []string
 	for _, name := range c.Areas {
 		a, ok := e.store.MemoryArea(name)

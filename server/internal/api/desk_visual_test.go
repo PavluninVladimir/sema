@@ -133,7 +133,11 @@ func seedDeskWorkspace(t *testing.T, st *store.Store) deskWorkspaceSeed {
 		{"Встреча редакторов", "", 6 * time.Hour, 30 * time.Minute},
 	} {
 		start := morning.Add(event.start)
-		check(st.SaveCalendarEvent(calendar.Event{ID: fmt.Sprintf("demo-meeting-%d", i+1), Calendar: "local", Zone: zone.String(), Title: event.title, Place: event.place, Notes: "Вымышленная встреча для проверки интерфейса.", Start: start, End: start.Add(event.duration)}))
+		var source int64
+		if i == 1 {
+			source, _ = strconv.ParseInt(messageBodies[0], 10, 64)
+		}
+		check(st.SaveCalendarEvent(calendar.Event{SourceMessage: source, ID: fmt.Sprintf("demo-meeting-%d", i+1), Calendar: "local", Zone: zone.String(), Title: event.title, Place: event.place, Notes: "Вымышленная встреча для проверки интерфейса.", Start: start, End: start.Add(event.duration)}))
 	}
 	check(st.SaveCalendarEvent(calendar.Event{ID: "demo-all-day", Calendar: "local", Zone: zone.String(), Title: "День проекта", AllDay: true, StartDate: day, EndDate: morning.AddDate(0, 0, 1).Format(time.DateOnly)}))
 	a, revision, err := st.AgendaSettings()
@@ -203,7 +207,7 @@ func TestDeskVisualFixtureExport(t *testing.T) {
 		result[encoded] = result[raw]
 		result[strings.ToLower(encoded)] = result[raw]
 	}
-	extra := []string{"inbox@проба", "inbox~pending", "inbox~spam", "tasks:personal~wiki:view:demo-wiki-notes",
+	extra := []string{todayScreen, todayScreen + ":" + day, mailClientScreen + "unlinked~0", "inbox@проба", "inbox~pending", "inbox~spam", "tasks:personal~wiki:view:demo-wiki-notes",
 		"agenda", "tasks:personal~wiki", "tasks:personal~wiki:view:demo-wiki", "tasks:personal~wiki:edit:demo-wiki", "tasks:personal~wiki:edit:demo-wiki-notes", "settings:system~monitor", "settings:memory~guardrails", "tasks:personal~wiki:new", "tasks:personal~wiki:view:demo-wiki-notes", "tasks:personal~wiki@" + project,
 		"tasks:personal", "tasks:personal~working", "tasks:personal~done", "tasks:personal@" + project, "tasks:personal~working@" + project,
 		"tasks:personal~new", "tasks:personal~edit:demo-task-1@" + project, "tasks:personal~project",

@@ -13,6 +13,12 @@ func (s *Store) DeskAlerts(open bool, limit int) ([]*Notification, error) {
 	}
 	return s.notificationsQuery("SELECT "+notifCols+" FROM notifications WHERE "+clause+" LIMIT ?", limit)
 }
+func (s *Store) DeskOpenAlertCount() (int, error) {
+	var n int
+	err := s.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE " + deskAlertOpen).Scan(&n)
+	return n, err
+}
+
 func (s *Store) DeskClosedCount() int {
 	var n int
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE " + deskAlertClosed).Scan(&n)
@@ -25,6 +31,8 @@ func (s *Store) DeskAlertSummary(all bool) (int, int64, string) {
 	}
 	var n, rank int
 	var id int64
-	_ = s.db.QueryRow(`SELECT count(*),coalesce(max(id),0),coalesce(max(CASE level WHEN 'alert' THEN 3 WHEN 'warn' THEN 2 ELSE 1 END),0) FROM notifications WHERE `+clause).Scan(&n, &id, &rank)
+	// Системный сигнал, будильник и Web Push уже имеют собственный канал.
+	// Они остаются в счётчике, но не вызывают второй общий баннер Desk.
+	_ = s.db.QueryRow(`SELECT count(*),coalesce(max(id) FILTER (WHERE key NOT GLOB 'task-signal:*'),0),coalesce(max(CASE level WHEN 'alert' THEN 3 WHEN 'warn' THEN 2 ELSE 1 END),0) FROM notifications WHERE `+clause).Scan(&n, &id, &rank)
 	return n, id, []string{"", "info", "warn", "alert"}[rank]
 }

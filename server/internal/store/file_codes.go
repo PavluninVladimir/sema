@@ -11,6 +11,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 )
@@ -149,9 +150,14 @@ func (s *Store) FileCodes(fileID int64) []FileCode {
 // FileCodesFor — коды сразу многих файлов: список «Файлов» рисует капсулу
 // у каждой строки, и запрос на строку превратил бы экран в N+1.
 func (s *Store) FileCodesFor(ids []int64) map[int64][]FileCode {
+	out, _ := s.LookupFileCodes(ids)
+	return out
+}
+
+func (s *Store) LookupFileCodes(ids []int64) (map[int64][]FileCode, error) {
 	out := map[int64][]FileCode{}
 	if len(ids) == 0 {
-		return out
+		return out, nil
 	}
 	args := make([]any, len(ids))
 	for i, id := range ids {
@@ -160,15 +166,19 @@ func (s *Store) FileCodesFor(ids []int64) map[int64][]FileCode {
 	rows, err := s.db.Query(`SELECT id, file_id, symbology, value, format, fields, page
 		FROM file_codes WHERE file_id IN (?`+strings.Repeat(",?", len(ids)-1)+`) ORDER BY page, id`, args...)
 	if err != nil {
-		return out
+		return out, err
 	}
 	defer rows.Close()
+	var scanErr error
 	for rows.Next() {
-		if c, err := scanCode(rows); err == nil {
-			out[c.FileID] = append(out[c.FileID], c)
+		c, err := scanCode(rows)
+		if err != nil {
+			scanErr = errors.Join(scanErr, err)
+			continue
 		}
+		out[c.FileID] = append(out[c.FileID], c)
 	}
-	return out
+	return out, errors.Join(scanErr, rows.Err())
 }
 
 type dbRow interface {

@@ -68,7 +68,7 @@ func TestAreaGrantedFolder(t *testing.T) {
 		}
 	}
 	if _, err := e.ExternalRemember(ctx, "Claude Code", "/tmp/своя", "код", "lesson",
-		"Провод к жителю машины рвётся при выкате Сёмы.", "", "", ""); err != nil {
+		"Провод к агенту рвётся при выкате Сёмы.", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -237,7 +237,7 @@ func TestAgentOffWaitsForReturn(t *testing.T) {
 		t.Fatalf("пропавший шлюз не дал уведомления: %d", len(got))
 	}
 	if !strings.Contains(got[0].Summary, "снаружи") || strings.Contains(got[0].Summary, "память") {
-		t.Fatalf("у шлюза текст жителя машины: %q", got[0].Summary)
+		t.Fatalf("у шлюза текст агента: %q", got[0].Summary)
 	}
 }
 

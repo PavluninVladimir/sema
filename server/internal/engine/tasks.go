@@ -16,6 +16,10 @@ import (
 
 // CreateTask разбирает человеческое описание задачи.
 func (e *Engine) CreateTask(what, when string) error {
+	return e.CreateRoutedTask(what, when, "auto")
+}
+
+func (e *Engine) CreateRoutedTask(what, when, executor string) error {
 	what, when = strings.TrimSpace(what), strings.TrimSpace(when)
 	if what == "" || when == "" {
 		return fmt.Errorf("нужны и описание, и расписание")
@@ -33,7 +37,7 @@ func (e *Engine) CreateTask(what, when string) error {
 	if len([]rune(title)) > 60 {
 		title = string([]rune(title)[:60]) + "…"
 	}
-	return e.store.CreateTask(&store.Task{
+	return e.store.CreateRoutedTask(&store.Task{
 		Title:    title,
 		Prompt:   what,
 		Kind:     "prompt",
@@ -42,7 +46,51 @@ func (e *Engine) CreateTask(what, when string) error {
 		Enabled:  true,
 		Sort:     100,
 		Once:     reOnceDate.MatchString(schedule),
-	})
+	}, executor)
+}
+
+// EditTask сохраняет поручение и назначение одной транзакцией между запусками.
+func (e *Engine) EditTask(id int64, what, when, executor string, confirmed bool) error {
+	e.runningMu.Lock()
+	defer e.runningMu.Unlock()
+	t, err := e.store.Task(id)
+	if err != nil {
+		return err
+	}
+	if t.Root {
+		return fmt.Errorf("сердцебиение нельзя изменить")
+	}
+	what, when = strings.TrimSpace(what), strings.TrimSpace(when)
+	if what != "" {
+		t.Title, t.Prompt = what, what
+	}
+	changeSchedule := when != ""
+	if changeSchedule {
+		t.AfterID, t.Schedule, err = e.parseTaskSchedule(id, when)
+		if err != nil {
+			return err
+		}
+	}
+	if executor != "" {
+		if !CanAssignTaskExecutor(t) {
+			return fmt.Errorf("исполнителя можно назначить только своей задаче")
+		}
+		route, err := e.store.SourceRoute("task", strconv.FormatInt(id, 10))
+		if err != nil {
+			return err
+		}
+		if executor == route.Executor {
+			executor = ""
+		} else {
+			if !confirmed {
+				return fmt.Errorf("подтвердите смену исполнителя")
+			}
+			if e.running[id] || t.Attempt != "" {
+				return fmt.Errorf("назначение нельзя изменить после начала этой попытки")
+			}
+		}
+	}
+	return e.store.UpdateTask(t, what != "", changeSchedule, executor)
 }
 
 var (

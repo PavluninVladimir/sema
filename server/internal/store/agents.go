@@ -15,12 +15,11 @@ import (
 
 type Agent struct {
 	Name string // как называется: «мак», «рабочая»
-	// Role — роль агента: житель машины или шлюз. Закрепляется при
+	// Role — роль Сёма Агента: «Устройство» или «Шлюз». Закрепляется при
 	// выдаче одноразового кода и не меняется у заведённого агента: роль
 	// решает, какие способности ему вообще положены, и позволить машине
 	// назваться другой ролью значило бы отдать ей это решение. Пусто —
-	// удостоверение выдано до появления ролей; такое читается как «житель»
-	// (он им и был), а не как «роли нет».
+	// удостоверение выдано до появления ролей и относится к роли «Устройство».
 	Role        string
 	Fingerprint string   // отпечаток его сертификата
 	Cert        string   // выданный сертификат (открытая часть)
@@ -94,7 +93,7 @@ func (s *Store) migrateAgents() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_agent_savings ON agent_savings(agent, at)`,
 		`ALTER TABLE agents ADD COLUMN new_cert TEXT NOT NULL DEFAULT ''`,
-		// роль: пустая у всех, кто вошёл до её появления, — они жители
+		// Прежние удостоверения с пустой ролью относятся к роли «Устройство».
 		`ALTER TABLE agents ADD COLUMN role TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE agent_invites ADD COLUMN role TEXT NOT NULL DEFAULT ''`,
 		`CREATE TABLE IF NOT EXISTS agent_log (
@@ -493,7 +492,7 @@ func (s *Store) SavingsSince(agent, since string) Savings {
 // AgentMemory — сколько раз через этого агента спрашивали память с
 // указанного мгновения и когда это было в последний раз. Считаем по
 // журналу агента, а не по журналу памяти: там потребитель — агент
-// разработки, а здесь нужен житель машины, через которого он пришёл.
+// разработки, а здесь нужен агент, через которого он пришёл.
 func (s *Store) AgentMemory(agent, since string) (int, string) {
 	var n int
 	var last any

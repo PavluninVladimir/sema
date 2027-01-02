@@ -12,6 +12,7 @@ import (
 
 	"github.com/PavluninVladimir/sema/server/internal/calendar"
 	"github.com/PavluninVladimir/sema/server/internal/config"
+	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/google"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
@@ -60,6 +61,9 @@ func (s *Server) googleCalendar(account string) (calendar.Provider, error) {
 	if _, err := s.calendarMailAccount(account); err != nil {
 		return nil, err
 	}
+	if err := engine.RequireSource(s.eng.Store(), "calendar", account); err != nil {
+		return nil, err
+	}
 	if !s.hasCalendarToken(account) {
 		return nil, fmt.Errorf("подключите календарь в настройках этой почтовой учётной записи")
 	}
@@ -67,7 +71,13 @@ func (s *Server) googleCalendar(account string) (calendar.Provider, error) {
 		s.calendarProviders = make(map[string]calendar.Provider)
 	}
 	if s.calendarProviders[account] == nil {
-		s.calendarProviders[account] = calendar.NewGoogle(s.newCalendarOAuth(account).AccessToken)
+		oauth := s.newCalendarOAuth(account)
+		s.calendarProviders[account] = calendar.NewGoogle(func(ctx context.Context) (string, error) {
+			if err := engine.RequireSource(s.eng.Store(), "calendar", account); err != nil {
+				return "", err
+			}
+			return oauth.AccessToken(ctx)
+		})
 	}
 	return s.calendarProviders[account], nil
 }
@@ -83,6 +93,10 @@ func (s *Server) beginCalendarGoogle(w http.ResponseWriter, r *http.Request) {
 	}
 	s.calendarMu.Lock()
 	defer s.calendarMu.Unlock()
+	if err := engine.RequireSource(s.eng.Store(), "calendar", account.Name); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	oauth := s.newCalendarOAuth(account.Name)
 	if oauth.ClientID == "" || oauth.ClientSecret == "" {
 		http.Error(w, "сохраните OAuth Client ID и секрет Google", http.StatusBadRequest)
@@ -116,6 +130,10 @@ func (s *Server) finishCalendarGoogle(w http.ResponseWriter, r *http.Request) {
 	s.calendarPending = nil
 	if _, err := s.calendarMailAccount(pending.account); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := engine.RequireSource(s.eng.Store(), "calendar", pending.account); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
 	email := s.eng.MailConf(pending.account).Username
@@ -183,6 +201,9 @@ func (s *Server) googleCalendarActions(req actionRequest) (string, error) {
 		if !s.hasCalendarToken(account.Name) {
 			return "", fmt.Errorf("подключите Google из настроек этой почтовой учётной записи")
 		}
+		if err := engine.RequireSource(st, "calendar", account.Name); err != nil {
+			return "", err
+		}
 		contacts, err := s.newCalendarOAuth(account.Name).AddressBook(req.ctx)
 		if err != nil {
 			return "", err
@@ -226,6 +247,9 @@ func (s *Server) googleCalendarActions(req actionRequest) (string, error) {
 				continue
 			}
 			provider, err := s.googleCalendar(col.Account)
+			if req.Action == "calendar_google_refresh" && errors.Is(err, engine.ErrSourceAssignedElsewhere) {
+				continue
+			}
 			if err != nil {
 				return "", err
 			}

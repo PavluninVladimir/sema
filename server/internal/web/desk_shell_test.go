@@ -83,6 +83,46 @@ func TestMailFolderKeepsPanelAddressAndSelectsFoldersTab(t *testing.T) {
 	}
 }
 
+func TestWikiToolbarKeepsPrimaryActionOutsideMobileMenu(t *testing.T) {
+	const addr = "tasks:personal~wiki"
+	doc := renderDeskShellTestScreen(t, Screen{
+		Addr: addr, Tab: addr, Tabs: []Chip{{Addr: addr, Name: "Страницы"}},
+		Buttons: []Button{
+			{Kind: "primary", Name: "Новая страница", Action: "$goto", Target: addr + ":new"},
+			{Name: "Шаблоны", Action: "$goto", Target: "tasks:personal~templates"},
+			{Name: "Импорт через MCP", Action: "$goto", Target: "tasks:personal~import"},
+		},
+		MenuButtons: []Button{
+			{Name: "Другие страницы", Action: "$goto", Target: addr + ":other"},
+		},
+	})
+	var actions, mobileActions []string
+	var menus int
+	visitDeskShellTestNodes(doc, func(n *html.Node) {
+		if n.Data != "details" || n.Parent == nil || deskShellTestAttr(n.Parent, "class") != "controls" {
+			return
+		}
+		menus++
+		if strings.Contains(deskShellTestAttr(n, "class"), "wiki-mobile-action") {
+			t.Error("общее меню должно оставаться доступным на широком экране")
+		}
+		visitDeskShellTestNodes(n, func(child *html.Node) {
+			if child.Data == "button" {
+				action := deskShellTestAttr(child, "hx-get")
+				actions = append(actions, action)
+				if strings.Contains(deskShellTestAttr(child, "class"), "wiki-mobile-action") {
+					mobileActions = append(mobileActions, action)
+				}
+			}
+		})
+	})
+	wantMobile := []string{"/ui?screen=tasks%3Apersonal~templates", "/ui?screen=tasks%3Apersonal~import"}
+	want := append(wantMobile, "/ui?screen=tasks%3Apersonal~wiki%3Aother")
+	if menus != 1 || !reflect.DeepEqual(actions, want) || !reflect.DeepEqual(mobileActions, wantMobile) {
+		t.Fatalf("меню Вики: %d, действия: %v, только на телефоне: %v", menus, actions, mobileActions)
+	}
+}
+
 func TestDeskShellSharesTheContentContractAcrossSections(t *testing.T) {
 	if got := deskContentKind(Screen{FirstRun: true}); got != "setup" {
 		t.Errorf("первый запуск без адреса распознан как %s", got)

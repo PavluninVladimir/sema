@@ -3,7 +3,7 @@ package web
 // Сам шаблон разметки. Вынесен отдельным файлом, чтобы он читался как
 // разметка, а не как строка посреди кода.
 
-const markupTemplate = `
+const markupTemplate = quickTaskTemplate + dayTemplate + `
 <aside id="menu" aria-label="Разделы"
   hx-get="/ui?screen={{.Addr | urlquery}}" hx-select="#menu" hx-target="#menu" hx-swap="outerHTML" hx-trigger="sema:menu"
   data-waiting="{{.Waiting}}">
@@ -46,6 +46,7 @@ const markupTemplate = `
     {{if and .Group (ne .Group $group)}}{{if hasIcon .GroupIcon}}<div class="group with-icon">{{icon .GroupIcon "group-icon"}}<span>{{.Group}}</span></div>{{else}}<button type="button" class="group collapsible" data-menu-section="{{.Group}}" aria-expanded="true" data-act="menu-section"><span>{{.Group}}</span><svg class="group-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5l3 3 3-3"></path></svg></button>{{end}}{{$group = .Group}}{{end}}
     {{template "menu-item" .}}
   {{end}}
+  <div class="phone-theme"><button type="button" class="item" data-shell-update><span class="item-name">Обновить приложение</span></button></div>
   {{if .Footer}}<div class="footer">
     {{range .Footer}}
     <div class="line">
@@ -57,8 +58,10 @@ const markupTemplate = `
   </div>{{end}}
 </aside>
 
-<main id="middle">
 {{$mailPanel := eq .PanelKind "mail"}}
+{{$mailIndex := false}}
+{{if $mailPanel}}{{range .Blocks}}{{if eq .Style "mail-empty"}}{{$mailIndex = true}}{{end}}{{end}}{{end}}
+<main id="middle"{{if $mailIndex}} class="mail-index"{{end}}>
 {{$mailWorkspace := or $mailPanel (deskAddress .Addr "mail-client:folders") (deskAddress .Addr "mail-client:folder") (deskAddress .Addr "mail-client:letter") (deskAddress .Addr "mail-client:drafts") (deskAddress .Addr "mail-client:sent")}}
 {{$mailSearch := and .Search $mailPanel}}
 {{$memoryPage := deskAddress .Addr "memory"}}
@@ -106,6 +109,7 @@ const markupTemplate = `
   {{template "centre-launch" .}}
   </div>
   {{end}}
+  {{if .Day}}<input type="search" class="day-filter" placeholder="Поиск по разделу" aria-label="Поиск по разделу">{{end}}
   {{$panelGroup := ""}}
   {{if $mailPanel}}<div class="letter-rows">{{end}}
   {{range .Panel}}
@@ -125,11 +129,11 @@ const markupTemplate = `
       <button class="item {{if .Selected}}selected{{end}}"{{if .Selected}} aria-current="page"{{end}}
               hx-get="/ui?screen={{.Addr}}{{if .Query}}&amp;search={{.Query | urlquery}}{{end}}" hx-target="#window" hx-swap="innerHTML">
         {{if eq .Kind "letter"}}<span class="letter-avatar" aria-hidden="true">{{firstLetter .Name}}</span>{{end}}
-        {{if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
+        {{if and $.Day .Tint}}<span class="day-folder" style="color:{{.Tint}}">{{icon "folder" "item-icon"}}</span>{{else if hasIcon .Icon}}{{icon .Icon "item-icon"}}{{end}}
         {{if and .Level (not $sections) (ne .Kind "letter")}}<span class="dot" style="background:var(--{{.Level}})"></span>{{end}}
         {{if eq .Kind "thread"}}<svg class="thread-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 3.5h9v6H5l-3 2.5z"></path><path d="M11 6.5h3v6l-2-1.5H7"></path></svg>{{end}}
         <span class="body">{{if eq .Kind "letter"}}<span class="letter-name"><span class="letter-unread" role="img" aria-label="Непрочитанное"{{if not .Unread}} hidden{{end}}></span><span class="title">{{.Name}}</span>{{if .Starred}}<span class="letter-star" role="img" aria-label="Со звездой">★</span>{{end}}{{if .Count}}<time class="letter-time">{{.Count}}</time>{{end}}</span>{{else}}<span class="title">{{.Name}}</span>{{end}}
-        {{if .Small}}<span class="caption">{{.Small}}</span>{{end}}{{if .Preview}}<span class="letter-preview">{{.Preview}}</span>{{end}}</span>
+        {{if .Small}}<span class="caption">{{.Small}}</span>{{end}}{{if .Preview}}<span class="letter-preview{{if and (eq .Kind "letter") (eq .Level "warn")}} library-unlinked{{end}}">{{.Preview}}</span>{{end}}</span>
         {{if and .Count (ne .Kind "letter")}}<span class="counter{{if and $sections .Level}} {{.Level}}{{end}}">{{.Count}}</span>{{else if and .Level $sections}}<span class="mark {{.Level}}" role="img" aria-label="есть замечания"></span>{{end}}
       </button>
       {{with .Delete}}
@@ -154,7 +158,8 @@ const markupTemplate = `
 {{end}}
 {{$contentKind := deskKind .}}
 {{$files := eq $contentKind "files"}}
-<section id="screen" class="screen" data-content-parity="{{$contentKind}}"{{if $mailWorkspace}} data-mail-workspace{{end}}{{if deskAddress .Addr "tasks:personal"}} data-personal-parity{{end}}{{if $memoryPage}} data-memory-content{{end}}
+{{$wikiToolbar := and (eq $contentKind "wiki") .Tabs (gt (len .Buttons) 1)}}
+<section id="screen"{{if .Day}} data-day-view{{end}}{{if .WikiData}} data-wiki="{{.WikiData}}"{{end}} class="screen" data-content-parity="{{$contentKind}}"{{if $mailWorkspace}} data-mail-workspace{{end}}{{if deskAddress .Addr "tasks:personal"}} data-personal-parity{{end}}{{if $memoryPage}} data-memory-content{{end}}
   data-screen="{{.Addr}}" data-limit="{{.Limit}}" data-filter="{{.Filter}}"
   data-poll="{{.PollSec}}" data-poll-wired="{{.PollSecWired}}"
   data-prefetch="{{.Prefetch}}" data-prefetch-ms="{{.PrefetchMs}}"
@@ -171,7 +176,7 @@ const markupTemplate = `
   hx-get="/ui?screen={{.Addr | urlquery}}{{if .Filter}}&filter={{.Filter | urlquery}}{{end}}{{if .SearchQuery}}&search={{.SearchQuery | urlquery}}{{end}}{{if .Limit}}&limit={{.Limit}}{{end}}"
   hx-select="#feed" hx-target="#feed" hx-swap="outerHTML" hx-select-oob="#menu"
   hx-trigger="sema:refresh{{if .Composer}}, every {{.PollSec}}s{{end}}">
-  <div class="header">
+  <div class="header{{if $wikiToolbar}} wiki-toolbar{{end}}">
     {{if not (or $mailWorkspace (and (eq .PanelKind "sections") .Search))}}{{template "centre-launch" .}}{{end}}
     <button class="action burger" data-panel="menu" aria-label="меню" data-act="panel">☰</button>
     {{/* Список слева — содержимое экрана (скрипты), а на телефоне места
@@ -180,6 +185,10 @@ const markupTemplate = `
     {{if and (or .Panel $mailSearch) (ne .PanelKind "sections")}}<button class="action panel-picker" data-panel="panel" type="button"
       aria-label="{{.PanelTitle}} — открыть список" aria-haspopup="dialog" aria-controls="panel" aria-expanded="false"
       data-act="panel">{{.PanelTitle}} <span class="chevron-down" aria-hidden="true">⌄</span></button>{{end}}
+    {{if and $mailPanel (not $mailIndex) .Tab}}
+    {{$back := .Tab}}{{range .Panel}}{{if and .Selected (eq .Kind "letter")}}
+    <button class="action mail-compact-return" type="button" hx-get="/ui?screen={{$back | urlquery}}" hx-target="#window" hx-swap="innerHTML">‹ К письмам</button>
+    {{end}}{{end}}{{end}}
     <div class="heading">
       {{if not (and (eq .PanelKind "sections") .Search)}}{{template "phone-bell" .}}{{end}}
       {{if $memoryReturn}}<button class="action memory-return-page" type="button" data-memory-return hidden></button>{{end}}
@@ -218,11 +227,12 @@ const markupTemplate = `
         {{if .OptionSet}}<option value="{{.Value}}" selected>{{.Value}}</option>{{else}}{{$val := .Value}}{{range .Options}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}{{end}}
       </select></label>
       {{end}}
-      {{range .Buttons}}{{if and $mailWorkspace (eq .Action "$goto") (deskAddress .Target "mail-client:new")}}
+      {{range .Buttons}}{{if eq .Action "desk_wiki_delete"}}{{template "wiki-delete-button" .}}{{else if and $mailWorkspace (eq .Action "$goto") (deskAddress .Target "mail-client:new")}}
       <div class="mail-compose-reader">{{template "mail-compose-launch" .}}</div>
-      {{else}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+      {{else}}<button class="action {{.Kind}}" {{attrs .}}>{{if and (eq .Name "Добавить задачу") (eq .Action "$goto") (deskAddress .Target "tasks:personal~new")}}Открыть полную форму{{else}}{{.Name}}{{end}}</button>{{end}}{{end}}
       {{$otherMailActions := false}}
       {{if $mailWorkspace}}
+        <div class="mail-wide-actions">
         {{range .MenuButtons}}
         {{if or (eq .Action "refresh") (and (eq .Action "$goto") (deskAddress .Target "mail-client:folder"))}}
         <button type="button" class="action mail-tool" aria-label="{{.Name}}" title="{{.Name}}" {{attrs .}}>
@@ -237,21 +247,33 @@ const markupTemplate = `
           <svg class="icon-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
         </button>
         {{end}}
+        </div>
       {{end}}
       {{$storagesOnly := false}}
       {{if $files}}{{range .MenuButtons}}{{if and (eq .Action "$goto") (eq .Target "settings:storages")}}
       <button class="action {{.Kind}} files-wide-action" {{attrs .}}>{{.Name}}</button>
       {{$storagesOnly = eq (len $.MenuButtons) 1}}
       {{end}}{{end}}{{end}}
-      {{if and .MenuButtons (or (not $mailWorkspace) $otherMailActions)}}
-      <details class="row-menu{{if $storagesOnly}} files-narrow-menu{{end}}">
+      {{if or .MenuButtons $wikiToolbar (and $mailWorkspace $navigation.Settings)}}
+      <details class="row-menu{{if $wikiToolbar}} wiki-toolbar-menu{{if not .MenuButtons}} wiki-mobile-action{{end}}{{end}}{{if $storagesOnly}} files-narrow-menu{{end}}{{if and $mailWorkspace (not $otherMailActions)}} mail-mobile-action{{end}}">
         <summary class="more" aria-label="Ещё действия"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></summary>
         <div class="dropdown">
-          {{range .MenuButtons}}{{if not (and $mailWorkspace (or (eq .Action "refresh") (and (eq .Action "$goto") (deskAddress .Target "mail-client:folder"))))}}
-          <button class="menu-item {{if eq .Kind "destructive"}}danger{{end}}{{if and $files (eq .Action "$goto") (eq .Target "settings:storages")}} files-narrow-action{{end}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+          {{if $wikiToolbar}}{{range .Buttons}}{{if and (ne .Kind "primary") (ne .Action "desk_wiki_delete")}}
+          <button type="button" class="menu-item wiki-mobile-action{{if eq .Kind "destructive"}} danger{{end}}" {{attrs .}}>{{.Name}}</button>
+          {{end}}{{end}}{{end}}
+          {{range .MenuButtons}}
+          {{$mailShortcut := and $mailWorkspace (or (eq .Action "refresh") (and (eq .Action "$goto") (deskAddress .Target "mail-client:folder")))}}
+          <button class="menu-item{{if eq .Kind "destructive"}} danger{{end}}{{if and $files (eq .Action "$goto") (eq .Target "settings:storages")}} files-narrow-action{{end}}{{if $mailShortcut}} mail-mobile-action{{end}}" {{attrs .}}>{{.Name}}</button>
+          {{end}}
+          {{if and $mailWorkspace $navigation.Settings}}
+          <button type="button" class="menu-item mail-mobile-action" data-centre-open data-centre-owner="{{.Owner}}" aria-controls="desk-settings" aria-expanded="false">Настройки</button>
+          <button type="button" class="menu-item mail-mobile-action" data-mail-section="assist" aria-controls="mail-assist" aria-expanded="false">Помощник Сёма</button>
+          <button type="button" class="menu-item mail-mobile-action" data-mail-section="day" aria-controls="mail-day" aria-expanded="false">Календарь и задачи</button>
+          {{end}}
         </div>
       </details>
-      {{else if and (not $mailWorkspace) (or .Buttons .Selects)}}
+      {{end}}
+      {{if and (not .MenuButtons) (not $mailWorkspace) (or .Buttons .Selects)}}
       {{/* место под «···» занято всегда: на «В спаме» меню есть, на «Белом
            списке» нет, и «Разрешить адрес» ездила на ширину кнопки */}}
       <span class="more-slot" aria-hidden="true"></span>
@@ -337,7 +359,9 @@ const markupTemplate = `
   <div class="feed" id="feed"{{if .Composer}} role="log" aria-live="polite" aria-relevant="additions" aria-label="Переписка"{{end}}{{if $loadingFolders}}
        aria-busy="true" hx-get="/ui?screen=mail-client%3Afolders" hx-trigger="load delay:2s"
        hx-target="this" hx-select="#feed" hx-swap="outerHTML"{{end}}>
-    {{with .Inbox}}
+    {{if and (not .Day) .QuickTaskList}}{{template "quick-task"}}{{end}}
+    {{if .Day}}{{template "day-view" .Day}}
+    {{else}}{{with .Inbox}}
     <div class="inbox-layout">
       <section class="inbox-groups" aria-label="Входящие">
         <h2>Входящие</h2>
@@ -389,6 +413,7 @@ const markupTemplate = `
         <p class="desk-empty">Здесь пока пусто.</p>
       {{end}}
     </div>
+    {{end}}
     {{end}}
   </div>
 
@@ -588,7 +613,7 @@ const markupTemplate = `
   {{end}}
 
   {{if eq .Kind "кнопки"}}
-  <div class="right-side" style="justify-content:flex-start">
+  <div class="right-side{{if eq .Style "library-tabs"}} library-tabs{{end}}" style="justify-content:flex-start">
     {{range .Buttons}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}
   </div>
   {{end}}
@@ -817,7 +842,7 @@ const markupTemplate = `
       {{else if .GoTo}}
         <a class="calendar-day" href="#screen={{.GoTo}}" aria-label="{{.Caption}}"{{if eq .Style "today"}} aria-current="date"{{end}}>
           <time datetime="{{.ID}}">{{.Text}}</time>
-          <span class="calendar-dots" aria-hidden="true">{{range .Children}}<i></i>{{end}}</span>
+          <span class="calendar-dots" aria-hidden="true">{{range .Children}}{{if and (eq .Style "project-meeting") .Pills}}<i style="background-color:{{(index .Pills 0).Text}}"></i>{{else}}<i></i>{{end}}{{end}}</span>
         </a>
       {{else}}
         <div class="calendar-day"{{if eq .Style "today"}} aria-current="date"{{end}}>
@@ -1053,10 +1078,12 @@ const markupTemplate = `
     <div class="not-saved" hidden></div>
   </form>
   {{else}}
-  <form class="form{{if eq .Style "rows"}} rows{{end}}" {{if eq .Style "mail-compose"}}data-mail-compose hx-post="/do?mail-compose=1" hx-encoding="multipart/form-data"{{else}}hx-post="/do"{{end}} hx-target="#window" hx-swap="innerHTML">
-    {{if .Title}}<h2 class="form-title">{{.Title}}</h2>{{end}}
+  {{if eq .Style "library-search"}}<details class="library-ask"><summary>✦  {{.Title}}</summary>{{end}}
+  <form class="form{{if eq .ID "personal-task"}} task-editor{{end}}{{if eq .Style "rows"}} rows{{end}}{{if eq .Style "library-link"}} library-link{{end}}{{if eq .Style "library-search"}} library-search{{end}}" {{if eq .Style "mail-compose"}}data-mail-compose hx-post="/do?mail-compose=1" hx-encoding="multipart/form-data"{{else}}hx-post="/do"{{end}} hx-target="#window" hx-swap="innerHTML">
+    {{if and .Title (ne .Style "library-search")}}<h2 class="form-title">{{.Title}}</h2>{{end}}
     {{if .Caption}}<p class="form-intro">{{.Caption}}</p>{{end}}
-    {{template "form-fields" .}}
+    {{if eq .Style "library-link"}}<label class="library-all"><input type="checkbox" checked data-library-all> Письмо и все вложения</label>{{end}}
+    {{if eq .ID "personal-task"}}{{template "task-fields" .}}{{else}}{{template "form-fields" .}}{{end}}
     {{/* снятый флажок браузер не шлёт вовсе: список тумблеров формы
          говорит серверу, какие из них выключены, а какие не при чём */}}
     {{with toggleNames .Fields}}<input type="hidden" name="toggles" value="{{.}}">{{end}}
@@ -1064,9 +1091,10 @@ const markupTemplate = `
          отступа сверху, и кнопка липла к последнему полю */}}
     {{if eq .Style "mail-compose"}}<p class="not-saved" role="alert" hidden></p>{{end}}
     <div class="form-actions">
-      {{range .Buttons}}<button class="action {{.Kind}}" type="submit" name="_кнопка" value="{{.Action}}|{{.Target}}">{{.Name}}</button>{{end}}
+      {{$libraryLink := eq .Style "library-link"}}{{range .Buttons}}{{if and $libraryLink (eq .Action "$goto")}}<a class="action" href="#screen={{.Target}}">{{.Name}}</a>{{else}}<button class="action {{.Kind}}" type="submit" name="_кнопка" value="{{.Action}}|{{.Target}}">{{.Name}}</button>{{end}}{{end}}
     </div>
   </form>
+  {{if eq .Style "library-search"}}</details>{{end}}
   {{end}}
   {{end}}
 
@@ -1101,13 +1129,16 @@ const markupTemplate = `
         </div>
         {{end}}
         {{if and .Title .MetaInline}}<div class="main">{{if $linkInTitle}}{{template "row-link" .}}{{else}}{{.Title}}{{end}}</div>{{end}}
-        {{if .Caption}}<div class="caption">{{.Caption}}</div>{{end}}
+        {{with wikiRowCaption .}}<div class="caption">{{.}}</div>{{end}}
         {{if .Facts}}<div class="facts">{{range .Facts}}<span><span class="label">{{.Label}}</span><span class="value">{{.Value}}</span></span>{{end}}</div>{{end}}
         {{if and .Meta (eq .Style "mail-inbox-row")}}<div class="mail-source" title="{{.Meta}}">{{.Meta}}</div>
         {{else if and .Meta (not .MetaInline)}}<div class="meta">{{.Meta}}</div>{{end}}
         {{if .Fraction}}<div class="gauge"><div class="fill" style="width:{{percent .Fraction}}"></div></div>{{end}}
       </div>
       <div class="right-side">
+        {{if eq .Style "library-columns"}}<span class="library-save-head">Скачать</span>{{end}}
+        {{if eq .Style "library-upload"}}<label class="action library-choose">Выбрать файл…<input type="file" accept=".docx,.xlsx,.pdf" data-library-upload></label><span class="library-status" role="status"></span>{{end}}
+        {{if and .FileID (or (eq .Style "library-docx") (eq .Style "library-xlsx") (eq .Style "library-pdf"))}}<a class="library-download" href="/api/files/{{.FileID}}" download="{{.Name}}" aria-label="Скачать {{.Name}}" title="Скачать оригинал">↓</a>{{end}}
         {{if .Sparkline}}<svg class="sparkline" viewBox="0 0 160 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="{{.Sparkline}}"/></svg>{{end}}
         {{if .CountdownTo}}<span class="pill info countdown" data-until="{{.CountdownTo}}">…</span>{{end}}
         {{range .Pills}}<span class="pill {{.Level}}">{{.Text}}</span>{{end}}
@@ -1182,7 +1213,8 @@ const markupTemplate = `
 {{/* Кнопка действия. С вариантами (Options) — короткое меню: «Позже» →
      через час, завтра в 9, в понедельник; варианты — те же кнопки и
      смахиванием строки находятся так же */}}
-{{define "action-button"}}{{if .Options}}<details class="row-menu action-options"><summary class="action {{.Kind}}"{{if .Swipe}} data-swipe-menu="{{.Swipe}}"{{end}}>{{.Name}}</summary><div class="dropdown">{{range .Options}}<button class="menu-item" {{attrs .}}>{{.Name}}</button>{{end}}</div></details>{{else}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
+{{define "wiki-delete-button"}}<button type="button" class="action wk-delete" aria-label="{{.Name}}" title="{{.Name}}" {{attrs .}}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6m4-6v6"/></svg></button>{{end}}
+{{define "action-button"}}{{if eq .Action "desk_wiki_delete"}}{{template "wiki-delete-button" .}}{{else if .Options}}<details class="row-menu action-options"><summary class="action {{.Kind}}"{{if .Swipe}} data-swipe-menu="{{.Swipe}}"{{end}}>{{.Name}}</summary><div class="dropdown">{{range .Options}}<button class="menu-item" {{attrs .}}>{{.Name}}</button>{{end}}</div></details>{{else}}<button class="action {{.Kind}}" {{attrs .}}>{{.Name}}</button>{{end}}{{end}}
 
 {{define "row-controls"}}
   {{$row := .}}
@@ -1420,6 +1452,14 @@ const markupTemplate = `
         </div>
       {{else if eq .Kind "file"}}
         <input id="fld-{{.AnchorID}}" type="file" name="{{.Name}}" multiple>
+      {{else if and (eq .Kind "picker") (eq .Name "meeting_color")}}
+        <div class="project-palette" role="radiogroup" aria-label="{{.Label}}">
+          {{$val := .Value}}{{$labels := .OptionLabels}}
+          {{range $i, $opt := .Options}}
+          <label title="{{at $labels $i}}"><input type="radio" name="meeting_color" value="{{$opt}}" aria-label="{{at $labels $i}}" {{if eq $opt $val}}checked{{end}}>
+          {{if $opt}}<span style="background-color:{{$opt}}"></span>{{else}}Без цвета{{end}}</label>
+          {{end}}
+        </div>
       {{else if eq .Kind "picker"}}
         <select id="fld-{{.AnchorID}}" name="{{.Name}}" {{if .Signatures}}data-mail-signatures{{end}} {{if .Immediate}}hx-post="/do" hx-target="#window" hx-swap="innerHTML" hx-include="closest form"{{end}}>
           {{$val := .Value}}{{$labels := .OptionLabels}}{{$signatures := .Signatures}}{{range $i, $opt := .Options}}<option value="{{$opt}}" {{if eq $opt $val}}selected{{end}}{{if $signatures}} data-mail-signature="{{at $signatures $i}}"{{end}}>{{with at $labels $i}}{{.}}{{else}}{{$opt}}{{end}}</option>{{end}}

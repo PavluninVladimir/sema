@@ -56,6 +56,7 @@ var workLiveParams = []settingParam{
 
 // workChatParams — поля вкладки «Чаты и ветки».
 var workChatParams = []settingParam{
+	{"chat_required", "memory.chat_required", "обязательная память чата"},
 	{"script_retention", engine.ScriptRetentionKey, "срок хранения неиспользуемых скриптов"},
 	{"cmd_ttl", "chats.command_ttl_h", "срок чатов команд"},
 	{"nudge_after", "chats.nudge_after_min", "через сколько пинать чат"},
@@ -157,6 +158,11 @@ func (s *Server) buildWorkScreen(doc *Document) error {
 func (s *Server) buildWorkChats(doc *Document) error {
 	doc.Subheading = "Срок чатов команд, пинатель и хвост ветки"
 	add := func(c Component) { doc.Components = append(doc.Components, c) }
+
+	add(Component{Type: "form", ID: "chat-memory", Title: "Память чата", Style: formRows, Fields: []Field{
+		s.settingField("memory.chat_required", "chat_required", "Требовать доступ к памяти перед ответом",
+			"Если у Сёмы нет доступа ни к одной области памяти, он попросит настроить доступ и приостановит ответ.", ""),
+	}, Submit: &Action{Action: "set_chat_settings", Label: "Сохранить"}})
 
 	add(Component{Type: "form", ID: "work-chats", Title: "Чаты команд", Style: formRows, Fields: []Field{
 		s.settingField("chats.command_ttl_h", "cmd_ttl", "Чаты команд живут",

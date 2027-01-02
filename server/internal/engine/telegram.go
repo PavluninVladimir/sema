@@ -11,6 +11,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/llm"
@@ -615,9 +616,13 @@ func (e *Engine) ListenTelegram(ctx context.Context) {
 // забытую останавливает. Отдельной функцией с подставляемым слушателем,
 // потому что проверять «упала одна — работает вторая» надо без сети.
 func (e *Engine) tgSupervisor(ctx context.Context, step time.Duration, listen func(context.Context, string)) {
+	var listeners sync.WaitGroup
+	defer func() {
+		e.tgStopAll()
+		listeners.Wait()
+	}()
 	for {
 		if ctx.Err() != nil {
-			e.tgStopAll()
 			return
 		}
 		need := map[string]bool{}
@@ -643,7 +648,7 @@ func (e *Engine) tgSupervisor(ctx context.Context, step time.Duration, listen fu
 				own, stop := context.WithCancel(ctx)
 				e.tgListeners[phone] = stop
 				create = append(create, phone)
-				go func(phone string, ctx context.Context) {
+				listeners.Go(func() {
 					// паника в чужом протоколе не должна уносить остальные
 					// учётки вместе с сервером
 					defer func() {
@@ -657,8 +662,8 @@ func (e *Engine) tgSupervisor(ctx context.Context, step time.Duration, listen fu
 						}
 						e.tgLive.Unlock()
 					}()
-					listen(ctx, phone)
-				}(phone, own)
+					listen(own, phone)
+				})
 			}
 		}
 		e.tgLive.Unlock()
@@ -666,7 +671,6 @@ func (e *Engine) tgSupervisor(ctx context.Context, step time.Duration, listen fu
 			log.Printf("telegram: поднимаю слушателя учётки %s", phone)
 		}
 		if !sleepCtx(ctx, step) {
-			e.tgStopAll()
 			return
 		}
 	}
@@ -1072,7 +1076,7 @@ func (e *Engine) tgAdminCommand(ctx context.Context, c *store.TGChat, incoming s
 	thread := e.chatForOutput(semaChat)
 	stream := talk.newStream(thread)
 	stopStream := stream.start()
-	replyErr := e.ChatReply(ctx, thread, incoming)
+	replyErr := e.ChatReply(e.requireChatMemory(ctx), thread, incoming)
 	stopStream() // дождаться конца начатого обращения: итог кладётся только после него
 
 	answer := ""

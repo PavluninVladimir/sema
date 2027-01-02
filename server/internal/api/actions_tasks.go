@@ -43,25 +43,16 @@ func (s *Server) tasksActions(req actionRequest) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if title := strings.TrimSpace(req.Params["what"]); title != "" {
-			if err := s.eng.Store().SetTaskTitle(id, title); err != nil {
-				return "", err
-			}
-			if err := s.eng.Store().SetTaskPrompt(id, title); err != nil {
-				return "", err
-			}
-		}
-		if when := scheduleFromForm(req.Params); when != "" {
-			if err := s.eng.RescheduleTask(id, when); err != nil {
-				return "", err
-			}
+		if err := s.eng.EditTask(id, req.Params["what"], scheduleFromForm(req.Params),
+			req.Params["executor"], req.Params["confirm_executor"] == "true"); err != nil {
+			return "", err
 		}
 		s.mu.Lock()
 		s.editTaskID = 0
 		s.mu.Unlock()
 		return "", nil
 	case "create_task":
-		if err := s.eng.CreateTask(req.Params["what"], scheduleFromForm(req.Params)); err != nil {
+		if err := s.eng.CreateRoutedTask(req.Params["what"], scheduleFromForm(req.Params), req.Params["executor"]); err != nil {
 			return "", err
 		}
 		s.mu.Lock()
@@ -73,8 +64,7 @@ func (s *Server) tasksActions(req actionRequest) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		s.eng.RunTaskByID(context.Background(), id)
-		return "", nil
+		return "", s.eng.RunTaskByID(context.Background(), id)
 	case "rename_task":
 		id, err := one()
 		if err != nil {

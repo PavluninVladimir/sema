@@ -19,7 +19,7 @@ func (s *Server) agendaControls() []Component {
 	mode.Type, mode.Value = "picker", a.Mode
 	mode.Options = []string{store.ProfileNormal, store.ProfileLocal, store.ProfileHybrid}
 	mode.OptionLabels = []string{"Обычная", "На устройстве", "Гибридная"}
-	share := s.settingField("agenda.preferences", "visibility", "Общая повестка Desk", "Сроки задач и направления резервирования выбираются отдельно в Desk.", "")
+	share := s.settingField("agenda.preferences", "visibility", "Общая повестка на Mac", "Сроки задач и направления резервирования выбираются отдельно в приложении на Mac.", "")
 	share.Type, share.Value = "picker", a.Visibility
 	share.Options = []string{"hidden", "busy", "details"}
 	share.OptionLabels = []string{"Скрыть события", "Только занятость", "С названиями"}
@@ -36,7 +36,7 @@ func (s *Server) agendaControls() []Component {
 
 func (s *Server) saveAgendaProfile(req actionRequest) error {
 	if auth.DeskOn() && !req.desk {
-		return fmt.Errorf("приватность этого профиля настраивается только в Desk")
+		return fmt.Errorf("приватность этого профиля настраивается только в приложении на Mac")
 	}
 	st := s.eng.Store()
 	a, rev, err := st.AgendaSettings()
@@ -53,11 +53,11 @@ func (s *Server) saveAgendaProfile(req actionRequest) error {
 		a.Visibility = visibility
 	}
 	if !a.Valid() {
-		return fmt.Errorf("проверьте режим и снимите несовместимые направления резервирования в Desk")
+		return fmt.Errorf("проверьте режим и снимите несовместимые направления резервирования в приложении на Mac")
 	}
 	for _, r := range a.Routes {
 		if strings.HasPrefix(r.To, "remote:") && a.Mode != store.ProfileHybrid {
-			return fmt.Errorf("сначала отключите удалённые резервы в Desk")
+			return fmt.Errorf("сначала отключите удалённые резервы в приложении на Mac")
 		}
 	}
 	return st.SaveAgendaSettings(a, rev)

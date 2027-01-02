@@ -264,6 +264,11 @@ func TestKnowledgeUpgrade(t *testing.T) {
 	for range 2 {
 		s, e := Open(path)
 		fedCheck(t, e)
+		projects, e := s.PersonalProjects()
+		fedCheck(t, e)
+		if len(projects) != 1 || projects[0].ID != "SIR" || projects[0].CustomFields != "[]" {
+			t.Fatalf("projects after migration: %+v", projects)
+		}
 		task, e := s.PersonalTask("T")
 		fedCheck(t, e)
 		page, e := s.WikiPage("W")
@@ -299,5 +304,39 @@ func TestKnowledgeParallelEdits(t *testing.T) {
 	fedCheck(t, e)
 	if task.Version != 2 {
 		t.Fatal(task)
+	}
+}
+
+func TestProjectCustomFields(t *testing.T) {
+	s := testStore(t)
+	fields := `[{"name":"Клиент","value":"Восток"}]`
+	p := PersonalProject{ID: "CUSTOM", Name: "Проект", Owner: "Я", Phase: "В работе", CustomFields: fields}
+	fedCheck(t, s.SaveProject(p))
+	fedCheck(t, s.SaveProject(p)) // retry the create form
+	projects, e := s.PersonalProjects()
+	fedCheck(t, e)
+	if len(projects) != 1 || projects[0].CustomFields != fields {
+		t.Fatalf("created: %+v", projects)
+	}
+	first := projects[0]
+	p = first
+	p.Name, p.CustomFields = "Новое название", ""
+	fedCheck(t, s.SaveProject(p))
+	first.Name, first.CustomFields = "Устаревшая форма", "[]"
+	if e := s.SaveProject(first); e == nil {
+		t.Fatal("stale update succeeded")
+	}
+	projects, e = s.PersonalProjects()
+	fedCheck(t, e)
+	if len(projects) != 1 || projects[0].CustomFields != fields || projects[0].Name != p.Name {
+		t.Fatalf("unrelated and stale edits: %+v", projects)
+	}
+	p = projects[0]
+	p.CustomFields = "[]"
+	fedCheck(t, s.SaveProject(p))
+	projects, e = s.PersonalProjects()
+	fedCheck(t, e)
+	if len(projects) != 1 || projects[0].CustomFields != "[]" {
+		t.Fatalf("cleared: %+v", projects)
 	}
 }

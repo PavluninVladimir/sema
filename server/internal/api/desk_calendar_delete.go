@@ -79,6 +79,10 @@ func (s *Server) deleteDeskEvent(req actionRequest, e calendar.Event) (string, e
 	if !exchange {
 		return req.Screen, s.deleteCalendarEvent(req, e)
 	}
+	change, err := s.meetingChange(e, e, true, nil)
+	if err != nil {
+		return "", err
+	}
 	if err := s.eng.DeleteExchangeAppointment(req.ctx, e); err != nil {
 		s.deskData.meetings.expireAccount(name)
 		return "", err
@@ -100,5 +104,5 @@ func (s *Server) deleteDeskEvent(req actionRequest, e calendar.Event) (string, e
 		}
 		r.items = kept
 	}
-	return req.Screen, s.eng.Store().RecordAgendaUpdates(s.agendaSourceUpdate(e, true)...)
+	return req.Screen, s.eng.Store().RecordExchangeChange(change, s.agendaSourceUpdate(e, true)...)
 }

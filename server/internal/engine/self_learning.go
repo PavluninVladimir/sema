@@ -393,7 +393,7 @@ func (e *Engine) judgeDraft(ctx context.Context, d *store.SkillDraft, old *store
 		if m.Name == author || !m.Active {
 			continue
 		}
-		if class := llm.ClassOf(ctx); class != "" && class != store.ClassPlain && e.ModelIsCloud(m.Name) {
+		if class := llm.ClassOf(ctx); class != "" && class != store.ClassPlain && e.modelOutside(m.Name) {
 			continue
 		}
 		judge = m.Name
@@ -411,7 +411,7 @@ func (e *Engine) judgeDraft(ctx context.Context, d *store.SkillDraft, old *store
 		what = "правка к существующему"
 		_ = old
 	}
-	if e.ModelIsCloud(judge) && sentClass(d.Text) == store.ClassSecret {
+	if e.modelOutside(judge) && sentClass(d.Text) == store.ClassSecret {
 		return "судья: секретное наружу не отправляю — черновик судите сами"
 	}
 	cctx, cancel := context.WithTimeout(llm.WithConsumer(ctx, "core:judge"), 2*time.Minute)

@@ -65,7 +65,7 @@ function display() {
   el('hint').textContent = 'Загружаю снимок Desk…';
   desk.onload = () => {
     const ref = referenceSizes.find(([w,h]) => [1,2].some(k => desk.naturalWidth === w*k && desk.naturalHeight === h*k));
-    if (!ref) {el('hint').textContent = 'Размер снимка Desk не поддерживается.'; return;}
+    if (!ref) {el('hint').textContent = 'Размер снимка приложения на Mac не поддерживается.'; return;}
     if (matchDesk && dimensions() !== ref) {
       size.value = String(ref[0]);
       scaleStage();

@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/PavluninVladimir/sema/server/internal/auth"
+	"github.com/PavluninVladimir/sema/server/internal/engine"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -66,8 +68,15 @@ func (s *Server) watchDeskBoxes(configs map[string]*store.MailConf) {
 }
 func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 	d := &s.deskData.syncer
-	defer w.stop()
 	name := w.key.name
+	defer func() {
+		w.stop()
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.boxes[name] == w {
+			delete(d.boxes, name)
+		}
+	}()
 	notify := make(chan struct{}, 1)
 	ready := make(chan struct{}, 1)
 	ended := make(chan error, 1)
@@ -79,7 +88,11 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 	}
 	state := func(label string) { d.mu.Lock(); w.state = label; d.mu.Unlock() }
 	var started time.Time
+	mailAllowed := func() bool { return s.eng.RequireMailSource(name) == nil }
 	start := func() {
+		if !mailAllowed() {
+			return
+		}
 		started = time.Now()
 		go func() {
 			ended <- s.eng.WatchDeskMail(ctx, name, func() {
@@ -100,14 +113,23 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 	defer lease.Stop()
 	var retry, burst <-chan time.Time
 	var backoff time.Duration
-	var connected, reconnecting bool
+	var connected, reconnecting, reading bool
+	reading = mailAllowed()
+	if !reading {
+		state("Почту загружает другое устройство")
+	}
 	// Список папок прогревает входящие, сам по себе наблюдатель писем не меняет.
 	refresh := func() {
+		if !mailAllowed() {
+			return
+		}
 		s.deskData.folders.expireAccount(name)
 		s.deskData.mail.expirePages(w.key)
 		s.deskData.folders.get(w.key, func() ([]deskFolder, string) { return s.readDeskFolders(w.key, true) })
 	}
-	s.deskData.folders.get(w.key, func() ([]deskFolder, string) { return s.readDeskFolders(w.key, true) })
+	if reading {
+		s.deskData.folders.get(w.key, func() ([]deskFolder, string) { return s.readDeskFolders(w.key, true) })
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -133,8 +155,17 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 			refresh()
 		case <-check.C:
 			// Подписка охватывает только входящие. Календарь обновляется отдельно.
-			if !connected {
-				refresh()
+			if mailAllowed() {
+				if !reading && !w.timer {
+					start()
+				}
+				if !connected {
+					refresh()
+				}
+				reading = true
+			} else {
+				reading, connected, retry = false, false, nil
+				state("Почту загружает другое устройство")
 			}
 			s.warmMeetings(w.key)
 		case <-ready:
@@ -146,6 +177,11 @@ func (s *Server) watchDeskBox(ctx context.Context, w *deskWatch) {
 				trigger()
 			}
 		case err := <-ended:
+			if errors.Is(err, engine.ErrSourceAssignedElsewhere) {
+				reading, connected, retry = false, false, nil
+				state("Почту загружает другое устройство")
+				continue
+			}
 			select {
 			case <-ready:
 			default:

@@ -139,14 +139,14 @@ func TestPWAIncomingAndDeskShareSelection(t *testing.T) {
 	id := deskLetterAddress(0, m.ID, "")
 	desk, err := s.buildScreenForPhone(id, "", "", 50, false, false, deskLayout)
 	if err != nil || desk.ActivePanel != id {
-		t.Fatal("письмо в Desk", err)
+		t.Fatal("письмо в приложении на Mac", err)
 	}
 	r := serve(s, asBrowser("GET", "/ui?screen="+url.QueryEscape(id), "", session))
 	if r.Code != 200 {
 		t.Fatal(r.Code)
 	}
 	html := r.Body.String()
-	for _, want := range []string{`data-content-parity="mail"`, `class="letter-preview"`, `class="letter-time"`, `class="letter-heading"`, `data-sender-toggle`, `data-sender-key="`, `data-sender-email`, `aria-current="page"`, "Ответить всем", "Переслать", "В календарь", `sandbox="allow-popups allow-popups-to-escape-sandbox"`, `referrerpolicy="no-referrer"`, "Сверка"} {
+	for _, want := range []string{`data-content-parity="mail"`, `class="letter-preview library-unlinked">Без проекта · Проверка превью</span>`, `class="letter-time"`, `class="letter-heading"`, `data-sender-toggle`, `data-sender-key="`, `data-sender-email`, `aria-current="page"`, "Ответить всем", "Переслать", "В календарь", `sandbox="allow-popups allow-popups-to-escape-sandbox"`, `referrerpolicy="no-referrer"`, "Сверка"} {
 		if !strings.Contains(html, want) {
 			t.Error("нет элемента", want)
 		}

@@ -175,13 +175,12 @@ body {
 
 /* высота задаётся жёстко: без неё ни лента, ни меню не прокручиваются
    сами, а поле ввода уезжает в конец страницы */
-#window { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
+#window { display: flex; height: 100vh; height: 100dvh; overflow: hidden; overflow: clip; }
 /* `clip`, а не `hidden`: у `hidden` остаётся прокрутка из кода — фокус на
    поле ввода и «показать элемент» в Safari сдвигают такое окно вбок, и
    вся страница, шапка и нижняя полоса вместе, уезжала от края. У `clip`
    прокручиваемой области нет вовсе. Прежняя строка остаётся запасной для
    браузеров без `clip` (Safari до 16) */
-@supports (overflow: clip) { #window { overflow: clip; } }
 /* с экрана «Домой» строка состояния iOS прозрачная (black-translucent —
    иначе в тёмной теме над Сёмой висела белая полоса), и страница лежит
    под ней: верхний отступ на высоту выреза (ux-audit-fixes 2.9) */
@@ -520,21 +519,7 @@ html { touch-action: manipulation; }
    водитель ей не нужен */
 .feed { flex: 1; overflow-y: auto; min-height: 0; overscroll-behavior-y: contain; overflow-anchor: none; }
 
-/* Слои верха экрана — у каждого своё место и своё правило, и ни один не
-   зависит от содержимого соседа. Иначе от нажатия чипа ездила кнопка, от
-   вкладки — меню, от подписи — вкладки (записи экрана 13 сентября 2026).
-   1. Заголовок: слева h1 и подпись (одна строка, длинная режется),
-      справа ряд кнопок, прижатый к правому краю: [списки][кнопки][···].
-      Место под «···» занято всегда, и без меню тоже (.ещё-место) —
-      у кнопок меняется только ширина, правый край стоит.
-   2. Вкладки экрана (.полоса-вкладок): своя полоса во всю ширину,
-      слева; на телефоне делит строку с кнопками и стоит слева.
-   3. Внутренние вкладки раздела (.полоса-подвкладок).
-   4. Поиск и фильтры (.полоса-фильтров): поле поиска слева одной ширины,
-      чипы после него.
-   Боковое меню и колонка разделов — такие же слои: подсветка и счётчики
-   меняются, состав и раскрытие — нет; колонка есть всегда, когда экран из
-   семьи с колонкой (см. каркас настроек). */
+/* Заголовок, вкладки, внутренние вкладки и фильтры образуют шапку. */
 .header {
   display: flex;
   align-items: flex-start;
@@ -933,14 +918,11 @@ button.action:disabled { opacity: 0.5; cursor: default; }
   #window { flex-direction: column; }
   #middle { flex: 1; min-height: 0; }
 
-  /* затемнение под шторкой — свой узел (#dim-overlay, его заводит
-     app.js), а не ::before у body: Safari на iPhone не шлёт click по
-     касанию в body, и меню не закрывалось касанием мимо него. cursor —
-     второй замок: iOS считает узел с ним нажимаемым */
+  /* Отдельный слой принимает касания за пределами шторки в Safari. */
   body.panel-open #dim-overlay {
     display: block;
     position: fixed;
-    inset: 0;
+    inset: 0 0 var(--pwa-bottom, 0px);
     background: rgba(23, 24, 28, 0.32);
     z-index: 19;
     cursor: pointer;
@@ -952,7 +934,7 @@ button.action:disabled { opacity: 0.5; cursor: default; }
     display: flex;
     flex-direction: column;
     position: fixed;
-    inset: auto 0 0 0;
+    inset: auto 0 var(--pwa-bottom, 0px);
     width: auto;
     /* 82 % высоты: экран под шторкой видно, и понятно, куда вернёшься */
     height: 82vh;
@@ -960,23 +942,25 @@ button.action:disabled { opacity: 0.5; cursor: default; }
     max-height: 82dvh;
     /* поля даёт сама шторка: у .пункт стоит width:100%, и боковые поля
        на строке давали ширину «100 % плюс 28 точек» — строка вылезала */
-    /* снизу оставляем место под полосу вкладок: она лежит поверх шторки,
-       как в образце, и без запаса съедала бы последний раздел */
-    padding: 0 14px calc(var(--tab-h) + env(safe-area-inset-bottom) + 8px);
+    padding: 0 14px calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + 8px);
     border-right: 0;
     border-radius: 18px 18px 0 0;
     background: var(--menu-bg);
     z-index: 20;
     box-shadow: 0 -8px 32px rgba(24, 20, 12, 0.18);
     animation: rise .16s ease-out;
-    overflow: hidden;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    /* При прокрутке пункты должны оставаться видны между поиском и вкладками. */
+    scroll-padding-top: 60px;
+    scroll-padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + 8px);
   }
-  /* панель экрана (список чатов, список писем) осталась слева: это не
-     меню, а содержимое самого экрана */
+  /* Списки на телефоне открываются шторкой. */
   #panel.open-sheet {
     display: block;
     position: fixed;
-    inset: 0 auto 0 0;
+    inset: 0 auto var(--pwa-bottom, 0px) 0;
     padding-top: calc(env(safe-area-inset-top, 0px) + var(--status-blur));
     width: 288px;
     max-width: 86vw;
@@ -985,9 +969,6 @@ button.action:disabled { opacity: 0.5; cursor: default; }
     z-index: 20;
     box-shadow: 0 0 40px rgba(0, 0, 0, 0.3);
   }
-  /* кнопка, открывающая шторку списка слева (скрипты): подписана
-     названием списка. Колонки разделов настроек здесь нет — на телефоне
-     её не присылают, а корень настроек рисуется обычными строками */
   .panel-picker {
     display: inline-flex; align-items: center; gap: 6px;
     max-width: 52vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1057,16 +1038,8 @@ button.action:disabled { opacity: 0.5; cursor: default; }
   #menu.open-sheet > .item,
   #menu.open-sheet > .menu-node,
   #menu.open-sheet > .footer { flex: 0 0 auto; }
-  /* поиск, шапка и «ручка» приклеены к верху шторки, полоса вкладок лежит
-     поверх её низа: без отступов прокрутки пункт, к которому ведёт клавиатура
-     или прокрутка к выбранному, вставал под поле поиска или под вкладку — и
-     нажатие по нему уходило туда */
-  #menu.open-sheet {
-    overscroll-behavior: contain; -webkit-overflow-scrolling: touch; overflow-y: auto;
-    scroll-padding-top: 60px; scroll-padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 8px);
-  }
+  /* Поиск, шапка и «ручка» приклеены к верху шторки. */
   #menu.open-sheet > .grabber, #menu.open-sheet > .menu-header, #menu.open-sheet > .menu-search { position: sticky; top: 0; background: var(--menu-bg); z-index: 1; }
-  #menu.open-sheet > .grabber { top: 0; }
 
 
   /* на телефоне строки крупнее: 36 точек — это меньше пальца */
@@ -1201,10 +1174,6 @@ button.action:disabled { opacity: 0.5; cursor: default; }
   }
   .row.nested { position: relative; }
 
-  /* ---- шапка разговора в одну строку ---- */
-  /* заголовок, длинная подпись, две выпадашки и две кнопки занимали
-     полэкрана до первой реплики. Подпись прячем, выпадашки уезжают под
-     «…» — они меняются раз в месяц, а место отнимали каждый раз */
   #screen[data-screen^="chat:"] .header { padding: 8px var(--side-phone); gap: 8px; }
   #screen[data-screen^="chat:"] .header .label { display: none; }
   #screen[data-screen^="chat:"] .header h1 {
@@ -1321,6 +1290,7 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
 
 /* меню строки: сюда сервер уносит всё, кроме одного действия */
 .row-menu { position: relative; }
+.wiki-toolbar .wiki-mobile-action { display: none; }
 .more {
   width: var(--control-h); height: var(--control-h); border-radius: var(--control-radius);
   display: inline-flex; align-items: center; justify-content: center;
@@ -1607,14 +1577,9 @@ body.push-offer .row-wrap:has(> .row.offer) { display: block; border-bottom: 0; 
    и «Безопасность» соседи. На телефоне прокручивается вбок */
 .subtabs-bar { display: flex; padding: 10px 18px 0; }
 .subtabs-bar .segments { max-width: 100%; }
-/* вкладки экрана живут в шапке, но своей строкой во всю ширину: они стоят
-   на одном месте на любом экране, а кнопки шапки — какие есть — их не
-   двигают. Шапка переносит строки, полоса уходит вниз своим порядком */
 .header { flex-wrap: wrap; }
 .tabs-bar { order: 10; flex: 1 1 100%; display: flex; padding-top: 6px; min-width: 0; }
 .tabs-bar .segments { max-width: 100%; }
-/* счётчик у имени вкладки: он говорит, есть ли там что смотреть, до
-   того как человек туда зайдёт */
 .segment-count {
   margin-left: 6px;
   font-size: var(--fs-meta);
@@ -1909,30 +1874,13 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
   .set-picker .option { padding: 12px 10px; font-size: var(--fs-body); }
 }
 
-/* ---- телефон ----/* ---- телефон ----
-   Проверялось на 320, 390 и 430 CSS-пикселях. Два правила, ради которых
-   всё: нажимаемое не меньше 44 пикселей (иначе пальцем не попасть) и
-   ничего не выпирает вбок — горизонтальная прокрутка на телефоне делает
-   экран непригодным, а появляется она от одной длинной строки. */
+/* Мобильная шапка. Длинные списки вкладок прокручиваются внутри полосы. */
 @media (max-width: 720px) {
-  /* переключатели не переносятся на третий ряд, а прокручиваются вбок:
-     иначе шапка на телефоне вырастает выше самого списка */
   .filters-bar { flex-wrap: wrap; }
-  /* на телефоне шапка ужимается: полосы вплотную. Подпись переносится, а
-     не режется многоточием (ux-audit-fixes 8.3): обрезанная фраза «по
-     расписанию и друг за…» не говорит ничего. Порог высоты шапки держит
-     TestБраузерТелефонШапкаНеСъедаетЭкран */
+  /* Подпись в шапке переносится, чтобы оставаться читаемой целиком. */
   .header .label { white-space: normal; }
-  /* на телефоне полоса делит ряд с кнопками шапки: свой ряд стоил 44 точки.
-     Вкладки при этом прижаты влево и не двигаются, ходит только кнопка */
   .tabs-bar { order: 0; flex: 1 1 0; min-width: 0; padding-top: 0; align-self: center; }
   .header .heading { flex-basis: 100%; }
-  /* когда есть полоса вкладок, ряд кнопок не растягивается на всю ширину,
-     а встаёт справа от неё; без полосы он по-прежнему занимает ряд целиком.
-     Шапка переносит строки, и перенос решается по размеру содержимого, а
-     не после ужатия: поэтому у полосы базис 0, а у ряда кнопок потолок —
-     иначе «Письма · Отправители» и «Проверить сейчас» не помещались в
-     390 точек и кнопки уезжали на третью строку */
   .header:has(.tabs-bar) .controls { width: auto; flex: 0 1 auto; max-width: 62%; margin-left: auto; }
   .subtabs-bar { padding-top: 2px; }
   .filters-bar { padding-top: 2px; }
@@ -1942,22 +1890,12 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
     overflow-x: auto;
     scrollbar-width: none;
     padding-bottom: 2px;
-    /* запас по краям: обрезанное на самой границе слово читалось как
-       обрезанное, а не как «дальше есть»; с запасом край растворяется
-       на пустом месте, и маска говорит правду */
     padding-inline: 4px 24px;
     scroll-padding-inline: 12px;
   }
   .chips::-webkit-scrollbar, .filters-bar .segments::-webkit-scrollbar,
   .tabs-bar .segments::-webkit-scrollbar, .subtabs-bar .segments::-webkit-scrollbar { display: none; }
-  /* поиск — своей строкой во всю ширину: рядом с переключателем он
-     сжимался до неюзабельных 160 точек, а переключатель уезжал в третий
-     ряд. Сегменты под ним прокручиваются вбок и остаются в одну строку */
-  /* поиск больше не занимает свой ряд: он делит его с фильтрами.
-     Отдельный ряд стоил 42 точки высоты у списка писем */
   .filters-bar .search-box { flex: 1 1 120px; min-width: 0; }
-  /* поиск в 44 точки (под палец) съел прежний зазор над ним: до первой
-     строки снова не больше 150 точек */
   .filters-bar { flex-wrap: nowrap; padding-top: 2px; }
   /* В «Файлах» длинная группа фильтров оставляла для поиска только значок. */
   #screen[data-screen="files"] .filters-bar {
@@ -1966,18 +1904,9 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
     .segments { min-width: 0; max-width: 100%; }
   }
   .search { min-width: 0; width: 100%; }
-  /* Шапка на телефоне. Разбор 10 сентября 2026: до первого письма было
-     195 точек, и половину съедала сама шапка — заголовок кеглем в 28,
-     подпись на три строки, поиск во всю ширину отдельным рядом и пустая
-     полоса, на которой стояло одно многоточие. Правим все четыре: имя
-     экрана мельче, подпись не длиннее двух строк, поиск делит ряд с
-     фильтрами, а ряд управления перестал быть пустым — в нём вместе
-     стоят вкладки, кнопки и многоточие. */
   .header { padding: 6px var(--side-phone) 4px; gap: 6px; }
   .header h1 { font-size: var(--fs-title); line-height: 1.15; }
   .header .label { font-size: var(--fs-meta); line-height: 1.35; margin-top: 2px; }
-  /* ряд управления — общий и прокручиваемый: вкладки, кнопки и «ещё»
-     стоят в одну строку, а не занимают две, одна из которых пустая */
   .header .controls {
     width: 100%; margin-left: 0; flex-wrap: nowrap;
     overflow-x: auto; scrollbar-width: none;
@@ -1985,11 +1914,7 @@ button.action.burger, .burger, button.action.panel-picker { display: none; }
   .header .controls::-webkit-scrollbar { display: none; }
   .header .controls > * { flex: 0 0 auto; }
   .header .controls .row-menu { margin-left: auto; }
-  /* пустой ряд управления не занимает места вовсе */
   .header .controls:empty { display: none; }
-  /* вкладки экрана — сегмент-контрол в шапке: пять вкладок с числами
-     шире телефона, и вся страница ехала вбок. Прокручиваются внутри
-     себя, как и фильтры */
   .header .controls { gap: 6px; max-width: 100%; min-width: 0; }
   .header .controls .segments {
     flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%;
@@ -2257,11 +2182,14 @@ button.busy::after { content: "…"; margin-left: 4px; }
 
 .link-banner { position: fixed; left: 12px; right: 12px; bottom: 12px; padding: 10px 14px; border-radius: 10px;
   background: var(--card); color: var(--text); border: 1px solid var(--warn); font-size: var(--fs-row); z-index: 30; box-shadow: 0 6px 24px rgba(0,0,0,.2); }
-/* на телефоне внизу полоса вкладок: плашка встаёт над ней, а не на неё.
-   3 октября 2026 «Связи нет, а снимка этого экрана…» легла поверх «Меню»
-   и всех вкладок — без связи с экрана было не уйти (снимок владельца) */
+#shell-update { display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  max-width: 580px; margin-inline: auto; bottom: calc(12px + env(safe-area-inset-bottom)); }
+#shell-update span { flex: 1 1 150px; overflow-wrap: anywhere; }
+#shell-update button { min-height: 44px; margin-left: auto; }
+body:has(#link-banner:not([hidden])) #shell-update { display: none; }
+/* На телефоне сообщение появляется над вкладками. */
 @media (max-width: 720px) {
-  body:has(#tabbar) .link-banner { bottom: calc(var(--tab-h) + 1px + env(safe-area-inset-bottom) + 8px); }
+  body:has(#tabbar) .link-banner { bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + 9px); }
 }
 
 /* Шапка снимка: экран показан из снимка на устройстве, связи нет
@@ -3209,8 +3137,7 @@ dialog.file-view img { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: c
    прятался: Tab к полю под ней не прокручивал ленту (WCAG 2.4.11) */
 .feed:has(.section.pinned-bar) { scroll-padding-top: 96px; }
 @media (max-width: 720px) {
-  .feed { scroll-padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + 16px); }
-  html { scroll-padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + 16px); }
+  .feed, html { scroll-padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px) + 16px); }
 }
 .clip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -3297,7 +3224,6 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
 .header h1 .heading-status { font-size: var(--fs-meta); font-weight: 600; letter-spacing: 0; vertical-align: middle; margin-left: 8px; position: relative; top: -2px; }
 .section-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 
-/* Неделя и месяц. На телефоне вкладки и действия остаются видны целиком. */
 @media (max-width: 720px) {
   #screen:is([data-screen="calendar"], [data-screen^="calendar:week"], [data-screen^="calendar:month"]) .header:has(.tabs-bar) {
     .phone-bell { margin-block-start: -3px; }
@@ -3322,12 +3248,10 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
     .header:has(.phone-bell) .controls { max-width: calc(100% - 48px); }
     .filters-bar { flex-wrap: wrap; }
     .filters-bar .search-box { flex-basis: 100%; }
-    .header .controls:has([hx-vals*="new_chat"]) { min-height: 44px; align-items: flex-start; }
-    .header .controls .primary[hx-vals*="new_chat"] {
-      position: relative; min-width: 92px; height: 32px; min-height: 32px;
+    .header .controls [hx-vals*="new_chat"] {
+      min-width: 44px; min-height: 44px;
       padding-inline: 10px; font-size: var(--fs-compact);
     }
-    .header .controls .primary[hx-vals*="new_chat"]::after { content: ""; position: absolute; inset: 0 0 -12px; }
   }
 }
 
@@ -3400,8 +3324,7 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
   overflow-wrap: anywhere;
 }
 
-/* Почта. На узком экране прокручиваются только вкладки.
-   Действия переносятся целиком, включая кнопку дополнительного меню. */
+/* В почте прокручиваются вкладки. Меню действий свободно раскрывается над списком. */
 @media (max-width: 720px) {
   #screen:is([data-mail-workspace], [data-screen^="inbox"], [data-screen^="msg:"]) .header {
     .controls {
@@ -3415,12 +3338,17 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
     .tabs-bar { flex: 1 1 100%; }
     .controls { flex-basis: 100%; }
   }
+  #screen[data-mail-workspace] > .header {
+    .controls { margin: 0; }
+    .controls > .row-menu { margin-inline-start: auto; }
+    .tabs-bar .segments { padding-inline: 3px; }
+    .tabs-bar .segment { padding-inline: 7px; }
+  }
 }
 @media (min-width: 444px) and (max-width: 720px) {
-  #screen[data-screen^="inbox"] .header:has(.tabs-bar):not(:has(.heading nav)) {
+  #screen[data-screen^="inbox"]:not([data-mail-workspace]) .header:has(.tabs-bar):not(:has(.heading nav)) {
     display: grid; grid-template-columns: max-content minmax(0, 1fr);
     gap: 0 6px; padding-block: 0; align-items: center;
-    /* В этой сетке заголовок и кнопки делят один ряд со значком настроек. */
     &:has(> .centre-launch) { padding-inline-end: calc(var(--centre-side) + var(--centre-space)); }
     .heading { display: contents; }
     &:has(.phone-bell) { grid-template-columns: max-content minmax(0, 1fr) 44px; }
@@ -3487,14 +3415,7 @@ dialog.sheet .sheet-actions > * { flex: 1 1 0; justify-content: center; text-ali
   .mail-compact-return { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
 }
 
-/* Список и предпросмотр используют один документ входящих. */
-.inbox-layout { overflow-wrap: anywhere; }
-.inbox-groups, .inbox-review { min-width: 0; padding: 14px var(--side-phone, 16px); }
-.inbox-layout h2 { font-size: var(--fs-title); line-height: 1.3; margin: 0 0 16px; }
-.inbox-review > * { margin-bottom: 24px; }
-.inbox-preview { display: none; }
-@media (min-width: 1200px) {
-  .inbox-layout { display: grid; grid-template-columns: var(--mail-width, clamp(320px, 26.5vw, 381px)) minmax(0, 1fr); height: 100%; }
+ .inbox-layout { display: grid; grid-template-columns: var(--mail-width, clamp(320px, 26.5vw, 381px)) minmax(0, 1fr); height: 100%; }
   .inbox-groups, .inbox-review { overflow-y: auto; min-height: 0; padding: 18px; }
   .inbox-groups { border-right: 1px solid var(--border); background: var(--bg); }
   .inbox-groups .mail-inbox-row { padding-block: 14px; }
@@ -3594,6 +3515,15 @@ dialog.centre::backdrop { background: rgba(0,0,0,.35); }
     .heading { padding-inline-end: var(--centre-space); }
   }
   #screen .centre-launch { inset-block-start: 4px; }
+  #screen[data-personal-parity] > .header:has(> .tabs-bar) {
+    .tabs-bar { flex-basis: 100%; }
+    .tabs-bar .segments { width: 100%; padding-inline: 4px; }
+    &:has(> .panel-picker) .heading { padding-inline-end: 0; }
+    .controls { flex-basis: 100%; max-width: 100%; overflow: visible; }
+    &.wiki-toolbar .controls > :is(.action:not(.primary), .more-slot) { display: none; }
+    .wiki-toolbar .wiki-mobile-action { display: block; }
+    .wiki-toolbar-menu .menu-item { min-height: 44px; }
+  }
   .centre-launch .icon-18 { width: 24px; height: 24px; }
   dialog.centre { width: 100%; border: 0; }
 }

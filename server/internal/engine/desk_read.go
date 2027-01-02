@@ -10,15 +10,17 @@ import (
 	"time"
 )
 
-func (e *Engine) deskExchange(name string, run func(context.Context, *ews.Client) error) error {
+func (e *Engine) deskExchange(kind, name string, run func(context.Context, *ews.Client) error) error {
 	if _, err := e.mailClientAccount(name, false); err != nil {
 		return err
 	}
-	acct, err := e.ewsUse(name)
+	acct, err := e.ewsUse(kind, name)
 	if err != nil {
 		return err
 	}
-	c, err := ews.NewClient(ews.Config{URL: acct.EWSURL, Login: acct.Username, Password: acct.IMAPPassword(), Auth: acct.EWSAuth, CAFile: acct.EWSCA})
+	c, err := ews.NewClient(ews.Config{URL: acct.EWSURL, Login: acct.Username, Password: acct.IMAPPassword(), Auth: acct.EWSAuth, CAFile: acct.EWSCA,
+		BeforeRequest: func() error { return RequireSource(e.store, kind, acct.Name) },
+	})
 	if err != nil {
 		return err
 	}
@@ -33,7 +35,7 @@ func (e *Engine) deskExchange(name string, run func(context.Context, *ews.Client
 func (e *Engine) DeskReadLetter(pos MailPosition, entry mail.FolderEntry) (mail.FolderMessage, error) {
 	var msg mail.FolderMessage
 	if entry.ExchangeID != "" && entry.UID == pos.UID {
-		err := e.deskExchange(pos.Account, func(ctx context.Context, c *ews.Client) error {
+		err := e.deskExchange("mail", pos.Account, func(ctx context.Context, c *ews.Client) error {
 			b, files, err := c.DeskRead(ctx, entry.ExchangeID)
 			if err != nil {
 				return err
@@ -100,8 +102,16 @@ func (e *Engine) DeskReadLetter(pos MailPosition, entry mail.FolderEntry) (mail.
 	return sess.DeskOpen(pos.Folder, pos.UID, pos.Validity)
 }
 func (e *Engine) DeskExchangeFiles(name string, ids []string, budget int) (map[string][]byte, error) {
+	return e.deskExchangeFiles("mail", name, ids, budget)
+}
+
+func (e *Engine) DeskMeetingFiles(name string, ids []string, budget int) (map[string][]byte, error) {
+	return e.deskExchangeFiles("calendar", name, ids, budget)
+}
+
+func (e *Engine) deskExchangeFiles(kind, name string, ids []string, budget int) (map[string][]byte, error) {
 	var bodies map[string][]byte
-	err := e.deskExchange(name, func(ctx context.Context, c *ews.Client) error {
+	err := e.deskExchange(kind, name, func(ctx context.Context, c *ews.Client) error {
 		var err error
 		bodies, err = c.DeskFiles(ctx, ids, budget)
 		return err

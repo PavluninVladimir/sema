@@ -80,7 +80,7 @@ func (e *Engine) handleMsgJudge(ctx context.Context, w *store.WorkItem) error {
 	// судим той же дверью, что и свежую почту: отдельный путь к модели
 	// разошёлся бы с основным через месяц
 	previous := *m
-	vec, _ := e.embedIfAllowed(ctx, embText(m.FromAddr, m.Subject, m.Snippet))
+	vec, _ := e.embedMailText(ctx, m)
 	e.classifyMail(ctx, m, e.ragExamples(vec))
 	if m.Status == previous.Status || m.Reason == "" {
 		return nil

@@ -25,7 +25,7 @@ var prefetchPrefixes = []string{
 // prefetchable — можно ли подгружать экран заранее. Тот же разбор, что у
 // клиента: адрес равен приставке или начинается с неё.
 func prefetchable(addr string) bool {
-	if addr == "" || strings.Contains(addr, "&") {
+	if addr == "" || isModelControlScreen(addr) || isModelControlRolesScreen(addr) || strings.Contains(addr, "&") {
 		return false
 	}
 	for _, p := range prefetchPrefixes {

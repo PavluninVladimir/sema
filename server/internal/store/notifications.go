@@ -256,6 +256,29 @@ func scanNotification(r rowScanner) (*Notification, error) {
 	}
 	_ = json.Unmarshal([]byte(fields), &n.Fields)
 	_ = json.Unmarshal([]byte(actions), &n.Actions)
+	if n.Source == "core" {
+		n.Title = MacDisplayName(n.Title)
+		n.Summary = MacDisplayName(n.Summary)
+		n.DecidedBy = MacDisplayName(n.DecidedBy)
+		if strings.HasPrefix(n.Key, "agent:") || strings.HasPrefix(n.Key, "agent-role:") {
+			if title, legacy := strings.CutPrefix(n.Title, "Агент «"); legacy {
+				n.Title = "Сёма Агент «" + title
+			}
+			for i := range n.Fields {
+				field := &n.Fields[i]
+				switch field.Label {
+				case "Роль", "Закреплена", "Назвался":
+					previous := field.Value
+					field.Value = AgentRoleTitle(previous)
+					if previous == "" {
+						field.Value = "Неизвестная роль"
+					}
+					n.Summary = strings.Replace(n.Summary, "«"+previous+"»", "«"+field.Value+"»", 1)
+				}
+			}
+			n.Summary = AgentRoleText(n.Summary)
+		}
+	}
 	return n, nil
 }
 
@@ -423,10 +446,47 @@ func (s *Store) WaitingByKind() (decide, do int) {
 // вернулось бы никогда. Итог записи не переписывается — он говорит, что
 // случилось, а не что человек с этим решил.
 func (s *Store) SnoozeNotification(id int64, until string) error {
-	_, err := s.db.Exec(`UPDATE notifications SET remind_at = ?, state = 'open',
-		level = CASE level WHEN 'alert' THEN 'warn' ELSE level END, updated = ? WHERE id = ?`,
-		until, time.Now().Format(time.RFC3339), id)
+	var signal int64
+	err := s.workTx(func(tx *sql.Tx) error {
+		// Сразу берём транзакцию на запись. Если начать с SELECT, параллельная
+		// отметка доставки может сделать снимок устаревшим до UPDATE (SQLITE_BUSY).
+		const taskSignal = "source='core' AND key GLOB 'task-signal:[0-9]*'"
+		changed, err := tx.Exec(`UPDATE notifications SET remind_at = ?, state = 'open',
+            level = CASE level WHEN 'alert' THEN 'warn' ELSE level END, updated = ?
+            WHERE id = ? AND NOT (`+taskSignal+`)`, until, time.Now().Format(time.RFC3339), id)
+		if err != nil {
+			return err
+		}
+		if n, err := changed.RowsAffected(); err != nil || n != 0 {
+			return err
+		}
+
+		// Старое уведомление не вправе переносить уже сработавший повтор.
+		var state string
+		err = tx.QueryRow(`SELECT CAST(substr(key,13) AS INTEGER),state FROM notifications
+            WHERE id=? AND `+taskSignal, id).Scan(&signal, &state)
+		if err == sql.ErrNoRows {
+			return nil // Уже удалённое уведомление, как и для обычного UPDATE.
+		}
+		if err != nil {
+			return err
+		}
+		if state != NotifyOpen {
+			return ErrPersonalTaskChanged
+		}
+		at, err := time.Parse(time.RFC3339, until)
+		if err != nil {
+			return err
+		}
+		if at.Unix() <= time.Now().Unix() {
+			return ErrPersonalTaskChanged
+		}
+		return settleSignalTx(tx, signal, at.Unix())
+	})
 	if err == nil {
+		if signal != 0 {
+			s.signalChanged()
+		}
 		s.touch(ScreenNotifications)
 	}
 	return err
@@ -625,7 +685,7 @@ func (s *Store) UndeliveredSince(since, minLevel string) (undelivered, total int
 
 // UndeliveredOpen — открытые записи уровня minLevel и выше, которые не
 // дошли ни одним каналом и не старше срока. По ним идёт повтор доставки:
-// тихие часы кончаются, житель машины просыпается, канал включают — а
+// тихие часы кончаются, агент просыпается, канал включают — а
 // прежняя посылка была одноразовой. Отложенное человеком не берём: он уже
 // сказал «не сейчас».
 func (s *Store) UndeliveredOpen(since, minLevel string, limit int) ([]*Notification, error) {

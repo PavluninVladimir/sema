@@ -35,6 +35,9 @@ func (e *Engine) SummaryFoldAt() int { return e.settingInt(summaryFoldKey, 6000)
 // noteAndFold дописывает заметку и, если сводка распухла, ставит свёртку
 // в очередь.
 func (e *Engine) noteAndFold(sid int64, text string) error {
+	if mask := e.secretMask(text); mask != "" {
+		return fmt.Errorf("заметка похожа на секрет (%s) и не сохраняется", mask)
+	}
 	if err := e.store.AppendSessionSummary(sid, text, summaryKeep); err != nil {
 		return err
 	}
@@ -105,6 +108,9 @@ func (e *Engine) handleSessionFold(ctx context.Context, w *store.WorkItem) error
 		if short == "" {
 			return fmt.Errorf("модель вернула пустую свёртку")
 		}
+		if mask := e.secretMask(short); mask != "" {
+			return fmt.Errorf("свёртка похожа на секрет (%s) и не сохраняется", mask)
+		}
 		// ответ модели — единственное, что стоит денег и невоспроизводимо:
 		// сохраняется до записи в память, чтобы повтор его не переспрашивал
 		if err := e.store.NoteForAction(key, short); err != nil {
@@ -148,7 +154,7 @@ func (e *Engine) handleSessionFold(ctx context.Context, w *store.WorkItem) error
 		}
 	}
 	folded := foldedMarkPrefix + short + "\n" + tail
-	if err := e.store.SetSessionSummary(sid, folded); err != nil {
+	if err := e.store.SetSessionSummary(sid, dropSecretLines(folded, e)); err != nil {
 		return err
 	}
 	_ = e.store.ForgetOutside(key) // сводка заменена — следующая свёртка сессии пойдёт с чистого ключа

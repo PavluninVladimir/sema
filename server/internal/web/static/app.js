@@ -615,6 +615,7 @@ document.body.addEventListener('click', async (evt) => {
   if (!yes) return;
   let values = {};
   try { values = JSON.parse(button.getAttribute('hx-vals') || '{}'); } catch (e) {}
+  if (['desk_wiki_delete', 'space_profile_allow', 'space_profile_revoke', 'space_full_profile_allow', 'space_full_profile_revoke', 'space_full_profile_enable', 'space_full_profile_disable'].includes(values.action)) values.confirmed = 'true';
   values.screen = screenNow();
   htmx.ajax('POST', '/do', { source: button, target: '#window', swap: 'innerHTML', values: values });
 }, true);
@@ -769,7 +770,7 @@ sema.ask = (question, value, masked, okLabel) => new Promise((resolve) => {
   };
   const warm = (el) => {
     const url = urlOf(el), ms = ttl();
-    if (!url || !ms || !allowed(url)) return;
+    if (phone() || !url || !ms || !allowed(url)) return;
     const was = ready.get(url);
     if (was && Date.now() - was.at < ms) return;
     const headers = { 'HX-Request': 'true', 'HX-Request-Type': 'partial' };
@@ -1477,6 +1478,35 @@ document.body.addEventListener('htmx:before:request', (evt) => {
   if (phone()) req.headers['X-Sema-Phone'] = '1';
 });
 const phone = () => window.matchMedia('(max-width: 720px)').matches;
+
+// В портретной iPhone PWA WebKit может укоротить viewport на высоту строки состояния.
+(() => {
+  const viewport = window.visualViewport;
+  if (!navigator.standalone || !viewport || !navigator.userAgent.includes('iPhone')) return;
+  const root = document.documentElement;
+  const shell = document.getElementById('window');
+  const portrait = window.matchMedia('(orientation: portrait)');
+  const fitScreen = () => {
+    const height = window.screen.height;
+    const gap = height - root.clientHeight;
+    const editing = document.activeElement?.matches('input, textarea, [contenteditable]:not([contenteditable="false"])');
+    // При клавиатуре и масштабировании оставляем WebKit управлять видимой областью.
+    if (phone() && portrait.matches && gap >= 20 && gap <= 90 && !editing && viewport.scale === 1 &&
+        Math.abs(viewport.height - root.clientHeight) <= 1 && Math.abs(viewport.offsetTop) <= 1) {
+      shell.style.height = height + 'px';
+      root.style.setProperty('--pwa-bottom', -gap + 'px');
+    } else {
+      shell.style.height = '';
+      root.style.removeProperty('--pwa-bottom');
+    }
+  };
+  fitScreen();
+  window.addEventListener('pageshow', fitScreen);
+  window.addEventListener('resize', fitScreen);
+  viewport.addEventListener('resize', fitScreen);
+  document.addEventListener('focusin', fitScreen);
+  document.addEventListener('focusout', () => requestAnimationFrame(fitScreen));
+})();
 // повернули телефон или растянули окно — экран пересобирается: с той
 // стороны это другой экран, а не другая ширина
 (() => {
@@ -1636,7 +1666,7 @@ sema.panel = (name, openWire) => {
     for (const other of ['menu', 'panel']) {
       if (other !== name) {
         const det = document.getElementById(other);
-        if (det) det.classList.remove('open-sheet');
+        if (det?.classList.contains('open-sheet')) sema.panel(other, false);
       }
     }
   }
@@ -1652,6 +1682,7 @@ sema.panel = (name, openWire) => {
 // страницу под ней, а «назад» возвращаться было некуда. Человек, который
 // не пользуется мышью, открыв шторку, оказывался в ловушке.
 let openedFrom = null;
+let restoreSheet = null;
 
 const focusable = (node) => Array.from(node.querySelectorAll(
 	'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -1661,23 +1692,38 @@ const sheetAccessibility = (node, name, want, was) => {
 	// пока шторка открыта, страница под ней для чтения вслух не
 	// существует: иначе скринридер спокойно уходит за затемнение и
 	// читает то, чего человек не видит
-	const underlay = document.getElementById('window');
-	if (want) {
+	if (want && !was) {
+		openedFrom = document.activeElement;
+		const role = node.getAttribute('role');
+		const label = node.getAttribute('aria-label');
 		node.setAttribute('role', 'dialog');
 		node.setAttribute('aria-modal', 'true');
-		if (!node.getAttribute('aria-label')) {
-			node.setAttribute('aria-label', name === 'menu' ? 'Меню' : 'Разделы настройки');
+		if (!label) {
+			node.setAttribute('aria-label', name === 'menu' ? 'Меню' :
+				node.querySelector('.wk-side') ? 'Страницы Вики' : 'Разделы');
 		}
-		if (underlay) underlay.setAttribute('aria-hidden', 'true');
-		if (!was) openedFrom = document.activeElement;
-		const first = focusable(node)[0];
-		if (first) first.focus();
-	} else {
-		node.removeAttribute('aria-modal');
-		if (underlay) underlay.removeAttribute('aria-hidden');
-		// фокус возвращаем туда, откуда пришли: иначе он падает в начало
-		// страницы, и человек заново идёт табом через всё меню
-		if (was && openedFrom && openedFrom.focus) openedFrom.focus();
+		focusable(node)[0]?.focus();
+		// Панель вложена в #middle. Скрываем соседей, оставляя доступным
+		// весь путь от окна до диалога и сохраняя исходные атрибуты.
+		const background = [];
+		for (let branch = node; branch && branch.id !== 'window' && branch.parentElement !== document.body; branch = branch.parentElement) {
+			for (const sibling of branch.parentElement.children) {
+				if (sibling === branch) continue;
+				background.push([sibling, sibling.getAttribute('aria-hidden')]);
+				sibling.setAttribute('aria-hidden', 'true');
+			}
+		}
+		restoreSheet = () => {
+			const restore = (el, attr, value) => value === null ? el.removeAttribute(attr) : el.setAttribute(attr, value);
+			for (const [el, hidden] of background) restore(el, 'aria-hidden', hidden);
+			node.removeAttribute('aria-modal');
+			restore(node, 'role', role);
+			restore(node, 'aria-label', label);
+		};
+	} else if (!want && was) {
+		restoreSheet?.();
+		restoreSheet = null;
+		openedFrom?.focus();
 		openedFrom = null;
 	}
 	// кнопка, открывающая шторку, говорит о её состоянии
@@ -2430,31 +2476,129 @@ document.body.addEventListener('htmx:before:swap', (event) => {
 // один раз. Второй раз с тем же расхождением не перезагружаемся — иначе
 // бесконечный круг, — а честно говорим «обновите клиент».
 const BUILD = '__СБОРКА__';
-const checkBuild = (resp) => {
-  const atServer = resp && resp.headers && resp.headers.get && resp.headers.get('X-Sema-Build');
-  if (!atServer || atServer === BUILD) return;
-  let was = '';
-  try { was = sessionStorage.getItem('сёма-перезагрузка') || ''; } catch (e) {}
-  if (was !== atServer) {
-    try { sessionStorage.setItem('сёма-перезагрузка', atServer); } catch (e) {}
-    const refresh = navigator.serviceWorker && navigator.serviceWorker.getRegistration
-      ? navigator.serviceWorker.getRegistration().then((res) => (res ? res.update().then(() => res) : null)).catch(() => null)
-      : Promise.resolve(null);
-    refresh.then((res) => {
-      // оболочку работник отдаёт из кэша своей сборки: перезагрузка, пока
-      // новый работник ещё ставится, снова открыла бы прежнюю. Он возьмёт
-      // страницу сам — controllerchange ниже перезагрузит её уже с новой
-      // оболочкой; срок — на случай, если установка не дойдёт до конца
-      if (res && (res.installing || res.waiting)) {
-        setTimeout(() => location.reload(), 15000);
+const checkBuild = (() => {
+  const marker = 'сёма-перезагрузка';
+  const sw = navigator.serviceWorker;
+  let target = '', busy = false, reloading = false, timer, notice;
+  let controller = sw?.controller;
+  const edited = new WeakSet();
+  document.addEventListener('input', ({target}) => edited.add(target), true);
+
+  const hasDraft = () => sema.unsaved?.() || sema.formPending?.() || sema.wikiPending?.() ||
+    document.getElementById('input')?.value || document.querySelector('dialog[open]') ||
+    Array.from(document.querySelectorAll('input, textarea, [contenteditable=true]')).some(el =>
+      el.files?.length || (edited.has(el) && (el.isContentEditable ||
+        (!['checkbox', 'radio', 'hidden', 'search'].includes(el.type) && el.value !== el.defaultValue))));
+
+  // Обычную плашку сети убирает первый успешный запрос. Кнопка обновления
+  // остаётся доступной и после опроса, в том числе в установленной PWA.
+  function show(message) {
+    if (!notice) {
+      notice = document.createElement('div');
+      notice.id = 'shell-update';
+      notice.className = 'link-banner';
+      const text = document.createElement('span');
+      text.setAttribute('role', 'status');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'action primary';
+      button.onclick = refresh;
+      notice.append(text, button);
+      document.body.appendChild(notice);
+    }
+    notice.firstChild.textContent = message;
+    notice.lastChild.disabled = busy;
+    notice.lastChild.textContent = busy ? 'Обновление…' : 'Обновить';
+  }
+  function stop(message) {
+    clearTimeout(timer);
+    busy = false;
+    show(message);
+  }
+  function blocked() {
+    if (navigator.onLine === false) stop('Нет сети. Повторите обновление после подключения.');
+    else if (hasDraft()) stop('Сохраните изменения или завершите редактирование перед обновлением.');
+    else return false;
+    return true;
+  }
+  function reload() {
+    if (reloading || blocked()) return;
+    clearTimeout(timer);
+    reloading = true;
+    location.reload();
+  }
+  async function refresh() {
+    if (busy || reloading || blocked()) return;
+    busy = true;
+    show('Устанавливаем обновление Сёмы…');
+    const fail = () => stop('Не удалось обновить Сёму. Проверьте сеть и повторите попытку.');
+    const attempt = timer = setTimeout(fail, 20000);
+    try {
+      const current = () => busy && !reloading && timer === attempt;
+      const reg = await sw?.getRegistration?.();
+      if (!current()) return;
+      if (!reg) { reload(); return; }
+      if (!reg.waiting && !reg.installing) await reg.update();
+      if (!current()) return;
+      // Установка сама вызывает skipWaiting после заполнения кэша. Для
+      // ожидающего работника повторяем запрос и ждём захвата страницы.
+      if (reg.waiting) reg.waiting.postMessage({sema: 'activate'});
+      else if (!reg.installing && reg.active?.state !== 'activating') reload();
+    } catch {
+      if (busy && !reloading && timer === attempt) fail();
+    }
+  }
+  // iOS может приостановить PWA и её WebSocket. При возвращении проверяем
+  // работника напрямую, даже если интерфейс не смог запросить /ui.
+  let checking = false, nextCheck = 0;
+  async function checkOnResume() {
+    if (!sw || busy || checking || reloading || document.hidden ||
+        navigator.onLine === false || Date.now() < nextCheck) return;
+    checking = true;
+    try {
+      const reg = await sw.getRegistration();
+      if (!reg || busy || reloading) return;
+      if (reg.waiting) show('Доступна новая версия Сёмы.');
+      else if (!reg.installing) await reg.update();
+      nextCheck = Date.now() + 30000;
+    } catch {
+      // На следующем возвращении или при появлении сети попробуем снова.
+    } finally {
+      checking = false;
+    }
+  }
+  document.addEventListener('visibilitychange', checkOnResume);
+  window.addEventListener('pageshow', checkOnResume);
+  window.addEventListener('online', checkOnResume);
+  document.addEventListener('click', event => {
+    if (!event.target.closest('[data-shell-update]')) return;
+    sema.panel?.('menu', false);
+    refresh();
+  });
+
+  sw?.addEventListener('controllerchange', () => {
+    const previous = controller;
+    controller = sw.controller;
+    if (!controller || controller === previous || (!previous && !busy)) return;
+    if (!busy && (notice || document.hidden)) { show('Доступна новая версия Сёмы.'); return; }
+    reload();
+  });
+  return resp => {
+    const build = resp?.headers?.get?.('X-Sema-Build');
+    if (!build || build === BUILD || build === target || reloading) return;
+    target = build;
+    if (busy) return;
+    // Без устойчивой отметки автоперезагрузка может зациклиться в Safari.
+    try {
+      if (sessionStorage.getItem(marker) !== build && !document.hidden) {
+        sessionStorage.setItem(marker, build);
+        refresh();
         return;
       }
-      location.reload();
-    });
-    return;
-  }
-  sema.banner('Оболочка устарела: у вас сборка ' + BUILD + ', у сервера ' + atServer + '. Закройте все вкладки Сёмы и откройте заново.');
-};
+    } catch {}
+    show('Оболочка устарела. Доступна новая версия Сёмы.');
+  };
+})();
 document.body.addEventListener('htmx:after:request', (evt) => {
   const ctx = evt.detail && evt.detail.ctx;
   if (ctx && ctx.response) checkBuild(ctx.response);
@@ -2655,7 +2799,7 @@ const dropScreenSnapshot = async (dict, screen) => {
 })();
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.register('/sw.js', {updateViaCache: 'none'}).catch(() => {});
   // нажали на пуш, а окно уже открыто: работник не перезагружает его (это
   // стёрло бы набранное), а просит открыть нужный экран
   navigator.serviceWorker.addEventListener('message', (evt) => {
@@ -2667,16 +2811,7 @@ if ('serviceWorker' in navigator) {
     if (window.isSecureContext) sema.pushPrepare().catch(() => {});
     sema.pushHeal();
   }, 2500));
-  // новый работник взял страницу — перезагружаемся один раз, чтобы
-  // оболочка была из его кэша, а не из прежнего
-  // при самой первой регистрации работник тоже «берёт» страницу — это не
-  // смена сборки, перезагружать нечего
-  let controllerChanged = !navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (controllerChanged) return;
-    controllerChanged = true;
-    location.reload();
-  });
+
 }
 
 // Живое обновление: Сёма сообщает по проводу имена изменившихся экранов,
@@ -3173,6 +3308,7 @@ document.body.addEventListener('change', (ev) => {
       }
       return touched(field);
     }));
+  sema.formPending = () => !!editedForm();
   // Новый документ может убрать форму или сузить права. В таком случае
   // показываем его целиком. Ключ новой записи в значении кнопки меняется
   // при каждом чтении, поэтому сравниваем команды без номера записи.

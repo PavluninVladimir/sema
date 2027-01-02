@@ -21,7 +21,7 @@ func (s *Server) hasMeetingColor(key string) bool {
 	if key == "" {
 		return true
 	}
-	for _, v := range s.deskColors() {
+	for _, v := range s.meetingPalette() {
 		if v.key == key {
 			return true
 		}
@@ -34,7 +34,7 @@ const colorNamesKey = "desk.calendar.color_names"
 type meetingColor struct{ key, title, description string }
 
 func (s *Server) deskColors() []meetingColor {
-	colors := []meetingColor{{"red", "Красный", ""}, {"gold", "Золотой", ""}, {"green", "Зелёный", ""}, {"blue", "Синий", ""}, {"purple", "Фиолетовый", ""}, {"pink", "Розовый", ""}}
+	colors := slices.Clone(baseThemes)
 	var names map[string]string
 	if json.Unmarshal([]byte(s.eng.Store().Setting(colorNamesKey, "{}")), &names) == nil {
 		for i := range colors {

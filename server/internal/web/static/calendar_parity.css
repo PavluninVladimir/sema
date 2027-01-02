@@ -1,4 +1,3 @@
-/* Сетка календаря повторяет ось 52 px и часовую шкалу 48 px Desk. */
 .calendar-parity {
   --cp-card: var(--card, #fff);
   --cp-line: var(--border, #e0dfd9);
@@ -29,8 +28,6 @@
 :root[data-desk-theme="night"] .calendar-parity { --cp-away: #0d1119; --cp-today-bg: #141c2b; --cp-today-work: #141c2b; }
 #screen.calendar-enhanced > .header, #screen.calendar-enhanced > #feed { display: none; }
 #screen.calendar-enhanced > .calendar-parity { flex: 1; min-height: 0; overflow: auto; }
-/* Серверный маркер резервирует область календаря до ответа API.
-   При отказе загрузки возвращаются серверная шапка и лента. */
 @media (scripting: enabled) {
   #screen:has(> .calendar-parity:not(.cp-fallback)) > #feed { display: none; }
   #screen > .calendar-parity:not(.cp-fallback) { flex: 1; min-height: 0; overflow: auto; }
@@ -52,7 +49,6 @@
 .cp-planner-body { display: grid; grid-template-columns: minmax(0,1fr); }
 .cp-pane, .cp-dock { min-width: 0; }
 .cp-dock[hidden] { display: none; }
-.cp-today-jump { display: inline-flex; }
 @container cp-main (min-width: 878px) {
   .cp-planner-body:has(.cp-dock:not([hidden])) { grid-template-columns: minmax(0,1fr) 280px; }
   .cp-dock { border-inline-start: 1px solid var(--cp-line); }
@@ -83,7 +79,7 @@
 .cp-sending .cp-button, .cp-button:disabled { cursor: progress; }
 .cp-menu { position: relative; }
 .cp-menu > summary { list-style: none; }
-.cp-menu-items { display: grid; position: absolute; z-index: 4; inset-inline-end: 0; min-width: max-content; padding: 4px; background: var(--cp-card); border: 1px solid var(--cp-line); border-radius: 8px; box-shadow: 0 4px 16px #0002; }
+.cp-menu-items { display: grid; position: absolute; z-index: 5; inset-inline-end: 0; min-width: max-content; padding: 4px; background: var(--cp-card); border: 1px solid var(--cp-line); border-radius: 8px; box-shadow: 0 4px 16px #0002; }
 .cp-menu-items .cp-button { justify-content: start; }
 .cp-quick-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; margin-block-start: 8px; }
 .cp-quick { display: flex; flex: 1 1 260px; gap: 7px; min-width: 0; }
@@ -135,8 +131,9 @@
 .cp-manage { justify-content: center; font-weight: 500; }
 .cp-resize { position: absolute; inset-block: 0; inset-inline-end: -4px; width: 9px; z-index: 2; border: 0; background: transparent; cursor: ew-resize; }
 .cp-resize:hover { background: var(--cp-accent-bg); }
-.cp-timetable { background: var(--cp-card); min-width: 0; overflow-x: auto; }
-.cp-grid { display: grid; grid-template-columns: 52px repeat(var(--cp-days),minmax(84px,1fr)); min-width: calc(52px + 84px * var(--cp-days)); }
+.cp-timetable-head { position: sticky; top: 0; z-index: 4; background: inherit; }
+.cp-timetable-head, .cp-grid { min-width: calc(var(--cp-axis-width) + var(--cp-day-width) * var(--cp-days)); }
+.cp-grid { display: grid; grid-template-columns: var(--cp-axis-width) repeat(var(--cp-days),minmax(var(--cp-day-width),1fr)); }
 .cp-day-head { align-items: stretch; min-height: 48px; text-align: center; background: var(--cp-heading); border-block-end: 1px solid var(--cp-line); }
 .cp-day-head > :is(a, span) { display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: 0; }
 .cp-day-head [aria-current="date"] { background: var(--cp-today-bg); }
@@ -147,7 +144,7 @@
 .cp-day-head [aria-current="date"] .cp-day-number { color: var(--desk-primary-ink,#fff); background: var(--desk-primary, #2449bd); }
 .cp-pinned { min-height: 30px; border-block-end: 1px solid var(--cp-line); }
 .cp-all-day { display: grid; gap: 2px; padding: 4px 3px; min-width: 0; }
-.cp-scroll { max-height: min(82vh, 960px); min-height: 250px; min-width: calc(52px + 84px * var(--cp-days)); overflow: auto; }
+.cp-scroll { max-height: min(82vh, 960px); min-height: 250px; overflow: auto; background: var(--cp-card); }
 .cp-timed { position: relative; height: calc(var(--cp-hour) * 24); }
 .cp-axis div { height: var(--cp-hour); border-block-start: 1px solid var(--cp-grid-line); color: var(--cp-muted); padding: 3px 4px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; }
 .cp-hour-column { position: relative; background: var(--cp-away); border-inline-start: 1px solid var(--cp-grid-line); }
@@ -198,19 +195,13 @@
 #screen[data-personal-parity] .feed > section { margin-block: 12px; }
 @media (max-width: 800px) {
   #screen.calendar-enhanced > .header { display: flex; }
-  #screen.calendar-enhanced > .header :is(.controls,.tabs-bar) { display: none; }
-  /* Заголовок содержит кнопку уведомлений и цель фокуса после перехода. */
-  #screen.calendar-enhanced > .header .heading { flex: 1; min-width: 0; }
-  #screen.calendar-enhanced > .header .heading > :not(.phone-bell,h1) { display: none; }
   .cp-planner { display: block; }
   .cp-planner-head { padding: 8px; }
   .cp-side { width: auto; border-inline-end: 0; border-block-end: 1px solid var(--cp-line); }
   .cp-side > .cp-resize { display: none; }
   .cp-side .cp-close-side { display: inline-flex; margin-inline-start: auto; }
-  .cp-side-tabs, .cp-tools { flex-wrap: wrap; }
-  .cp-button { min-height: 44px; min-width: 44px; }
-  .cp-side-switch > .cp-button { min-height: 44px; min-width: 44px; }
-  .cp-source { min-height: 44px; min-width: 44px; }
+  .cp-side-tabs { flex-wrap: wrap; }
+  .cp-button, .cp-side-switch > .cp-button, .cp-source, .cp-pinned .cp-event-menu, :is(.cp-agenda-list,.cp-month,.cp-side) .cp-event-menu { min-height: 44px; min-width: 44px; }
   .cp-mini-grid { grid-template-columns: repeat(7,minmax(44px,1fr)); overflow-x: auto; }
   .cp-quick input { min-height: 44px; }
   .cp-pinned[data-empty="true"] { display: none; }
@@ -221,9 +212,9 @@
     display: flex; align-items: center; gap: 8px;
   }
   .cp-quick input, .cp-form input, .cp-form textarea, .cp-form select { font-size: 16px; }
-  .cp-period, .cp-toolbar { flex-wrap: wrap; }
+  .cp-modes { order: 1; width: 100%; }
+  .cp-period, .cp-modes > a, .cp-month-title { flex: 1; }
   .cp-event-menu { min-height: 36px; min-width: 36px; }
-  :is(.cp-agenda-list, .cp-month, .cp-side) .cp-event-menu { min-height: 44px; min-width: 44px; }
   .cp-scroll { max-height: 69vh; }
 }
 .cp-dock { background: var(--cp-panel); }
@@ -258,7 +249,6 @@
 .cp-lookup-result { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px; }
 .cp-lookup-result > p { margin:2px; }
 
-/* Сохраняем видимое название даже у события, в которое помещается одна строка. */
 .cp-timetable .cp-event { align-content: center; padding-block: 0; }
 .cp-timetable .cp-event[data-source="local"] { color: var(--cp-event-ink); }
 .cp-timetable .cp-event-name { border: 0; font-size: 12px; line-height: 15px; min-width: 0; }
@@ -317,7 +307,6 @@
 }
 @media (max-width: 800px) {
   .cp-shortcut { display: none; }
-  .cp-pinned .cp-event-menu { min-height: 44px; min-width: 44px; }
 }
 #screen[data-content-parity="tasks"] #feed .column > .section {
   border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin-block: 14px;

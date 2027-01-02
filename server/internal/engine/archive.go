@@ -5,7 +5,6 @@ import (
 	"log"
 
 	"github.com/PavluninVladimir/sema/server/internal/config"
-	"github.com/PavluninVladimir/sema/server/internal/mail"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -29,7 +28,15 @@ func (e *Engine) archivePass(ctx context.Context) int {
 }
 
 func (e *Engine) archiveAccount(acct config.Mail) int {
-	msgs, err := e.store.MessagesWithoutBody(acct.Name, archiveBatch)
+	if e.RequireMailSource(acct.Name) != nil {
+		return 0
+	}
+	cursor, _ := e.archiveBefore.Load(acct.Name)
+	before, _ := cursor.(int64)
+	msgs, err := e.store.MessagesWithoutBodyBefore(acct.Name, archiveBatch, before)
+	if err == nil && len(msgs) < archiveBatch {
+		e.archiveBefore.Delete(acct.Name)
+	}
 	if err != nil || len(msgs) == 0 {
 		return 0
 	}
@@ -90,15 +97,10 @@ func (e *Engine) archiveAccount(acct config.Mail) int {
 		save(box, ids)
 	}
 
-	// то, что не нашлось ни в одной папке, закрепляем хотя бы сниппетом,
-	// иначе архиватор будет бесконечно возвращаться к этим письмам
-	for _, m := range msgs {
-		if bodies, err := e.store.Bodies([]int64{m.ID}); err == nil {
-			if _, ok := bodies[m.ID]; ok {
-				continue
-			}
-		}
-		_ = e.store.SaveBody(m.ID, store.Body{Text: mail.Sanitize(m.Snippet)})
+	// Фрагмент уже хранится в messages. Не выдаём его за полное письмо
+	// при сбое IMAP. Иначе следующая попытка никогда не состоится.
+	if len(msgs) == archiveBatch {
+		e.archiveBefore.Store(acct.Name, msgs[len(msgs)-1].ID)
 	}
 	if saved > 0 {
 		log.Printf("archive %s: сохранено писем %d", acct.Name, saved)

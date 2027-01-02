@@ -152,7 +152,7 @@ func TestMCPListRowsAreThin(t *testing.T) {
 	if b := byName["sing"].Badges; len(b) != 2 || b[0].Text != "на связи" || b[1].Text != "50 инструментов" {
 		t.Errorf("sing: капсулы %+v", b)
 	}
-	// сервер жителя машины: адреса нет, канал назван словами
+	// сервер агента: адреса нет, канал назван словами
 	if c := byName["код"].Caption; !strings.Contains(c, "агент «мак»") || !strings.Contains(c, "шифрованный канал") {
 		t.Errorf("код: фраза %q", c)
 	}
@@ -419,7 +419,7 @@ func TestMCPOverviewKeyServer(t *testing.T) {
 	}
 }
 
-// Сервер жителя машины: честно, что адреса нет и ходит он только по проводу
+// Сервер агента: честно, что адреса нет и ходит он только по проводу
 // агента; «В чате» нет, входа нет.
 func TestMCPOverviewAgentServer(t *testing.T) {
 	s, _ := mcpScreensFix(t)
@@ -433,10 +433,10 @@ func TestMCPOverviewAgentServer(t *testing.T) {
 		t.Errorf("к агентам ведёт %+v", addr.Actions)
 	}
 	if docByID(doc, "mcp-login") != nil || docByID(doc, "mcp-login-scope") != nil || docByID(doc, "mcp-chat-код") != nil {
-		t.Error("у сервера жителя машины показан вход, права входа или «В чате»")
+		t.Error("у сервера агента показан вход, права входа или «В чате»")
 	}
 	if docByID(doc, "mcp-chat-no") == nil {
-		t.Error("не объяснено, почему серверу жителя машины чат не открывается")
+		t.Error("не объяснено, почему серверу агента чат не открывается")
 	}
 	if !strings.Contains(docByID(doc, "mcp-auth").Caption, "каналу агентов") {
 		t.Errorf("чем входит: %q", docByID(doc, "mcp-auth").Caption)

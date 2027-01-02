@@ -38,7 +38,7 @@ func devFolder() (string, error) {
 
 func (s *Server) deskDevelopment(doc *Document) error {
 	if !doc.deskLive {
-		return errors.New("Каталог доступен владельцу в Desk")
+		return errors.New("Каталог доступен владельцу в приложении на Mac")
 	}
 	raw, v, e := s.eng.Store().DevelopmentCatalog()
 	if e != nil {

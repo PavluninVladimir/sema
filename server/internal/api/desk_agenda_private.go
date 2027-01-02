@@ -118,7 +118,7 @@ func (s *Server) handleDeskAgenda(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	identity := s.auth.Identify(r)
 	if identity.Kind != "desk" {
-		http.Error(w, "Только в приложении Desk", 403)
+		http.Error(w, "Только в приложении на Mac", 403)
 		return
 	}
 	s.serveAgenda(w, r, false, identity)

@@ -76,7 +76,7 @@ func TestDeskPrivateAgenda(t *testing.T) {
 	check(err)
 	signed := false
 	for _, row := range log {
-		if row.Key == "agenda.preferences" && row.Who == "вы · Sema Desk" && !strings.Contains(row.After, "busy") {
+		if row.Key == "agenda.preferences" && row.Who == "вы · Сёма на Mac" && !strings.Contains(row.After, "busy") {
 			signed = true
 		}
 	}

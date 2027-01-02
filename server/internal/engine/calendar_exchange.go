@@ -12,20 +12,29 @@ import (
 	"github.com/PavluninVladimir/sema/server/internal/mail/ews"
 )
 
+// ExchangeEventID совпадает для проекции принятого переноса и следующего CalendarView.
+// У разных вхождений серии может быть общий идентификатор элемента.
+func ExchangeEventID(name, remoteID string, start time.Time) string {
+	id := sha256.Sum256([]byte(name + "\x00" + remoteID + "\x00" + start.UTC().Format(time.RFC3339Nano)))
+	return fmt.Sprintf("ews-%x", id[:16])
+}
+
 // ExchangeEvents использует то же подключение и запрет повторного входа,
 // что и почта. Данные не проходят через обработку писем и не создают уведомлений о встречах.
 func (e *Engine) ExchangeEvents(ctx context.Context, name string, from, to time.Time) ([]calendar.Event, error) {
 	if _, err := e.mailClientAccount(name, false); err != nil {
 		return nil, err
 	}
-	a, err := e.ewsUse(name)
+	a, err := e.ewsUse("calendar", name)
 	if err != nil {
 		return nil, err
 	}
 	if a.Name != name || a.Auth != config.AuthEWS {
 		return nil, fmt.Errorf("ящик Exchange недоступен")
 	}
-	c, err := ews.NewClient(ews.Config{URL: a.EWSURL, Login: a.Username, Password: a.IMAPPassword(), Auth: a.EWSAuth, CAFile: a.EWSCA})
+	c, err := ews.NewClient(ews.Config{URL: a.EWSURL, Login: a.Username, Password: a.IMAPPassword(), Auth: a.EWSAuth, CAFile: a.EWSCA,
+		BeforeRequest: func() error { return RequireSource(e.store, "calendar", a.Name) },
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -36,8 +45,8 @@ func (e *Engine) ExchangeEvents(ctx context.Context, name string, from, to time.
 	}
 	out := make([]calendar.Event, 0, len(rows))
 	for _, r := range rows {
-		id := sha256.Sum256([]byte(name + "\x00" + r.ID.ID + "\x00" + r.Start.UTC().Format(time.RFC3339Nano)))
-		ev := calendar.Event{ID: fmt.Sprintf("ews-%x", id[:16]), Calendar: "ews:" + name, Title: strings.TrimSpace(r.Subject), Place: r.Location, AllDay: r.AllDay}
+		id := ExchangeEventID(name, r.ID.ID, r.Start)
+		ev := calendar.Event{ID: id, Calendar: "ews:" + name, Title: strings.TrimSpace(r.Subject), Place: r.Location, AllDay: r.AllDay}
 		ev.RemoteID, ev.RemoteVersion = r.ID.ID, r.ID.ChangeKey
 		ev.InviteUID = r.UID
 		ev.ReservationKey = r.ReservationKey()
@@ -88,7 +97,7 @@ func (e *Engine) MoveExchange(ctx context.Context, event calendar.Event, start, 
 	if _, err := e.mailClientAccount(name, true); err != nil {
 		return err
 	}
-	return e.deskExchange(name, func(_ context.Context, c *ews.Client) error {
+	return e.deskExchange("calendar", name, func(_ context.Context, c *ews.Client) error {
 		return c.Reschedule(ctx, ews.RescheduleRequest{ID: event.RemoteID, Version: event.RemoteVersion, UID: event.InviteUID, OldStart: event.Start, OldEnd: event.End, Start: start, End: end, Series: series, Notify: notify})
 	})
 }
@@ -99,7 +108,7 @@ func (e *Engine) DeskMeetingBody(event calendar.Event) (body ews.DeskBody, files
 	if !ok || event.RemoteID == "" {
 		return body, nil, fmt.Errorf("встреча недоступна")
 	}
-	err = e.deskExchange(name, func(ctx context.Context, c *ews.Client) error {
+	err = e.deskExchange("calendar", name, func(ctx context.Context, c *ews.Client) error {
 		var fetchErr error
 		body, files, fetchErr = c.DeskAppointment(ctx, event.RemoteID)
 		return fetchErr
@@ -115,7 +124,7 @@ func (e *Engine) ReplyExchange(ctx context.Context, event calendar.Event, respon
 	if _, err := e.mailClientAccount(name, true); err != nil {
 		return err
 	}
-	return e.deskExchange(name, func(_ context.Context, c *ews.Client) error {
+	return e.deskExchange("calendar", name, func(_ context.Context, c *ews.Client) error {
 		return c.ReplyInvitation(ctx, ews.InvitationReply{ProposedStart: proposedStart, ProposedEnd: proposedEnd, ID: event.RemoteID, Version: event.RemoteVersion, UID: event.InviteUID, Previous: event.InviteStatus, Answer: response, Series: series, Start: event.Start, End: event.End})
 	})
 }
@@ -132,7 +141,7 @@ func (e *Engine) DeleteExchangeAppointment(ctx context.Context, event calendar.E
 	if kind == "" {
 		kind = "Single"
 	}
-	return e.deskExchange(name, func(_ context.Context, c *ews.Client) error {
+	return e.deskExchange("calendar", name, func(_ context.Context, c *ews.Client) error {
 		return c.DeleteAppointment(ctx, ews.DeleteAppointmentRequest{ID: event.RemoteID, Version: event.RemoteVersion, UID: event.InviteUID, Kind: kind, Response: event.InviteStatus,
 			Start: event.Start, End: event.End, AllDay: event.AllDay, Meeting: event.ExchangeMeeting, Organizer: event.ExchangeOrganizer})
 	})

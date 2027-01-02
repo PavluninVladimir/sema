@@ -121,7 +121,7 @@ func TestAgentsListRowsAreThin(t *testing.T) {
 	if b := byName["шлюз"].Badges; len(b) != 2 || b[0].Text != "не на связи" || b[1].Text != "шлюз" {
 		t.Errorf("шлюз: %+v", b)
 	}
-	// кнопка: у жителя с разрешённым «кодом» — «Проверить связь», у шлюза её нет, а у
+	// кнопка: у агента с разрешённым «кодом» — «Проверить связь», у шлюза её нет, а у
 	// сменившего отпечаток — принять, и с вопросом
 	if a := hasAction(byName["мак"].Actions, "check_agent"); a == nil {
 		t.Errorf("у мака нет «Проверить связь»: %+v", byName["мак"].Actions)
@@ -666,7 +666,7 @@ func TestAgentRoleNamesAndInviteCompatibility(t *testing.T) {
 	}
 	for _, f := range form.Fields {
 		if f.Name == "role" {
-			if f.Value != "Агент" || strings.Join(f.Options, ",") != "Агент,Шлюз" {
+			if f.Value != "Устройство" || strings.Join(f.Options, ",") != "Устройство,Шлюз" {
 				t.Errorf("названия типов подключения: %q, %v", f.Value, f.Options)
 			}
 			if !strings.Contains(f.Hint, "на устройстве") || !strings.Contains(f.Hint, "из интернета") {
@@ -676,9 +676,10 @@ func TestAgentRoleNamesAndInviteCompatibility(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ name, input, wire, label string }{
-		{"ноутбук", "Агент", engine.RoleResident, "Агент"},
+		{"ноутбук", "Устройство", engine.RoleResident, "Устройство"},
+		{"старая форма", "Агент", engine.RoleResident, "Устройство"},
 		{"шлюз", "Шлюз", engine.RoleGateway, "Шлюз"},
-		{"старый", engine.RoleResident, engine.RoleResident, "Агент"},
+		{"старый", engine.RoleResident, engine.RoleResident, "Устройство"},
 	} {
 		back, err := s.execute(actionRequest{Action: "invite_agent", Params: map[string]string{
 			"name": tc.name, "role": tc.input,
@@ -716,7 +717,7 @@ func TestAgentRoleNamesAndInviteCompatibility(t *testing.T) {
 	}
 
 	fx := secretsAgentsFix(t)
-	for _, addr := range []string{agentsScreen, entityAddr(agentsScreen, "рабочая", ""), entityAddr(agentsScreen, "шлюз", ""), entityAddr(agentsScreen, "рабочая", "caps")} {
+	for _, addr := range []string{agentsScreen, entityAddr(agentsScreen, "рабочая", ""), entityAddr(agentsScreen, "мак", ""), entityAddr(agentsScreen, "шлюз", ""), entityAddr(agentsScreen, "рабочая", "caps")} {
 		doc := serverDoc(t, fx.S, addr)
 		if addr != agentsScreen && !strings.HasSuffix(addr, "~caps") {
 			row := docByID(doc, "agent-role")

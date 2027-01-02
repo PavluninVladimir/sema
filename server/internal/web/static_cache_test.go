@@ -55,14 +55,30 @@ func TestShellStylesPreservesCascade(t *testing.T) {
 		if response.Code != http.StatusOK {
 			t.Fatalf("%s: HTTP %d", path, response.Code)
 		}
-		expected.WriteString(response.Body.String())
+		expected.Write(response.Body.Bytes())
 		expected.WriteByte('\n')
 	}
 	bundle := httptest.NewRecorder()
 	h.ServeHTTP(bundle, httptest.NewRequest(http.MethodGet, "/shell.css?v="+Build(), nil))
 	if bundle.Code != http.StatusOK || bundle.Header().Get("Content-Type") != "text/css; charset=utf-8" ||
-		bundle.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || bundle.Body.String() != expected.String() {
+		bundle.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || bundle.Body.String() != string(compactShellCSS([]byte(expected.String()))) {
 		t.Fatal("общая таблица стилей меняет порядок или содержимое исходных файлов")
+	}
+	previous := httptest.NewRequest(http.MethodGet, "/shell.css?v=previous", nil)
+	previous.Header.Set("If-None-Match", `"previous-shell.css"`)
+	fresh := httptest.NewRecorder()
+	h.ServeHTTP(fresh, previous)
+	if fresh.Code != http.StatusOK || fresh.Header().Get("ETag") != bundle.Header().Get("ETag") ||
+		strings.Contains(fresh.Header().Get("Cache-Control"), "immutable") || fresh.Body.String() != bundle.Body.String() {
+		t.Fatal("запрос старой версии должен получить актуальные стили без вечного кэша")
+	}
+}
+
+func TestCompactShellCSS(t *testing.T) {
+	const before = ".a   .b {\n  content: \"a  b\";\n  background: url(\"https://example.test/a%20b\");\n  width: calc(10px +  1rem);\n}\n"
+	const after = ".a .b { content: \"a  b\"; background: url(\"https://example.test/a%20b\"); width: calc(10px + 1rem); } "
+	if got := string(compactShellCSS([]byte(before))); got != after {
+		t.Fatalf("объединение пробелов изменило правила CSS: %q", got)
 	}
 }
 

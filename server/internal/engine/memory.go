@@ -8,7 +8,9 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -37,7 +39,7 @@ const (
 	memSuggestions     = "memory.suggestions.json"
 	memLastPass        = "memory.last_pass"
 	// как часто сверять координату записи с кодом: символ переживает
-	// переносы, но не переименование, а спрашивать жителя машины о каждой
+	// переносы, но не переименование, а спрашивать агента о каждой
 	// привязке каждый проход незачем
 	memPlaceCheckDays = "code.place_check_days"
 )
@@ -157,7 +159,7 @@ func (e *Engine) Remember(ctx context.Context, o Origin, rec MemoryRecord) (*sto
 	// повтор уже известного — не дубль, а подтверждение: вес растёт, факт
 	// может стать уроком
 	if rec.Kind == store.MemFact || rec.Kind == store.MemLesson {
-		if same := e.sameMemory(ctx, rec.Area, rec.Text); same != nil {
+		if same := e.sameMemory(ctx, rec.Area, rec.Text); same != nil && e.secretMask(same.Text) == "" {
 			return e.reinforce(o, same, rec)
 		}
 	}
@@ -288,7 +290,7 @@ func (e *Engine) secretMask(text string) string {
 			return m
 		}
 	}
-	return ""
+	return memoryCredentialKind(text)
 }
 
 // maskHits — встречается ли маска в тексте. Маска, начинающаяся с буквы
@@ -329,6 +331,12 @@ func maskHits(text, mask string) bool {
 func (e *Engine) embedMemory(ctx context.Context, m *store.Memory) {
 	if e.embedder == nil {
 		return
+	}
+	if e.modelRemote() {
+		area, ok := e.store.MemoryArea(m.Area)
+		if !ok || !area.Outbound {
+			return
+		}
 	}
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -474,42 +482,55 @@ func (e *Engine) ForgetMemory(id int64) error {
 
 // Recalled — что память отдала на вопрос.
 type Recalled struct {
-	Items  []*store.Memory
-	Graph  []string // строки «A —связь→ B»
-	Closed []string // области, закрытые для этой модели
-	Text   string   // готовый блок для промпта
-	Tokens int
+	available bool // есть область, доступная потребителю на этой станции
+	Items     []*store.Memory
+	Graph     []string // строки «A —связь→ B»
+	Closed    []string // области, закрытые для этой модели
+	Text      string   // готовый блок для промпта
+	Tokens    int
 }
 
 // Recall проводит поиск через guardrails на выходе: выданные области,
 // «наружу» для облачной модели, лимиты по видам.
 func (e *Engine) Recall(ctx context.Context, o Origin, model, query string) Recalled {
+	out, _ := e.recall(ctx, o, e.modelOutside(model), query, false)
+	return out
+}
+
+func (e *Engine) recall(ctx context.Context, o Origin, cloud bool, query string, localOnly bool) (Recalled, error) {
+	if err := ctx.Err(); err != nil {
+		return Recalled{}, err
+	}
 	var out Recalled
-	cloud := e.ModelIsCloud(model)
-	var allowed []string
+	var recallErr error
+	var checkedAreas []string
+	allow := map[string]bool{}
 	for _, name := range o.Consumer.Areas {
-		a, ok := e.store.MemoryArea(name)
-		if !ok {
+		a, err := e.store.LookupMemoryArea(name)
+		if err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				recallErr = errors.Join(recallErr, err)
+			}
 			continue
 		}
 		if cloud && !a.Outbound {
 			out.Closed = append(out.Closed, name)
+			if localOnly {
+				checkedAreas = append(checkedAreas, name)
+			}
 			continue
 		}
-		allowed = append(allowed, name)
+		checkedAreas = append(checkedAreas, name)
+		allow[name] = true
 	}
-	if len(allowed) == 0 {
+	out.available = len(checkedAreas) > 0
+	if !out.available {
 		if len(o.Consumer.Areas) == 0 {
 			e.store.LogMemory(store.MemoryLogEntry{Consumer: o.Consumer.Label(), SessionID: o.SessionID,
 				Action: "deny", Detail: "вспомнить: области не выданы", Granted: false})
 		}
-		return out
+		return out, errors.Join(recallErr, ctx.Err())
 	}
-	allow := map[string]bool{}
-	for _, a := range allowed {
-		allow[a] = true
-	}
-
 	score := map[int64]float64{}
 	byID := map[int64]*store.Memory{}
 	secretCut := 0
@@ -534,14 +555,17 @@ func (e *Engine) Recall(ctx context.Context, o Origin, model, query string) Reca
 		}
 	}()
 	// уроки области — всегда кандидаты, они короткие и старшие
-	for _, a := range allowed {
-		lessons, _ := e.store.Memories(a, store.MemLesson, e.MemorySetting(memLimitLessons)*2)
+	for _, a := range checkedAreas {
+		lessons, err := e.store.Memories(a, store.MemLesson, e.MemorySetting(memLimitLessons)*2)
+		recallErr = errors.Join(recallErr, err)
 		for _, m := range lessons {
 			take(m, 0.3+float64(m.Weight)*0.02)
 		}
 	}
 	// слова
-	if hits, ranks, _ := e.store.MemoriesByFTS(query, 30); len(hits) > 0 {
+	hits, ranks, err := e.store.MemoriesByFTS(query, 30)
+	recallErr = errors.Join(recallErr, err)
+	if len(hits) > 0 {
 		best := ranks[0]
 		for i, m := range hits {
 			r := 1.0
@@ -552,12 +576,13 @@ func (e *Engine) Recall(ctx context.Context, o Origin, model, query string) Reca
 		}
 	}
 	// вектор
-	if e.embedder != nil {
+	if e.embedder != nil && (!localOnly || e.localRetrievalEmbedding()) {
 		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		vec, err := e.embedIfAllowed(cctx, query)
 		cancel()
 		if err == nil && vec != nil {
-			vectors, _ := e.store.MemoryVectors()
+			vectors, err := e.store.MemoryVectors()
+			recallErr = errors.Join(recallErr, err)
 			type cand struct {
 				id  int64
 				cos float64
@@ -575,23 +600,31 @@ func (e *Engine) Recall(ctx context.Context, o Origin, model, query string) Reca
 				}
 				m := byID[c.id]
 				if m == nil {
-					m, _ = e.store.MemoryByID(c.id)
+					m, err = e.store.MemoryByID(c.id)
+					if !errors.Is(err, sql.ErrNoRows) {
+						recallErr = errors.Join(recallErr, err)
+					}
 				}
 				take(m, 0.5*c.cos)
 			}
 		}
 	}
 	// граф вокруг сущностей, названных в вопросе
-	if nodes, _ := e.store.FindMemoryNodes(query); len(nodes) > 0 {
+	nodes, err := e.store.FindMemoryNodes(query)
+	recallErr = errors.Join(recallErr, err)
+	if len(nodes) > 0 {
 		var ids []int64
 		for _, n := range nodes {
 			ids = append(ids, n.ID)
 		}
-		lines, memIDs := e.graphAround(ids, e.MemorySetting(memGraphDepth), allow)
+		lines, memIDs, err := e.graphAround(ids, e.MemorySetting(memGraphDepth), allow)
+		recallErr = errors.Join(recallErr, err)
 		out.Graph = lines
 		for _, id := range memIDs {
 			if m, err := e.store.MemoryByID(id); err == nil {
 				take(m, 0.2)
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				recallErr = errors.Join(recallErr, err)
 			}
 		}
 	}
@@ -621,7 +654,7 @@ func (e *Engine) Recall(ctx context.Context, o Origin, model, query string) Reca
 
 	out.Text = e.memoryBlock(out)
 	out.Tokens = tokensOf(out.Text)
-	return out
+	return out, errors.Join(recallErr, ctx.Err())
 }
 
 func head(list []*store.Memory, n int) []*store.Memory {
@@ -667,9 +700,12 @@ func shortDate(rfc string) string {
 
 // graphAround — обход графа на глубину depth от узлов; связь между
 // областями видна, только если выданы обе.
-func (e *Engine) graphAround(start []int64, depth int, allow map[string]bool) (lines []string, memIDs []int64) {
-	nodes, _ := e.store.MemoryNodes()
-	edges, _ := e.store.MemoryEdges()
+func (e *Engine) graphAround(start []int64, depth int, allow map[string]bool) (lines []string, memIDs []int64, err error) {
+	nodes, nodesErr := e.store.MemoryNodes()
+	edges, edgesErr := e.store.MemoryEdges()
+	if err := errors.Join(nodesErr, edgesErr); err != nil {
+		return nil, nil, err
+	}
 	byID := map[int64]*store.MemoryNode{}
 	for _, n := range nodes {
 		byID[n.ID] = n
@@ -706,12 +742,12 @@ func (e *Engine) graphAround(start []int64, depth int, allow map[string]bool) (l
 				next = append(next, other)
 			}
 			if len(lines) >= 24 {
-				return lines, memIDs
+				return lines, memIDs, nil
 			}
 		}
 		frontier = next
 	}
-	return lines, memIDs
+	return lines, memIDs, nil
 }
 
 // LogRecall пишет обращение в журнал: сколько токенов ушло из памяти и
@@ -881,7 +917,7 @@ func (e *Engine) CodeKnowledge(ctx context.Context, agent, path, file, symbol st
 // PlacesKnowledge — то же по списку мест карточки: папка, файл, символы.
 // Один запрос на карточку, а не по запросу на символ. Порядок — точное
 // раньше общего: символ → файл → папка, внутри уровня подтверждённое и
-// свежее раньше. Репозиторий — от git-корня, которое назвал житель
+// свежее раньше. Репозиторий — от git-корня, которое назвал агент
 // машины; пусто — по хвосту рабочей папки, как раньше.
 func (e *Engine) PlacesKnowledge(ctx context.Context, agent, path, repo string, places []store.PlaceQuery) string {
 	o := e.ExternalOrigin(agent, path)

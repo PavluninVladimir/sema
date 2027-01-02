@@ -620,10 +620,29 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 				doc.Wizard = s.taskWizard(tasks, t.Title, t.Prompt, when,
 					Action{Action: "save_task", Target: strconv.FormatInt(t.ID, 10),
 						Label: "Сохранить", Style: "primary"}, "Изменить задачу")
+				if engine.CanAssignTaskExecutor(t) && t.Attempt == "" {
+					route, err := s.eng.Store().SourceRoute("task", strconv.FormatInt(t.ID, 10))
+					if err != nil {
+						return err
+					}
+					executors, err := s.eng.Store().SourceExecutors()
+					if err != nil {
+						return err
+					}
+					step := &doc.Wizard.Steps[len(doc.Wizard.Steps)-1]
+					step.Fields = append(step.Fields, taskExecutorField(route.Executor, executors), Field{
+						Type: "toggle", Name: "confirm_executor", Label: "Подтверждаю смену исполнителя",
+						Hint: "Включите, если меняете назначение задачи.",
+					})
+				}
 			}
 		}
 	}
 	if s.newTaskFormOpen() {
+		executors, err := s.eng.Store().SourceExecutors()
+		if err != nil {
+			return err
+		}
 		names := []string{"— по времени, без очереди"}
 		for _, t := range tasks {
 			if !t.Root {
@@ -657,7 +676,7 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 				{
 					Title:  "Проверка",
 					Hint:   "Проверьте и создайте задачу",
-					Fields: []Field{},
+					Fields: []Field{taskExecutorField("auto", executors)},
 				},
 			},
 			Summary: "«{what}» · {when} · результат придёт в отдельный чат задачи",
@@ -681,13 +700,13 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 	}
 
 	// показатели сверху: состояние всех задач разом, без чтения строк
-	working, off, fails := 0, 0, 0
+	enabled, off, fails := 0, 0, 0
 	for _, t := range tasks {
 		if t.Root {
 			continue
 		}
 		if t.Enabled {
-			working++
+			enabled++
 		} else {
 			off++
 		}
@@ -700,7 +719,7 @@ func (s *Server) buildTasks(doc *Document, limit int) error {
 	// строкой чисел, а не четырьмя плитками: на телефоне плитки вставали
 	// 2×2 и уносили первую задачу за край экрана (ux-audit-fixes 8.3)
 	add(Component{Type: "figs", ID: "tasks-figs", Children: []Component{
-		{Text: strconv.Itoa(working), Title: plural2(working, "работает", "работают", "работают")},
+		{Text: strconv.Itoa(enabled), Title: plural2(enabled, "включена", "включены", "включено")},
 		{Text: strconv.Itoa(off), Title: plural2(off, "выключена", "выключены", "выключено")},
 		{Text: strconv.Itoa(fails), Title: plural2(fails, "отказ", "отказа", "отказов")},
 		{Text: strconv.Itoa(len(tasks)), Title: "всего"},
@@ -773,7 +792,7 @@ func (s *Server) taskRow(t *store.Task, byID map[int64]*store.Task, usage *scree
 		// в один caption и обрезалось на середине
 		caption := t.Prompt
 		var facts []Prop
-		if !t.LastRun.IsZero() {
+		if t.Attempt != store.TaskAttemptStarted && !t.LastRun.IsZero() {
 			res := humanResult(t.LastResult)
 			if len([]rune(res)) > 100 {
 				res = string([]rune(res)[:100]) + "…"
@@ -808,12 +827,32 @@ func (s *Server) taskRow(t *store.Task, byID map[int64]*store.Task, usage *scree
 			}, true
 		}
 
+		waitingForExecutor := false
+		if engine.CanAssignTaskExecutor(t) {
+			label, canRun := s.taskExecutorState(id)
+			waitingForExecutor = !canRun
+			facts = append(facts, Prop{Label: "Исполнитель", Value: label})
+		}
+
 		// состояние — про саму работу, а не про время последнего прохода
 		backlog := s.eng.TaskBacklog(t.System)
 		state, stateColor := "ждёт", "gray"
 		switch {
+		case t.Attempt == store.TaskAttemptStarted && s.eng.TaskRunning(t.ID):
+			state, stateColor = "выполняется на сервере", "green"
+		case t.Attempt == store.TaskAttemptStarted:
+			state, stateColor = "итог попытки неизвестен", "orange"
+		case t.Attempt == store.TaskAttemptFinished:
+			state, stateColor = "итог сохранён", "green"
+			if strings.HasPrefix(t.LastResult, "ошибка:") {
+				state, stateColor = "ошибка выполнения", "orange"
+			}
 		case !t.Enabled:
 			state, stateColor = "выключена", "gray"
+		case waitingForExecutor:
+			state, stateColor = "ждёт назначенного исполнителя", "orange"
+		case engine.SingleAttemptTask(t) && t.Enabled:
+			state, stateColor = "принято сервером · ждёт запуска", "gray"
 		case s.eng.TaskRunning(t.ID):
 			state, stateColor = "работает", "green"
 		case backlog > 0:
@@ -848,20 +887,26 @@ func (s *Server) taskRow(t *store.Task, byID map[int64]*store.Task, usage *scree
 			{Action: "delete_task", Target: id, Label: "Удалить", Style: "destructive",
 				ConfirmOK: "Удалить", Confirm: warn},
 		}
+		if t.Attempt != "" {
+			toggle = ""
+			actions = actions[3:] // остаётся удаление
+		} else if waitingForExecutor {
+			actions = append(actions[:2], actions[3:]...)
+		}
 		menu := []Action{
 			{Action: "rename_task", Target: id, Label: "Переименовать",
 				Prompt: "Название задачи", Value: t.Title},
 		}
-		if t.System == "" {
+		if t.System == "" && t.Attempt == "" {
 			// у встроенной задачи описание длинное и правится не здесь:
 			// оно ехало в атрибут кнопки у каждой из двадцати пяти строк
 			// и весило больше самой строки
 			menu = append(menu, Action{Action: "retask_prompt", Target: id, Label: "Изменить описание",
 				Prompt: "Что делать в этой задаче", Value: t.Prompt})
-			if t.ChatID != 0 {
-				menu = append(menu, Action{Action: "$goto",
-					Target: "chat:" + strconv.FormatInt(t.ChatID, 10), Label: "Результаты"})
-			}
+		}
+		if t.System == "" && t.ChatID != 0 {
+			menu = append(menu, Action{Action: "$goto",
+				Target: "chat:" + strconv.FormatInt(t.ChatID, 10), Label: "Результаты"})
 		}
 		return Component{
 			Type:     "row",

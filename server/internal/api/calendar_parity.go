@@ -52,7 +52,7 @@ func pwaCalendarScreen(screen string) bool {
 	switch part {
 	case calendarScreen, "calendar:day", "calendar:three", "calendar:work", "calendar:seven",
 		"calendar:week", "calendar:month", "calendar:year", "calendar:agenda",
-		"calendar:new", "calendar:event", "calendar:from-mail", "calendar:hours", "calendar:colors", "calendar:google":
+		"calendar:new", "calendar:event", "calendar:links", "calendar:from-mail", "calendar:hours", "calendar:colors", "calendar:google":
 		return len(screen) <= 512
 	}
 	return false
@@ -61,7 +61,7 @@ func pwaCalendarScreen(screen string) bool {
 func allowPWACalendarAction(action string) bool {
 	switch action {
 	case "calendar_save", "calendar_delete", "calendar_google_sync", "calendar_google_refresh",
-		"desk_save_hours", "desk_save_colors", "desk_calendar_move", "desk_calendar_color", "desk_calendar_delete",
+		"desk_save_hours", "desk_save_colors", "desk_calendar_links", "desk_calendar_move", "desk_calendar_color", "desk_calendar_delete",
 		"desk_invitation_reply", "desk_dismiss_cancellation", "desk_refresh_exchange", "calendar_availability",
 		"calendar_exchange_sources", "calendar_people", "calendar_attendees", pwaCalendarPlanAction:
 		return true

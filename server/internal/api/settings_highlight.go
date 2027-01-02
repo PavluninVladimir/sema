@@ -18,6 +18,9 @@ package api
 import (
 	"net/http"
 	"strings"
+
+	"github.com/PavluninVladimir/sema/server/internal/auth"
+	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 const (
@@ -84,8 +87,15 @@ func splitHighlight(screen string) (addr, mark string) {
 
 // screenOptions — что сборка экрана знает о том, кто на него смотрит.
 type screenOptions struct {
-	pwa  bool // HTML, только сессия владельца или разрешённый локальный вход
-	desk bool // вариант представления, не право доступа
+	history           bool
+	delegated         bool // запрос профиля через агента, без доступа к настройке провайдеров
+	profileMenu       bool // локальный документ в приложении с выбранным удалённым профилем
+	profileMemory     func(*Document)
+	modelControlBlock bool
+	modelControlDesk  bool
+	programWho        string
+	pwa               bool // HTML, только сессия владельца или разрешённый локальный вход
+	desk              bool // вариант представления, не право доступа
 	// guest — смотрит тот, кому нельзя видеть вход и доступ (токен без права
 	// «всё»): поиск по настройкам не показывает ему эти настройки
 	guest bool
@@ -111,6 +121,20 @@ func (s *Server) viewerOpts(r *http.Request) []screenOpt {
 	if t := timingOf(r); t != nil {
 		opts = append(opts, timedBy(t))
 	}
+	kind := s.auth.Identify(r).Kind
+	opts = append(opts, func(o *screenOptions) {
+		o.delegated = auth.ProfilePeer(r) != ""
+		o.history = !o.delegated && (kind == "session" || kind == "local" || kind == "desk")
+		if s.eng.Store().ProfileMode() != store.ProfileNormal {
+			o.history = false
+		}
+		o.profileMenu, _ = r.Context().Value(profileMenuContext{}).(bool)
+		o.modelControlBlock = !modelControlOwner(kind)
+		o.modelControlDesk = kind == "desk"
+		if modelControlOwner(kind) {
+			o.programWho = s.auth.Identify(r).Who
+		}
+	})
 	if s.mayAdmin(r) {
 		return opts
 	}

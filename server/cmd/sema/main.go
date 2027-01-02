@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/PavluninVladimir/sema/server/internal/auth"
+	"github.com/PavluninVladimir/sema/server/internal/vaultv3"
 	"github.com/PavluninVladimir/sema/server/internal/version"
 	"log"
 	"net"
@@ -133,7 +134,7 @@ func main() {
 		log.SetFlags(log.Ldate | log.Ltime)
 		defer jrn.Close()
 	}
-	// пропуск Sema Desk забирается сразу: до первой запущенной команды и до
+	// пропуск приложения на Mac забирается сразу: до первой запущенной команды и до
 	// первой строки журнала, где он мог бы оказаться
 	deskToken, derr := auth.TakeDeskToken()
 	if derr != nil {
@@ -143,7 +144,7 @@ func main() {
 		if jrn != nil {
 			jrn.Hide(deskToken)
 		}
-		log.Printf("Sema Desk: вход по пропуску приложения, только по петле")
+		log.Printf("Сёма на Mac: вход по пропуску приложения, только по петле")
 	}
 	// первой строкой — откуда взялся каталог данных. Это самый частый
 	// вопрос при разборе «а где мои письма», и он должен остаться в файле,
@@ -184,6 +185,10 @@ func main() {
 		if conf.Mail.Auth != "gmail" {
 			log.Fatal("для -google-login укажите в конфиге mail.auth: gmail и mail.google.client_id")
 		}
+		st.SetSourceDesk(deskToken != "")
+		if err := engine.RequireSource(st, "mail", conf.Mail.Name); err != nil {
+			log.Fatal(err)
+		}
 		oauth := &google.OAuth{
 			ClientID:     conf.Mail.Google.ClientID,
 			ClientSecret: conf.Mail.Google.Secret(),
@@ -207,12 +212,13 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	defer vaultv3.Shutdown()
+	context.AfterFunc(ctx, vaultv3.Shutdown)
+	if os.Getenv("SEMA_DESK_VAULT_PIPE") == "1" {
+		go vaultv3.WatchDesk(os.Stdin)
+	}
 	go eng.Run(ctx)
 	// приём агентов: только если человек задал адрес на экране «Агенты»
-	// Telegram присылает сообщения сам: держим соединение, а не опрашиваем
-	go eng.ListenTelegram(ctx)
-	go eng.ListenMAX(ctx)
-	go eng.ListenWeChat(ctx)
 	go func() {
 		if err := eng.ServeAgents(ctx); err != nil {
 			log.Printf("агенты: слушать не вышло: %v", err)

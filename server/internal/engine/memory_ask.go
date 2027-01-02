@@ -1,6 +1,6 @@
 package engine
 
-// Память по проводу: житель машины спрашивает — Сёма отвечает теми же
+// Память по проводу: агент спрашивает — Сёма отвечает теми же
 // инструментами, что раньше отдавала по сети. Дорога другая, память та же.
 
 import (
@@ -44,17 +44,17 @@ func (e *Engine) memoryServer() *mcp.Server {
 // никогда не была: её шлёт хук после каждого ответа, а не модель.
 const memoryNote = "note"
 
-// memoryPrinciples — пачка принципов из CLAUDE.md от жителя машины. Тоже
-// не инструмент модели: файл инструкций разбирает житель, который его
+// memoryPrinciples — пачка принципов из CLAUDE.md от агента. Тоже
+// не инструмент модели: файл инструкций разбирает агент, который его
 // видит, а Сёма только хранит ссылки (engine/principles.go).
 const memoryPrinciples = "principles"
 
-// memoryWho — от чьего имени спрашивают память. Житель машины держит
+// memoryWho — от чьего имени спрашивают память. Агент держит
 // провод, но за ним сидят разные агенты разработки, и области выданы
-// именно им: подставить сюда имя жителя значило бы слить Claude Code и
+// именно им: подставить сюда имя агента значило бы слить Claude Code и
 // Codex в одного потребителя с одной сессией на двоих.
 //
-// Имя приходит от жителя машины, а он на этой машине свой: проверять его
+// Имя приходит от агента, а он на этой машине свой: проверять его
 // нечем и незачем — раньше клиент MCP называл себя точно так же.
 func memoryWho(agent string, params json.RawMessage) string {
 	var head struct {
@@ -104,6 +104,17 @@ func (e *Engine) memoryAsk(ctx context.Context, agent, tool string, params json.
 	text, err := srv.Call(ctx, agent, tool, params)
 	if err != nil {
 		return nil, err
+	}
+	if tool == "memory_recall" {
+		var recall struct {
+			Model string `json:"model"`
+			Query string `json:"query"`
+		}
+		if json.Unmarshal(params, &recall) == nil {
+			if history := e.recallHistoryForAgent(ctx, agent, head.Path, recall.Model, recall.Query); history != "" {
+				text += "\n\n" + history
+			}
+		}
 	}
 	return map[string]any{"text": text}, nil
 }

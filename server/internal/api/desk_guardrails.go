@@ -4,11 +4,42 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
 const deskMemorySettings = "settings:memory"
+const deskGuardrailsScreen = deskMemorySettings + "~guardrails"
+
+func newMemoryAreaForm() Component {
+	return Component{Type: "form", ID: "newarea", Title: "Новая область",
+		Caption: "Доступ выдаётся отдельно для выбранного подключения.",
+		Fields: []Field{
+			{Type: "text", Name: "name", Label: "Имя", Hint: "Например, код:sema"},
+			{Type: "text", Name: "title", Label: "Название", Hint: "Например, Сёма · разработка"},
+		},
+		Submit: &Action{Action: "create_area_form", Label: "Создать область"},
+	}
+}
+
+func createGuardrailsArea(st *store.Store, name, title string) error {
+	name = strings.TrimSpace(strings.ToLower(name))
+	title = strings.TrimSpace(title)
+	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(":_-", r)
+	}) {
+		return fmt.Errorf("Введите имя области из букв, цифр, двоеточия, дефиса или подчёркивания")
+	}
+	if strings.ContainsFunc(title, unicode.IsControl) || utf8.RuneCountInString(title) > 120 {
+		return fmt.Errorf("Введите название области длиной до 120 символов")
+	}
+	if title == "" {
+		title = name
+	}
+	return st.CreateMemoryArea(name, title, 90)
+}
 
 func deskMemoryRedirect(screen string) string {
 	switch screen {
@@ -65,6 +96,10 @@ func (s *Server) deskGuardrails(doc *Document, tab string) error {
 		if len(perms.Children) > 0 {
 			for j, cell := range perms.Children[0].Cells {
 				a := cell.Action
+				name := areas[j].Name
+				if title := areas[j].Title; title != "" && title != name {
+					name = title + " (" + name + ")"
+				}
 				status := "Доступ закрыт"
 				if cell.State == "on" {
 					status = "Доступ открыт"
@@ -73,10 +108,10 @@ func (s *Server) deskGuardrails(doc *Document, tab string) error {
 					status = "Доступ открыт. Разрешена передача в облако."
 				}
 				if cell.State == "off" {
-					a.Confirm = fmt.Sprintf("Разрешить доступ к «%s» для %s?", perms.Columns[j], consumer.Label())
+					a.Confirm = fmt.Sprintf("Разрешить доступ к «%s» для %s?", name, consumer.Label())
 					a.ConfirmOK = "Разрешить"
 				}
-				section.Children = append(section.Children, Component{Type: "row", Subtitle: perms.Columns[j], Caption: status, Actions: []Action{a}})
+				section.Children = append(section.Children, Component{Type: "row", Subtitle: name, Caption: status, Actions: []Action{a}})
 			}
 		}
 		if len(section.Children) == 0 {
@@ -110,6 +145,7 @@ func (s *Server) deskGuardrails(doc *Document, tab string) error {
 		}
 		doc.Components = append(doc.Components, c)
 	})
+	doc.Components = append(doc.Components, newMemoryAreaForm())
 	clients, err := st.MemoryConsumers()
 	if err != nil {
 		return err

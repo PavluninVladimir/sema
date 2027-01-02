@@ -3,11 +3,12 @@ package engine
 import (
 	"context"
 	"fmt"
-	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/PavluninVladimir/sema/server/internal/llm"
 	"github.com/PavluninVladimir/sema/server/internal/store"
 )
 
@@ -160,6 +161,9 @@ func (e *Engine) heartbeat(ctx context.Context) {
 }
 
 func (e *Engine) dispatch(ctx context.Context) {
+	if ctx.Err() != nil || e.profileWorkersPaused() {
+		return
+	}
 	tasks, err := e.store.Tasks()
 	if err != nil {
 		return
@@ -171,7 +175,7 @@ func (e *Engine) dispatch(ctx context.Context) {
 	now := time.Now()
 	var mailTask *store.Task
 	for _, t := range tasks {
-		if t.Root || !t.Enabled || e.taskRunning(t.ID) {
+		if t.Root || !t.Enabled || t.Attempt != "" || e.taskRunning(t.ID) {
 			continue
 		}
 		if !e.taskDue(t, byID, now) {
@@ -235,13 +239,62 @@ func usesMailLock(worker string) bool {
 	}
 }
 
+func acceptsMailWithoutModel(worker string) bool {
+	switch worker {
+	case WorkerPoll, WorkerArchive, WorkerAttachments:
+		return true
+	default:
+		return false
+	}
+}
+
+// SingleAttemptTask — календарное разовое поручение владельца.
+func SingleAttemptTask(t *store.Task) bool {
+	return t.System == "" && t.Origin == "" && t.AfterID == 0 && reOnceDate.MatchString(t.Schedule)
+}
+
+// CanAssignTaskExecutor ограничивает назначение задачами владельца.
+func CanAssignTaskExecutor(t *store.Task) bool {
+	return !t.Root && t.System == "" && t.Origin == ""
+}
+
+func (e *Engine) canRunTaskHere(t *store.Task) (bool, error) {
+	if !CanAssignTaskExecutor(t) {
+		return true, nil
+	}
+	return e.store.CanRunSource("task", strconv.FormatInt(t.ID, 10))
+}
+
 // runTask выполняет задачу — встроенную или пользовательскую.
 func (e *Engine) runTask(ctx context.Context, t *store.Task, scheduled bool) {
+	if ctx.Err() != nil || e.profileWorkersPaused() {
+		return
+	}
 	if !e.setTaskRunning(t.ID, true) {
 		return
 	}
 	defer e.setTaskRunning(t.ID, false)
+	if t.System == "" && t.Origin == "" {
+		current, err := e.store.Task(t.ID)
+		if err != nil || current.Attempt != "" || scheduled && (!current.Enabled ||
+			current.Schedule != t.Schedule || current.AfterID != t.AfterID || !current.LastRun.Equal(t.LastRun)) {
+			return
+		}
+		t = current
+	}
+	allowed, err := e.canRunTaskHere(t)
+	if err != nil {
+		log.Printf("не удалось проверить исполнителя задачи %d: %v", t.ID, err)
+		return
+	}
+	if !allowed {
+		return
+	}
+	singleAttempt := SingleAttemptTask(t)
 	if e.heldByBinding(t) {
+		if singleAttempt {
+			return
+		}
 		_ = e.store.TaskRan(t.ID, "ждёт привязки: Сёма поднят из копии, подтвердите привязку на «Здоровье»")
 		return
 	}
@@ -255,6 +308,18 @@ func (e *Engine) runTask(ctx context.Context, t *store.Task, scheduled bool) {
 			e.mu.Lock()
 		}
 		defer e.mu.Unlock()
+	}
+	if singleAttempt {
+		if ctx.Err() != nil {
+			return
+		}
+		claimed, err := e.store.ClaimTaskAttempt(t, scheduled)
+		if err != nil {
+			log.Printf("не удалось начать разовое поручение %d: %v", t.ID, err)
+		}
+		if !claimed {
+			return
+		}
 	}
 	// расход задачи — на её имя: воркер ядра, модуль, скрипт или своя задача
 	consumer := TaskConsumer(t)
@@ -274,9 +339,12 @@ func (e *Engine) runTask(ctx context.Context, t *store.Task, scheduled bool) {
 		}
 	}()
 
-	// ненастроенная система — не поломка: задача ждёт ящика и модели
+	// Почту можно получить и сохранить до подключения модели.
+	modelConfigured := false
 	if t.System != "" && t.System != "heartbeat" {
-		if mail, model := e.Configured(); !mail || !model {
+		mail, model := e.Configured()
+		modelConfigured = model
+		if !mail || (!model && !acceptsMailWithoutModel(t.System)) {
 			if t.System == WorkerQueue && e.FederationOn() {
 				_ = e.store.TaskRan(t.ID, e.queuePassFor(ctx, true))
 				return
@@ -336,12 +404,17 @@ func (e *Engine) runTask(ctx context.Context, t *store.Task, scheduled bool) {
 		missing, total := e.ArchiveProgress()
 		result = fmt.Sprintf("сохранено %d · в архиве %d из %d", n, total-missing, total)
 	case WorkerAttachments:
+		if !modelConfigured {
+			ctx = context.WithValue(ctx, mailReceiveOnlyKey{}, true)
+		}
 		n := e.scanAllAccounts(ctx)
 		done, total := e.attachmentProgress()
 		result = fmt.Sprintf("разобрано %d · просмотрено %d из %d", n, done, total)
 		// старые файлы, из которых текст не достали: инструмент мог появиться
-		if again, err := e.RescanAttachments(ctx, 10); err == nil && again > 0 {
-			result += fmt.Sprintf(" · перечитано %d", again)
+		if modelConfigured {
+			if again, err := e.RescanAttachments(ctx, 10); err == nil && again > 0 {
+				result += fmt.Sprintf(" · перечитано %d", again)
+			}
 		}
 	case WorkerBackfill:
 		n, err := e.backfillWithMailLock(ctx)
@@ -451,18 +524,26 @@ func (e *Engine) runUserTask(ctx context.Context, t *store.Task) {
 		}
 	}
 	_ = e.store.TaskRan(t.ID, result)
-	if t.Once {
-		_ = e.store.SetTaskEnabled(t.ID, false)
-	}
 }
 
 // RunTaskByID — «Запустить сейчас» из интерфейса.
-func (e *Engine) RunTaskByID(ctx context.Context, id int64) {
+func (e *Engine) RunTaskByID(ctx context.Context, id int64) error {
 	t, err := e.store.Task(id)
-	if err != nil || t.Root {
-		return
+	if err != nil {
+		return err
+	}
+	if t.Root {
+		return fmt.Errorf("сердцебиение запускается самим сервером")
+	}
+	allowed, err := e.canRunTaskHere(t)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return fmt.Errorf("задача ждёт назначенного исполнителя")
 	}
 	go e.runTask(ctx, t, false)
+	return nil
 }
 
 // Beats — сколько ударов сделало сердце и сколько прошло с последнего.
@@ -507,19 +588,27 @@ func (e *Engine) RescheduleTask(id int64, when string) error {
 	if when == "" {
 		return nil
 	}
-	afterID, schedule, err := e.ParseAfter(when)
+	afterID, schedule, err := e.parseTaskSchedule(id, when)
 	if err != nil {
 		return err
 	}
-	if afterID == id {
-		return fmt.Errorf("задача не может ждать саму себя")
+	return e.store.SetTaskSchedule(id, schedule, afterID)
+}
+
+func (e *Engine) parseTaskSchedule(id int64, when string) (int64, string, error) {
+	afterID, schedule, err := e.ParseAfter(when)
+	if err != nil {
+		return 0, "", err
+	}
+	if afterID != 0 && afterID == id {
+		return 0, "", fmt.Errorf("задача не может ждать саму себя")
 	}
 	if afterID == 0 {
 		if _, err := nextRun(schedule, time.Time{}, time.Now()); err != nil {
-			return fmt.Errorf("не понял расписание %q — примеры: «каждые 30 сек», «каждые 5 мин», «9:00», «после «Архив писем»»", when)
+			return 0, "", fmt.Errorf("не понял расписание %q — примеры: «каждые 30 сек», «каждые 5 мин», «9:00», «после «Архив писем»»", when)
 		}
 	}
-	return e.store.SetTaskSchedule(id, schedule, afterID)
+	return afterID, schedule, nil
 }
 
 // ResetSystemTasks возвращает встроенные задачи с обычным расписанием:
@@ -582,6 +671,7 @@ func (e *Engine) CreateScriptTask(scriptID int64, title, when string) error {
 		AfterID:  afterID,
 		ScriptID: scriptID,
 		Enabled:  true,
+		Once:     reOnceDate.MatchString(schedule),
 		Sort:     100,
 	})
 }

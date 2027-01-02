@@ -81,6 +81,10 @@ func Make(conf *config.Config, dst string, noFiles bool) error {
 		live.Close()
 		return fmt.Errorf("снимок базы: %w", err)
 	}
+	if err := store.RemoveMemoryHistoryFromSnapshot(snap); err != nil {
+		live.Close()
+		return fmt.Errorf("снимок истории: %w", err)
+	}
 	keys, mirrored, _ := live.AttachmentKeys()
 	live.Close()
 	// схема и счётчики — по снимку: между снимком и подсчётом на живой базе

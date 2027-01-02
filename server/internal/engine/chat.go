@@ -108,7 +108,8 @@ func (e *Engine) sendToSema(chatID int64, userText string, fromHuman bool) error
 			e.thinkingMu.Unlock()
 		}()
 		if fromHuman {
-			e.readMessageLinks(ctx, chatID, userText) // до модели: страница придёт в промпт готовым текстом
+			ctx = e.requireChatMemory(ctx)
+			e.readMessageLinks(localChatRetrieval(ctx), chatID, userText)
 		}
 		answer, err := e.chatAnswerStream(ctx, chatID, userText)
 		if err != nil {
@@ -163,6 +164,7 @@ func (e *Engine) Thinking(chatID int64) (bool, string) {
 // chatAnswerStream — как chatAnswer, но копит ответ по кусочкам, чтобы
 // он появлялся в чате по мере написания.
 func (e *Engine) chatAnswerStream(ctx context.Context, chatID int64, userText string) (string, error) {
+	ctx = e.pinModelRoute(ctx)
 	prompt, err := e.chatPrompt(ctx, chatID)
 	if err != nil {
 		return "", err
@@ -222,11 +224,11 @@ func (e *Engine) chatAnswerStream(ctx context.Context, chatID int64, userText st
 // двух моделей роли. Отказ доверенной основной уводил тот же промпт
 // облачной запасной — с закрытыми ящиками и секретным внутри.
 func (e *Engine) chatCloud(model string) bool {
-	if e.ModelIsCloud(model) {
+	if e.modelOutside(model) {
 		return true
 	}
 	r := e.Role(RoleChat)
-	return r.Spare != "" && r.Spare != roleNoneName && e.ModelIsCloud(r.Spare)
+	return r.Spare != "" && r.Spare != roleNoneName && e.modelOutside(r.Spare)
 }
 
 // streamInto — куда складывать кусочки ответа, пока он пишется.
@@ -271,7 +273,7 @@ func (e *Engine) ChatReply(ctx context.Context, chatID int64, userText string) e
 	e.Changed(store.ScreenChat(chatID))
 	// слова хозяина (админ-чат Telegram, задача, которую он завёл): ссылки
 	// читает ядро до модели, как и в обычном чате
-	e.readMessageLinks(ctx, chatID, userText)
+	e.readMessageLinks(localChatRetrieval(ctx), chatID, userText)
 	answer, err := e.chatAnswerStream(ctx, chatID, userText)
 	if err != nil {
 		answer = "Не получилось ответить: " + err.Error()
@@ -293,6 +295,7 @@ func (e *Engine) ChatReply(ctx context.Context, chatID int64, userText string) e
 }
 
 func (e *Engine) chatAnswer(ctx context.Context, chatID int64, userText string) (string, error) {
+	ctx = e.pinModelRoute(ctx)
 	prompt, err := e.chatPrompt(ctx, chatID)
 	if err != nil {
 		return "", err
@@ -336,6 +339,26 @@ func clipHistory(content string, limit int) string {
 	return string(r[:limit]) + "\n… (сообщение обрезано: было " + strconv.Itoa(len(r)) + " знаков)"
 }
 
+var chatMemoryRequired = store.Careful(store.DefFlag("memory.chat_required", false))
+
+type chatMemoryRequiredKey struct{}
+
+func (e *Engine) requireChatMemory(ctx context.Context) context.Context {
+	if !e.store.SettingFlag(chatMemoryRequired) {
+		return ctx
+	}
+	return context.WithValue(ctx, chatMemoryRequiredKey{}, true)
+}
+
+func localChatRetrieval(ctx context.Context) context.Context {
+	return llm.WithLocalModels(ctx, func() bool { return true })
+}
+
+func (e *Engine) localRetrievalEmbedding() bool {
+	return e.embedder != nil && e.EmbedTrusted() && !e.modelRemote() &&
+		llm.LoopbackModelURL(e.embedder.BaseURL)
+}
+
 // chatPrompt собирает системную часть, RAG-контекст и историю диалога.
 func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	history, err := e.store.ChatMsgs(chatID, 12)
@@ -368,6 +391,22 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 		userText += " " + refs
 	}
 
+	// Поиск и сбор сведений выполняются на этой станции, даже если
+	// итоговый ответ настроен на внешнюю модель.
+	retrieval := localChatRetrieval(ctx)
+	model, _ := e.ChatSettings(chatID)
+	origin, recalled, answered, err := e.memoryContext(retrieval, chatID, userText, mcpCloud)
+	if err != nil {
+		return "", fmt.Errorf("не удалось прочитать память Сёмы: %w", err)
+	}
+	if required, _ := ctx.Value(chatMemoryRequiredKey{}).(bool); required && !recalled.available {
+		return "", fmt.Errorf("память чата не подключена. Разрешите хотя бы одну область потребителю «Сёма» в настройках памяти")
+	}
+	closed := e.ClosedAccounts(mcpCloud)
+	letters, err := e.retrievalContext(retrieval, userText, closed, mcpCloud, chatID, true)
+	if err != nil {
+		return "", fmt.Errorf("не удалось найти внутренние данные Сёмы: %w", err)
+	}
 	var b strings.Builder
 	b.WriteString(chatSystem + "\n")
 	b.WriteString(assignHint())
@@ -384,9 +423,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	if c, err := e.store.Chat(chatID); err == nil {
 		b.WriteString(effortPrompt(c.Effort))
 	}
-	if m, _ := e.ChatSettings(chatID); true {
-		b.WriteString(e.memoryPrompt(m))
-	}
+	b.WriteString(e.memoryPrompt(model))
 	// скиллы говорят, что делать, блок серверов — чем
 	if sp, used := e.skillsPrompt(userText); sp != "" {
 		b.WriteString(sp)
@@ -398,7 +435,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	b.WriteString(e.sshPrompt())
 	// серверы MCP: опись всегда, полный список инструментов — когда вопрос о том,
 	// что на сервере хранится. Закрытое облачной модели вырезается здесь же
-	b.WriteString(e.mcpChatPrompt(ctx, chatID, userText, mcpCloud))
+	b.WriteString(e.mcpChatPrompt(retrieval, chatID, userText, mcpCloud))
 	b.WriteString(e.tgPrompt())
 	b.WriteString(e.tgSendPrompt())
 	b.WriteString(e.tgChatPrompt(chatID))
@@ -406,18 +443,13 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	b.WriteString(e.Inventory())
 	// память раньше писем: если вопрос уже решали, в промпт идут кристалл и
 	// факты, а письма и чеки не собираются заново — разница в журнале
-	model, _ := e.ChatSettings(chatID)
-	memBlock, recalled, answered := e.memoryContext(ctx, chatID, userText, model)
-	b.WriteString(memBlock)
+	b.WriteString(recalled.Text)
 	// модули знают своё: их вклад идёт сразу за памятью
-	if modBlock, _ := e.modulesContext(ctx, userText, e.chatCloud(model)); modBlock != "" {
+	if modBlock, _ := e.modulesContext(retrieval, userText, mcpCloud); modBlock != "" {
 		b.WriteString(modBlock)
 	}
-	// закрытые ящики: их письма, файлы и чеки облачной модели не показываем
-	closed := e.ClosedAccounts(e.chatCloud(model))
 	// выписка чеков за период теперь приходит из контекста модуля «Чеки»
 	receipts := ""
-	letters := e.ragContext(ctx, userText, closed, e.chatCloud(model), chatID)
 	saved, note := 0, ""
 	if answered {
 		saved = tokensOf(letters)
@@ -432,7 +464,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 		}
 	}
 	if len(recalled.Items) > 0 || len(recalled.Graph) > 0 || len(recalled.Closed) > 0 {
-		e.LogRecall(e.chatOrigin(chatID), recalled, saved, note)
+		e.LogRecall(origin, recalled, saved, note)
 	}
 	// сводка по чекам идёт раньше писем: на вопрос «сколько за август»
 	// отвечают именно разобранные суммы, а не похожие письма
@@ -440,7 +472,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	b.WriteString(letters)
 	b.WriteString(closedNotice(closed))
 	// страницы по ссылкам из вопроса: их прочитало ядро, а не скрипт модели
-	b.WriteString(e.linkPagesPrompt(history, e.chatCloud(model)))
+	b.WriteString(e.linkPagesPrompt(history, mcpCloud))
 
 	// заметка сработавшего таймера — модели, а не в переписку: в чате уже есть карточка
 	e.pendingMu.Lock()
@@ -453,7 +485,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	b.WriteString(e.threadContext(chatID, model))
 	// поручение этого чата — в каждом ответе: на «как дела?» модель
 	// отвечает по шагам, а в ход ядра получает указание сделать шаг
-	b.WriteString(e.assignmentContext(ctx, chatID))
+	b.WriteString(e.assignmentContext(retrieval, chatID))
 	b.WriteString("\nConversation:\n")
 	// щедрый предел — последней реплике человека, а не последней строке
 	// переписки: 11 октября 2026 ссылка в задании на 6500 знаков дала
@@ -480,7 +512,7 @@ func (e *Engine) chatPrompt(ctx context.Context, chatID int64) (string, error) {
 	}
 	b.WriteString(mcpRetry)
 	b.WriteString("Sema:")
-	return b.String(), nil
+	return b.String(), ctx.Err()
 }
 
 // RAGContext — тот же контекст, что уходит активной модели; открыт для проверки.
@@ -498,12 +530,17 @@ func (e *Engine) RAGContextFor(ctx context.Context, query, model string) string 
 
 // ragContext — блок контекста из писем и файлов, ближайших к запросу.
 func (e *Engine) ragContext(ctx context.Context, query string, closed map[string]bool, cloud bool, chatID int64) string {
+	text, _ := e.retrievalContext(ctx, query, closed, cloud, chatID, false)
+	return text
+}
+
+func (e *Engine) retrievalContext(ctx context.Context, query string, closed map[string]bool, cloud bool, chatID int64, localOnly bool) (string, error) {
 	// вектор вопроса — лучшее, что есть, но не условие: файл, названный в
 	// вопросе по имени или номеру, идёт в контекст и без эмбеддера. Иначе
 	// присланный в чат чек пропадал, стоило LM Studio на маке уснуть, а
 	// модель честно отвечала «содержимое мне не передано»
 	var vec []float32
-	if e.embedder != nil {
+	if e.embedder != nil && (!localOnly || e.localRetrievalEmbedding()) {
 		if v, err := e.embedIfAllowed(ctx, query); err == nil {
 			vec = v
 		}
@@ -511,22 +548,36 @@ func (e *Engine) ragContext(ctx context.Context, query string, closed map[string
 	var b strings.Builder
 	secret, sensitive := 0, 0
 	if !cloud {
-		b.WriteString(e.coreContext(ctx, query, vec, closed, chatID))
+		block, err := e.searchCoreContext(ctx, query, vec, closed, chatID)
+		if localOnly && err != nil {
+			return "", err
+		}
+		b.WriteString(block)
 	}
 	if vec == nil {
-		files, fs, fsens := e.attContext(query, nil, 4, closed, cloud)
+		files, fs, fsens, err := e.attContext(query, nil, 4, closed, cloud)
+		if localOnly && err != nil {
+			return "", err
+		}
 		b.WriteString(files)
 		b.WriteString(cutNotice(fs, fsens, nil))
-		return b.String()
+		return b.String(), ctx.Err()
 	}
 	var senders []string
 	nn, err := e.nearestOpen(vec, e.AskTopK(), closed)
+	if localOnly && err != nil {
+		return "", err
+	}
 	if err == nil && len(nn) > 0 {
 		ids := make([]int64, len(nn))
 		for i, n := range nn {
 			ids[i] = n.msgID
 		}
-		if msgs, err := e.store.MessagesByIDs(ids); err == nil {
+		msgs, err := e.store.MessagesByIDs(ids)
+		if localOnly && err != nil {
+			return "", err
+		}
+		if err == nil {
 			var lines []string
 			for _, m := range msgs {
 				// личное облачной модели не показываем: класс письма
@@ -552,12 +603,15 @@ func (e *Engine) ragContext(ctx context.Context, query string, closed map[string
 			}
 		}
 	}
-	files, fs, fsens := e.attContext(query, vec, 4, closed, cloud)
+	files, fs, fsens, err := e.attContext(query, vec, 4, closed, cloud)
+	if localOnly && err != nil {
+		return "", err
+	}
 	b.WriteString(files)
 	secret += fs
 	sensitive += fsens
 	b.WriteString(cutNotice(secret, sensitive, uniqStrings(senders)))
-	return b.String()
+	return b.String(), ctx.Err()
 }
 
 // uniqStrings — имена без повторов, порядок сохраняется.

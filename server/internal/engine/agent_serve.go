@@ -344,7 +344,7 @@ func (l *link) read(parent context.Context, e *Engine, name string) {
 			}
 			if json.Unmarshal(msg.Params, &p) == nil {
 				// роль называет машина, а помнит Сёма. Расхождение — отказ:
-				// иначе житель машины назвался бы шлюзом и получил бы
+				// иначе агент назвался бы шлюзом и получил бы
 				// его полномочия одним словом в кадре
 				if !e.rolesMatch(name, p.Role) {
 					return
@@ -362,9 +362,8 @@ func (l *link) read(parent context.Context, e *Engine, name string) {
 	}
 }
 
-// rolesMatch — та ли роль у агента, которой он себя назвал. Пустое слово
-// читается как «житель» — так знакомятся удостоверения, выданные до
-// появления ролей; они жителю и принадлежат.
+// rolesMatch сверяет заявленную роль с ролью агента. Для удостоверений,
+// выданных до введения ролей, пустое значение означает «Устройство».
 //
 // Несовпадение — отказ с названной причиной, а не тихое принятие: роль
 // решает, какие способности агенту вообще положены, и её выбрал человек,
@@ -379,16 +378,20 @@ func (e *Engine) rolesMatch(name, said string) bool {
 	if named == remember {
 		return true
 	}
+	namedTitle, rememberedTitle := store.AgentRoleTitle(named), store.AgentRoleTitle(remember)
+	if named == "" {
+		namedTitle = "Неизвестная роль"
+	}
 	e.store.LogAgent(store.AgentUse{Agent: name, What: "знакомство", OK: false,
-		Detail: fmt.Sprintf("назвался ролью «%s», а закреплена «%s» — соединение отклонено", named, remember)})
-	log.Printf("агенты: «%s» назвался ролью «%s», а закреплена «%s» — отклоняю", name, named, remember)
+		Detail: fmt.Sprintf("назвался ролью «%s», а закреплена «%s» — соединение отклонено", namedTitle, rememberedTitle)})
+	log.Printf("агенты: «%s» назвался ролью «%s», а закреплена «%s» — отклоняю", name, namedTitle, rememberedTitle)
 	_, _ = e.Notify(&store.Notification{
 		Key: "agent-role:" + name, Source: "core", Level: "alert",
-		Title:   "Агент «" + name + "» назвался чужой ролью",
-		Summary: "закреплена «" + remember + "», назвался «" + named + "» — соединение отклонено",
+		Title:   "Сёма Агент «" + name + "» назвался чужой ролью",
+		Summary: "закреплена «" + rememberedTitle + "», назвался «" + namedTitle + "» — соединение отклонено",
 		Fields: []store.NotifyField{
-			{Label: "Закреплена", Value: remember},
-			{Label: "Назвался", Value: named, Level: "alert"},
+			{Label: "Закреплена", Value: rememberedTitle},
+			{Label: "Назвался", Value: namedTitle, Level: "alert"},
 			{Label: "Что делаем", Value: "соединение отклоняется; сменить роль можно только новым приглашением"},
 		},
 		Actions: []store.NotifyAction{
