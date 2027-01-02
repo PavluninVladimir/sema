@@ -44,3 +44,15 @@ test('Прямой вход в Вики использует один предв
   assert.match(assets[1].src,/^\/content_parity/);
   assert.equal(assets[0].href,assets[1].src);
 });
+
+test('Обработчики задач загружаются только для списка и карточки', () => {
+  assert.doesNotMatch(html, /<script src="\/(task_quick|personal_signals)/);
+  for (const route of ['tasks:personal', 'tasks:personal~working@project', 'tasks:personal~done', 'tasks:personal~hub:list:search']) {
+    const {assets,open} = boot(route);
+    const scripts = () => assets.filter(a=>a.tag==='script').map(a=>a.src.split('?')[0]);
+    assert.deepEqual(scripts(),['/content_parity.js','/task_quick.js']);
+    open('tasks:personal~edit:1');
+    open('tasks:personal~edit:2');
+    assert.deepEqual(scripts(),['/content_parity.js','/task_quick.js','/personal_signals.js']);
+  }
+});

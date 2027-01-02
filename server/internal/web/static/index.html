@@ -63,6 +63,8 @@ html, body { background: #FBFAF7; }
   var features = {
     calendar: '/calendar_parity.js?v=__СБОРКА__',
     agenda: '/agenda_parity.js?v=__СБОРКА__',
+    quick: '/task_quick.js?v=__СБОРКА__',
+    signals: '/personal_signals.js?v=__СБОРКА__',
     content: '/content_parity.js?v=__СБОРКА__'
   };
   var loading = new Set();
@@ -99,7 +101,12 @@ html, body { background: #FBFAF7; }
     document.head.appendChild(hint);
   }
   function loadContent(address) {
-    if (!calendarRoute.test(address)) loadFeature('content', false);
+    if (calendarRoute.test(address)) return;
+    loadFeature('content', false);
+    // Список и редактор задач используют разные обработчики.
+    var base = (address || '').split('@', 1)[0];
+    if (/^tasks:personal(?:~(?:working|done|hub:list(?::.*)?))?$/.test(base)) loadFeature('quick', false);
+    if (base.startsWith('tasks:personal~edit:')) loadFeature('signals', false);
   }
   document.addEventListener('DOMContentLoaded', function () { loadContent(initialRoute); });
   document.addEventListener('htmx:after:swap', function () {
@@ -136,8 +143,6 @@ html, body { background: #FBFAF7; }
 <link rel="preload" href="/fonts/golos-cyr.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
 <link rel="preload" href="/fonts/golos-lat.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
 <script src="/desk_shell.js?v=__СБОРКА__" defer></script>
-<script src="/task_quick.js?v=__СБОРКА__" defer></script>
-<script src="/personal_signals.js?v=__СБОРКА__" defer></script>
 </head>
 <body>
 <!-- «К содержимому» — первая остановка Tab: без неё до экрана было 37
