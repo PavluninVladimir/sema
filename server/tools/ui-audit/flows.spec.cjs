@@ -192,7 +192,7 @@ test('тип подключения выбирается по названию �
   await open(page, 'settings:agents@new');
   const create = page.getByRole('button', {name: 'Создать код'});
   const form = page.locator('form').filter({has: create});
-  await expect(form.getByRole('radio', {name: 'Агент', exact: true})).toBeChecked();
+  await expect(form.getByRole('radio', {name: 'Устройство', exact: true})).toBeChecked();
   await form.locator('label.segment:has(input[name=role][value="Шлюз"])').click({timeout: 5000});
   await expect(form.locator('input[name=role][value="Шлюз"]')).toBeChecked();
   await form.locator('[name=name]').fill('Шлюз Playwright');
